@@ -1,0 +1,1929 @@
+/**
+ * @file app/ide_view.cpp
+ * @brief Implementation of c_ide_view.
+ */
+#include "ts_ide/app/ide_view.h"
+#include "ts_ide/core/icon_painter.h"
+#include "ts_ide/core/menu_factory.h"
+#include "ts_ide/editor/code_editor.h"
+#include "ts_ide/editor/code_formatter.h"
+#include "ts_ide/editor/editor_area.h"
+#include "ts_ide/editor/find_bar.h"
+#include "ts_ide/editor/syntax_highlighter.h"
+#include "ts_ide/run/run_configurations_dialog.h"
+#include "ts_ide/terminal/terminal_view.h"
+#include "ts_ide/vcs/commit_view.h"
+#include "ts_ide/vcs/git_log_view.h"
+#include "ts_ide/vcs/git_service.h"
+#include "ts_ide/views/console_view.h"
+#include "ts_ide/views/problems_view.h"
+#include "ts_ide/views/project_view.h"
+#include "ts_ide/views/structure_view.h"
+#include "ts_ide/widgets/flat_button.h"
+#include "ts_ide/widgets/status_bar.h"
+#include "ts_ide/widgets/tool_window.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPainter>
+#include <QShortcut>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QTimer>
+#include <QUrl>
+#include <QVBoxLayout>
+
+namespace ts_ide
+{
+
+namespace
+{
+
+/**
+ * @brief Index of each bottom tool window inside the bottom stack.
+ * @param tool Tool window.
+ * @return Stack index.
+ */
+int bottom_index(e_tool_window tool)
+{
+    switch (tool)
+    {
+    case e_tool_window::run:
+        return 0;
+    case e_tool_window::terminal:
+        return 1;
+    case e_tool_window::problems:
+        return 2;
+    case e_tool_window::git:
+        return 3;
+    default:
+        return -1;
+    }
+}
+
+/**
+ * @brief Copies a file or directory recursively.
+ * @param from Source.
+ * @param to   Destination (must not exist).
+ * @return True on success.
+ */
+bool copy_recursively(const QString& from, const QString& to)
+{
+    const QFileInfo info(from);
+    if (info.isFile())
+    {
+        return QFile::copy(from, to);
+    }
+    if (!QDir().mkpath(to))
+    {
+        return false;
+    }
+    for (const QFileInfo& child : QDir(from).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden))
+    {
+        if (!copy_recursively(child.absoluteFilePath(), QDir(to).filePath(child.fileName())))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+c_ide_view::c_ide_view(c_status_bar* status_bar, QWidget* parent) : QWidget(parent), m_status(status_bar)
+{
+    m_git = new c_git_service(this);
+    m_runner = new c_run_service(this);
+    m_settings = ide_settings_t::load(QString());
+
+    auto* root = new QHBoxLayout(this);
+    root->setContentsMargins(0, 3, 0, 0);
+    root->setSpacing(5);
+
+    build_tool_windows();
+    build_tool_strips();
+
+    // Splitter layout: [left column | editor | notifications] over [bottom panel].
+    m_left_column = new QSplitter(Qt::Vertical, this);
+    m_left_column->setHandleWidth(5);
+    m_left_column->addWidget(m_left_top);
+    m_left_column->addWidget(m_structure_window);
+    m_left_column->setChildrenCollapsible(false);
+    m_structure_window->hide();
+
+    m_horizontal = new QSplitter(Qt::Horizontal, this);
+    m_horizontal->setHandleWidth(5);
+    m_horizontal->setChildrenCollapsible(false);
+    m_horizontal->addWidget(m_left_column);
+    m_horizontal->addWidget(m_editors);
+    m_horizontal->addWidget(m_notify_window);
+    m_horizontal->setStretchFactor(1, 1);
+    m_horizontal->setSizes({ 455, 900, 300 });
+    m_notify_window->hide();
+
+    m_vertical = new QSplitter(Qt::Vertical, this);
+    m_vertical->setHandleWidth(5);
+    m_vertical->setChildrenCollapsible(false);
+    m_vertical->addWidget(m_horizontal);
+    m_vertical->addWidget(m_bottom);
+    m_vertical->setStretchFactor(0, 1);
+    m_vertical->setSizes({ 640, 320 });
+    m_bottom->hide();
+
+    root->addWidget(m_left_strip);
+    root->addWidget(m_vertical, 1);
+    root->addWidget(m_right_strip);
+
+    connect_services();
+    apply_settings(m_settings);
+
+    // Periodically pick up changes made outside the IDE (terminal, other tools).
+    auto* vcs_timer = new QTimer(this);
+    vcs_timer->setInterval(5000);
+    connect(vcs_timer, &QTimer::timeout, this,
+            [this]()
+            {
+                if (!m_root.isEmpty() && isVisible())
+                {
+                    m_git->refresh();
+                }
+            });
+    vcs_timer->start();
+}
+
+void c_ide_view::build_tool_windows()
+{
+    // --- Project ---
+    m_project_window = new c_tool_window(tr("Project"), true, this);
+    m_tree = new c_project_view(m_project_window);
+    m_project_window->set_content(m_tree);
+    c_flat_button* new_file = m_project_window->add_action(e_icon::plus, tr("New File or Directory..."));
+    c_flat_button* locate = m_project_window->add_action(e_icon::locate, tr("Select Opened File"));
+    c_flat_button* expand = m_project_window->add_action(e_icon::expand_all, tr("Expand Selected"));
+    c_flat_button* collapse = m_project_window->add_action(e_icon::collapse_all, tr("Collapse All"));
+    connect(new_file, &QAbstractButton::clicked, this,
+            [this]() { handle_tree_action(QStringLiteral("tree.new_file")); });
+    connect(locate, &QAbstractButton::clicked, this,
+            [this]()
+            {
+                if (c_code_editor* editor = m_editors->current_editor())
+                {
+                    m_tree->reveal(editor->file_path());
+                }
+            });
+    connect(expand, &QAbstractButton::clicked, m_tree, &c_project_view::expand_all_nodes);
+    connect(collapse, &QAbstractButton::clicked, m_tree, &c_project_view::collapse_all_nodes);
+    connect(m_project_window, &c_tool_window::hide_requested, this,
+            [this]() { activate_tool(e_tool_window::project, true); });
+    connect(m_tree, &c_project_view::file_activated, this, [this](const QString& path) { open_file(path); });
+    connect(m_tree, &c_project_view::context_menu_requested, this, &c_ide_view::show_tree_menu);
+
+    // --- Commit ---
+    m_commit_window = new c_tool_window(tr("Commit"), false, this);
+    m_commit = new c_commit_view(m_git, m_commit_window);
+    m_commit_window->set_content(m_commit);
+    connect(m_commit_window, &c_tool_window::hide_requested, this,
+            [this]() { activate_tool(e_tool_window::commit, true); });
+    connect(m_commit, &c_commit_view::open_file_requested, this, [this](const QString& path) { open_file(path); });
+
+    m_left_top = new QStackedWidget(this);
+    m_left_top->addWidget(m_project_window);
+    m_left_top->addWidget(m_commit_window);
+
+    // --- Structure ---
+    m_structure_window = new c_tool_window(tr("Structure"), false, this);
+    m_structure = new c_structure_view(m_structure_window);
+    m_structure_window->set_content(m_structure);
+    connect(m_structure_window, &c_tool_window::hide_requested, this,
+            [this]() { activate_tool(e_tool_window::structure, true); });
+
+    // --- Run: one tab per session, like IntelliJ's Run tool window ---
+    m_run_window = new c_tool_window(tr("Run"), false, this);
+    auto* run_page = new QWidget(m_run_window);
+    auto* run_layout = new QVBoxLayout(run_page);
+    run_layout->setContentsMargins(0, 0, 0, 4);
+    run_layout->setSpacing(0);
+    m_run_tabs = new QTabBar(run_page);
+    m_run_tabs->setDocumentMode(true);
+    m_run_tabs->setTabsClosable(true);
+    m_run_tabs->setExpanding(false);
+    m_run_tabs->setDrawBase(false);
+    m_run_tabs->setStyleSheet(
+        QStringLiteral(R"(
+        QTabBar::tab { background: transparent; color: %1; padding: 4px 8px; margin: 0px 2px 4px 2px;
+                       border: 1px solid transparent; border-radius: 6px; }
+        QTabBar::tab:selected { background: %2; }
+        QTabBar::tab:hover:!selected { background: %3; }
+    )")
+            .arg(get_palette().text.name(), get_palette().selection.name(), get_palette().button_hover.name()));
+    m_run_pages = new QStackedWidget(run_page);
+    run_layout->addWidget(m_run_tabs);
+    run_layout->addWidget(m_run_pages, 1);
+    m_run_window->set_content(run_page);
+    c_flat_button* rerun = m_run_window->add_left_action(e_icon::rerun, tr("Rerun (Ctrl+F5)"));
+    c_flat_button* stop = m_run_window->add_left_action(e_icon::stop, tr("Stop (Ctrl+F2)"));
+    c_flat_button* edit = m_run_window->add_left_action(e_icon::gear, tr("Edit Configurations..."));
+    connect(rerun, &QAbstractButton::clicked, this, [this]() { handle_action(QStringLiteral("run.rerun")); });
+    connect(stop, &QAbstractButton::clicked, this,
+            [this]()
+            {
+                if (c_run_session* session = current_session())
+                {
+                    session->stop();
+                }
+            });
+    connect(edit, &QAbstractButton::clicked, this, [this]() { edit_configurations(); });
+    connect(m_run_tabs, &QTabBar::currentChanged, m_run_pages, &QStackedWidget::setCurrentIndex);
+    connect(m_run_tabs, &QTabBar::tabCloseRequested, this,
+            [this](int index)
+            {
+                auto* session = m_run_tabs->tabData(index).value<c_run_session*>();
+                QWidget* page = m_run_pages->widget(index);
+                m_run_tabs->removeTab(index);
+                m_run_pages->removeWidget(page);
+                page->deleteLater();
+                if (session)
+                {
+                    m_runner->close_session(session);
+                }
+                if (m_run_tabs->count() == 0)
+                {
+                    m_bottom->hide();
+                    sync_strip_buttons();
+                }
+            });
+
+    // --- Terminal ---
+    m_terminal_window = new c_tool_window(tr("Terminal"), false, this);
+    m_terminals = new QStackedWidget(m_terminal_window);
+    m_terminal_window->set_content(m_terminals);
+    // Header: [Terminal] [Local ×] [Local (2) ×] [+] [⌄] like IntelliJ.
+    m_terminal_tabs = new QTabBar(m_terminal_window);
+    m_terminal_tabs->setDocumentMode(true);
+    m_terminal_tabs->setTabsClosable(true);
+    m_terminal_tabs->setExpanding(false);
+    m_terminal_tabs->setDrawBase(false);
+    m_terminal_tabs->setMovable(true);
+    m_terminal_tabs->setUsesScrollButtons(false);
+    m_terminal_tabs->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed); // "+" follows the last tab directly
+    m_terminal_tabs->setStyleSheet(QStringLiteral(R"(
+        QTabBar::tab { background: transparent; color: %1; padding: 0px 4px 0px 8px; margin: 0px 2px;
+                       border: 1px solid transparent; border-radius: 6px; height: 26px; }
+        QTabBar::tab:selected { background: #233558; border-color: #2E4D89; }
+        QTabBar::tab:hover:!selected { background: rgba(255,255,255,23); }
+        QTabBar::close-button { image: url(:/icons/close_small.svg); subcontrol-position: right; margin-left: 4px; }
+        QTabBar::close-button:hover { background: rgba(255,255,255,30); border-radius: 3px; }
+    )")
+                                       .arg(get_palette().text.name(), get_palette().selection.name()));
+    m_terminal_window->add_header_widget(m_terminal_tabs);
+    c_flat_button* add = m_terminal_window->add_left_action(e_icon::plus, tr("New Tab (Ctrl+Shift+T)"));
+    c_flat_button* more = m_terminal_window->add_left_action(e_icon::chevron_down, tr("Options"));
+    connect(add, &QAbstractButton::clicked, this, [this]() { add_terminal(m_root); });
+    connect(more, &QAbstractButton::clicked, this,
+            [this, more]()
+            {
+                // Same list as IntelliJ: every interactive shell from /etc/shells, then SSH and Settings.
+                QMenu* menu = new QMenu(this);
+                menu->setAttribute(Qt::WA_DeleteOnClose);
+                menu->setProperty("ts_list_popup", true); // 24 px list rows like IntelliJ's popup lists
+                QFile shells(QStringLiteral("/etc/shells"));
+                QStringList paths;
+                if (shells.open(QIODevice::ReadOnly | QIODevice::Text))
+                {
+                    for (const QByteArray& raw : shells.readAll().split('\n'))
+                    {
+                        paths << QString::fromLocal8Bit(raw).trimmed();
+                    }
+                }
+                // IntelliJ order: bash, zsh, fish, then others; /bin before /usr/bin.
+                static const QStringList order = { QStringLiteral("bash"),   QStringLiteral("zsh"),
+                                                   QStringLiteral("fish"),   QStringLiteral("nu"),
+                                                   QStringLiteral("pwsh"),   QStringLiteral("xonsh"),
+                                                   QStringLiteral("elvish"), QStringLiteral("ksh"),
+                                                   QStringLiteral("tcsh") };
+                for (const QString& wanted : order)
+                {
+                    QStringList matches;
+                    for (const QString& path : std::as_const(paths))
+                    {
+                        if (!path.startsWith(QLatin1Char('#')) && QFileInfo(path).fileName() == wanted &&
+                            QFileInfo(path).isExecutable())
+                        {
+                            matches << path;
+                        }
+                    }
+                    std::sort(matches.begin(), matches.end(), [](const QString& a, const QString& b)
+                              { return a.startsWith(QLatin1String("/bin/")) > b.startsWith(QLatin1String("/bin/")); });
+                    for (const QString& path : std::as_const(matches))
+                    {
+                        menu->addAction(QStringLiteral("%1 (%2)").arg(wanted, path), this,
+                                        [this, path, wanted]() { add_terminal(m_root, { path }, wanted); });
+                    }
+                }
+                menu->addAction(tr("New SSH Session..."), this,
+                                [this]()
+                                {
+                                    bool ok = false;
+                                    const QString target = QInputDialog::getText(this, tr("New SSH Session"),
+                                                                                 tr("Host (user@host[:port]):"),
+                                                                                 QLineEdit::Normal, QString(), &ok)
+                                                               .trimmed();
+                                    if (!ok || target.isEmpty())
+                                    {
+                                        return;
+                                    }
+                                    QStringList command = { QStringLiteral("ssh") };
+                                    QString host = target;
+                                    if (const qsizetype colon = host.lastIndexOf(QLatin1Char(':')); colon > 0)
+                                    {
+                                        command << QStringLiteral("-p") << host.mid(colon + 1);
+                                        host = host.left(colon);
+                                    }
+                                    command << host;
+                                    add_terminal(m_root, command, host);
+                                });
+                menu->addSeparator();
+                menu->addAction(c_icon_painter::make_icon(e_icon::gear), tr("Settings"), this,
+                                [this]() { emit unhandled_action(QStringLiteral("file.settings")); });
+                if (!menu->actions().isEmpty())
+                {
+                    menu->setActiveAction(menu->actions().first());
+                }
+                menu->popup(more->mapToGlobal(QPoint(0, more->height() + 2)));
+            });
+    connect(m_terminal_tabs, &QTabBar::currentChanged, this,
+            [this](int index)
+            {
+                if (index < 0)
+                {
+                    return;
+                }
+                if (QWidget* page = m_terminal_tabs->tabData(index).value<QWidget*>())
+                {
+                    m_terminals->setCurrentWidget(page);
+                }
+            });
+    connect(m_terminal_tabs, &QTabBar::tabCloseRequested, this, &c_ide_view::close_terminal);
+    auto* new_tab = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+T")), m_terminal_window);
+    new_tab->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(new_tab, &QShortcut::activated, this, [this]() { add_terminal(m_root); });
+
+    // --- Problems ---
+    m_problems_window = new c_tool_window(tr("Problems"), false, this);
+    m_problems_window->add_tab(tr("File"));
+    m_problems_window->add_tab(tr("Project Errors"));
+    m_problems = new c_problems_view(m_problems_window);
+    m_problems_window->set_content(m_problems);
+    connect(m_problems_window, &c_tool_window::tab_changed, this,
+            [this](int tab) { m_problems->set_file_scope(tab == 0); });
+    connect(m_problems, &c_problems_view::location_activated, this,
+            [this](const QString& path, int line, int column) { open_file(path, line, column); });
+
+    // --- Git ---
+    m_git_window = new c_tool_window(tr("Git"), false, this);
+    m_git_window->add_tab(tr("Log"));
+    m_git_window->add_tab(tr("Console"));
+    m_git_log = new c_git_log_view(m_git, m_git_window);
+    m_git_window->set_content(m_git_log);
+    connect(m_git_window, &c_tool_window::tab_changed, m_git_log, &c_git_log_view::show_page);
+    c_flat_button* fetch = m_git_window->add_action(e_icon::expand_all, tr("Fetch"));
+    c_flat_button* pull = m_git_window->add_action(e_icon::chevron_down, tr("Update Project (Pull)"));
+    c_flat_button* push = m_git_window->add_action(e_icon::chevron_up, tr("Push"));
+    connect(fetch, &QAbstractButton::clicked, m_git, &c_git_service::fetch);
+    connect(pull, &QAbstractButton::clicked, m_git, &c_git_service::pull);
+    connect(push, &QAbstractButton::clicked, m_git, &c_git_service::push);
+
+    for (c_tool_window* window : { m_run_window, m_terminal_window, m_problems_window, m_git_window })
+    {
+        connect(window, &c_tool_window::hide_requested, this,
+                [this]()
+                {
+                    m_bottom->hide();
+                    sync_strip_buttons();
+                });
+    }
+
+    m_bottom = new QStackedWidget(this);
+    m_bottom->addWidget(m_run_window);
+    m_bottom->addWidget(m_terminal_window);
+    m_bottom->addWidget(m_problems_window);
+    m_bottom->addWidget(m_git_window);
+
+    // --- Notifications ---
+    m_notify_window = new c_tool_window(tr("Notifications"), false, this);
+    m_notifications = new QListWidget(m_notify_window);
+    m_notifications->setWordWrap(true);
+    m_notifications->setFrameShape(QFrame::NoFrame);
+    m_notify_window->set_content(m_notifications);
+    c_flat_button* clear_notifications = m_notify_window->add_action(e_icon::close_small, tr("Clear All"));
+    connect(clear_notifications, &QAbstractButton::clicked, m_notifications, &QListWidget::clear);
+    connect(m_notify_window, &c_tool_window::hide_requested, this,
+            [this]() { activate_tool(e_tool_window::notifications, true); });
+
+    // --- Editor ---
+    m_editors = new c_editor_area(this);
+    m_find = new c_find_bar(m_editors);
+    m_editors->insert_top_widget(m_find);
+    connect(m_editors, &c_editor_area::current_editor_changed, this, &c_ide_view::on_editor_changed);
+    connect(m_editors, &c_editor_area::caret_moved, m_status, &c_status_bar::set_caret);
+    connect(m_editors, &c_editor_area::editor_context_menu_requested, this,
+            [this](const QPoint& pos)
+            {
+                if (m_menus)
+                {
+                    QMenu* menu = m_menus->create_menu(editor_context_menu(), this);
+                    menu->setAttribute(Qt::WA_DeleteOnClose);
+                    menu->popup(pos);
+                }
+            });
+    connect(m_editors, &c_editor_area::file_saved, this, [this](const QString&) { m_git->refresh(); });
+    connect(m_editors, &c_editor_area::run_marker_clicked, this,
+            [this](const QString& path, const QPoint& pos)
+            {
+                QMenu* menu = new QMenu(this);
+                menu->setAttribute(Qt::WA_DeleteOnClose);
+                menu->addAction(c_icon_painter::make_icon(e_icon::run),
+                                tr("Run '%1'\tCtrl+Shift+F10").arg(QFileInfo(path).fileName()), this,
+                                [this, path]() { run_file(path); });
+                menu->addAction(c_icon_painter::make_icon(e_icon::edit), tr("Modify Run Configuration..."), this,
+                                [this, path]()
+                                {
+                                    const run_configuration_t c = c_run_configuration_store::for_file(path, m_root);
+                                    if (c.name.isEmpty() || m_root.isEmpty())
+                                    {
+                                        return;
+                                    }
+                                    m_configs.set_temporary(c);
+                                    edit_configurations();
+                                });
+                menu->popup(pos);
+            });
+}
+
+void c_ide_view::build_tool_strips()
+{
+    // IntelliJ islands: left stripe ends 41 px from the window edge, right stripe is 40 px wide.
+    auto make_strip = [this](QWidget*& strip)
+    {
+        const bool left = &strip == &m_left_strip;
+        strip = new QWidget(this);
+        strip->setFixedWidth(left ? 36 : 34);
+        auto* layout = new QVBoxLayout(strip);
+        layout->setContentsMargins(left ? 3 : 2, 2, left ? 3 : 2, 8);
+        layout->setSpacing(6);
+        return layout;
+    };
+    auto add_button = [this](QVBoxLayout* layout, e_tool_window tool, e_icon icon, const QString& tip)
+    {
+        auto* button = new c_flat_button(icon, {}, e_button_style::toggle, this);
+        button->setFixedSize(30, 30);
+        button->setToolTip(tip);
+        button->setCheckable(true);
+        layout->addWidget(button);
+        m_strip_buttons.insert(static_cast<int>(tool), button);
+        connect(button, &QAbstractButton::clicked, this, [this, tool]() { activate_tool(tool, true); });
+        return button;
+    };
+
+    QVBoxLayout* left = make_strip(m_left_strip);
+    add_button(left, e_tool_window::project, e_icon::folder, tr("Project (Alt+1)"));
+    add_button(left, e_tool_window::commit, e_icon::check, tr("Commit (Alt+0)"));
+    auto* separator = new QWidget(m_left_strip);
+    separator->setFixedSize(30, 1);
+    separator->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().separator.name()));
+    left->addWidget(separator);
+    add_button(left, e_tool_window::structure, e_icon::structure, tr("Structure (Alt+7)"));
+    auto* more = new c_flat_button(e_icon::dots_h, {}, e_button_style::ghost, m_left_strip);
+    more->setFixedSize(30, 30);
+    more->setToolTip(tr("More Tool Windows"));
+    left->addWidget(more);
+    connect(more, &QAbstractButton::clicked, this,
+            [this, more]()
+            {
+                QMenu menu(this);
+                menu.addAction(c_icon_painter::make_icon(e_icon::bell), tr("Notifications"), this,
+                               [this]() { activate_tool(e_tool_window::notifications); });
+                menu.addAction(c_icon_painter::make_icon(e_icon::branch), tr("Git"), this,
+                               [this]() { activate_tool(e_tool_window::git); });
+                menu.exec(more->mapToGlobal(QPoint(more->width(), 0)));
+            });
+    left->addStretch(1);
+    add_button(left, e_tool_window::run, e_icon::services, tr("Run (Alt+4)"));
+    add_button(left, e_tool_window::terminal, e_icon::terminal, tr("Terminal (Alt+F12)"));
+    add_button(left, e_tool_window::problems, e_icon::problems, tr("Problems (Alt+6)"));
+    add_button(left, e_tool_window::git, e_icon::branch, tr("Git (Alt+9)"));
+
+    QVBoxLayout* right = make_strip(m_right_strip);
+    add_button(right, e_tool_window::notifications, e_icon::bell, tr("Notifications"));
+    right->addStretch(1);
+}
+
+void c_ide_view::connect_services()
+{
+    connect(m_git, &c_git_service::state_changed, this,
+            [this]()
+            {
+                const QString branch = m_git->is_repository() ? m_git->current_branch() : QString();
+                emit branch_changed(branch);
+                m_status->set_branch(branch);
+                m_tree->set_vcs_changes(m_git->changes(), m_git->ignored());
+            });
+    connect(m_git, &c_git_service::notification, this,
+            [this](const QString& text, bool error) { notify(text, error); });
+
+    connect(m_runner, &c_run_service::session_created, this, &c_ide_view::add_run_page);
+    connect(m_runner, &c_run_service::running_changed, this,
+            [this]() { emit running_changed(m_runner->is_running()); });
+}
+
+void c_ide_view::open_project(const QString& root)
+{
+    m_root = root.isEmpty() ? QString() : QDir(root).absolutePath();
+    m_settings = ide_settings_t::load(m_root);
+    m_tree->set_root(m_root);
+    m_git->set_root(m_root);
+    m_runner->set_root(m_root);
+    m_status->set_location(m_root, QString());
+
+    while (m_terminal_tabs->count() > 0)
+    {
+        m_terminal_tabs->removeTab(0);
+    }
+    m_terminal_counter = 0;
+    while (m_terminals->count() > 0)
+    {
+        QWidget* terminal = m_terminals->widget(0);
+        m_terminals->removeWidget(terminal);
+        terminal->deleteLater();
+    }
+
+    const bool has_project = !m_root.isEmpty();
+    m_left_column->setVisible(has_project);
+    if (has_project)
+    {
+        activate_tool(e_tool_window::project);
+    }
+    m_configs.load(m_root);
+    publish_selection();
+    sync_strip_buttons();
+    apply_settings(m_settings);
+}
+
+QString c_ide_view::project_root() const
+{
+    return m_root;
+}
+
+void c_ide_view::open_file(const QString& path, int line, int column)
+{
+    c_code_editor* editor = m_editors->open_file(path);
+    if (!editor)
+    {
+        notify(tr("Cannot open %1").arg(path), true);
+        return;
+    }
+    if (line > 0)
+    {
+        editor->go_to(line, qMax(1, column));
+    }
+    editor->setFocus();
+}
+
+bool c_ide_view::is_enabled(e_menu_state state) const
+{
+    switch (state)
+    {
+    case e_menu_state::always:
+        return true;
+    case e_menu_state::needs_project:
+        return !m_root.isEmpty();
+    case e_menu_state::needs_editor:
+        return m_editors->current_editor() != nullptr;
+    case e_menu_state::never:
+        return false;
+    }
+    return false;
+}
+
+void c_ide_view::activate_tool(e_tool_window tool, bool toggle)
+{
+    switch (tool)
+    {
+    case e_tool_window::project:
+    case e_tool_window::commit:
+    {
+        c_tool_window* window = tool == e_tool_window::project ? m_project_window : m_commit_window;
+        const bool shown = m_left_top->isVisible() && m_left_top->currentWidget() == window;
+        if (shown && toggle)
+        {
+            m_left_top->hide();
+        }
+        else
+        {
+            m_left_column->show();
+            m_left_top->show();
+            m_left_top->setCurrentWidget(window);
+            if (tool == e_tool_window::commit)
+            {
+                m_git->refresh();
+            }
+        }
+        break;
+    }
+    case e_tool_window::structure:
+        if (m_structure_window->isVisible() && toggle)
+        {
+            m_structure_window->hide();
+        }
+        else
+        {
+            m_left_column->show();
+            m_structure_window->show();
+        }
+        break;
+    case e_tool_window::notifications:
+        m_notify_window->setVisible(!(m_notify_window->isVisible() && toggle));
+        m_strip_buttons.value(static_cast<int>(e_tool_window::notifications))->set_badge(QColor());
+        break;
+    default:
+    {
+        const int index = bottom_index(tool);
+        const bool shown = m_bottom->isVisible() && m_bottom->currentIndex() == index;
+        if (shown && toggle)
+        {
+            m_bottom->hide();
+        }
+        else
+        {
+            m_bottom->setCurrentIndex(index);
+            m_bottom->show();
+            if (tool == e_tool_window::terminal)
+            {
+                if (m_terminals->count() == 0)
+                {
+                    add_terminal(m_root);
+                }
+                static_cast<c_terminal_view*>(m_terminals->currentWidget())->focus_input();
+            }
+            if (tool == e_tool_window::git)
+            {
+                m_git_log->reload();
+            }
+        }
+        break;
+    }
+    }
+    // Hide the whole left column when both of its parts are hidden.
+    m_left_column->setVisible(m_left_top->isVisible() || m_structure_window->isVisible());
+    sync_strip_buttons();
+}
+
+void c_ide_view::sync_strip_buttons()
+{
+    auto set = [this](e_tool_window tool, bool on)
+    {
+        if (c_flat_button* button = m_strip_buttons.value(static_cast<int>(tool)))
+        {
+            button->setChecked(on);
+        }
+    };
+    const bool left = m_left_column->isVisible() && m_left_top->isVisible();
+    set(e_tool_window::project, left && m_left_top->currentWidget() == m_project_window);
+    set(e_tool_window::commit, left && m_left_top->currentWidget() == m_commit_window);
+    set(e_tool_window::structure, m_structure_window->isVisible());
+    for (e_tool_window tool :
+         { e_tool_window::run, e_tool_window::terminal, e_tool_window::problems, e_tool_window::git })
+    {
+        set(tool, m_bottom->isVisible() && m_bottom->currentIndex() == bottom_index(tool));
+    }
+    set(e_tool_window::notifications, m_notify_window->isVisible());
+    m_strip_buttons.value(static_cast<int>(e_tool_window::project))->setEnabled(!m_root.isEmpty());
+    m_strip_buttons.value(static_cast<int>(e_tool_window::commit))->setEnabled(!m_root.isEmpty());
+}
+
+bool c_ide_view::save_all()
+{
+    const int failed = m_editors->save_all();
+    if (failed > 0)
+    {
+        notify(tr("%n file(s) could not be saved", nullptr, failed), true);
+    }
+    return failed == 0;
+}
+
+bool c_ide_view::close_all_editors()
+{
+    return m_editors->close_all();
+}
+
+void c_ide_view::apply_settings(const ide_settings_t& settings)
+{
+    m_settings = settings;
+    m_editors->set_line_numbers_visible(settings.line_numbers);
+    m_editors->zoom_all(0);
+    if (settings.font_size != 13)
+    {
+        m_editors->zoom_all(settings.font_size - 13);
+    }
+    m_status->setVisible(settings.status_bar);
+    m_left_strip->setVisible(settings.tool_strips);
+    m_right_strip->setVisible(settings.tool_strips);
+}
+
+const ide_settings_t& c_ide_view::settings() const
+{
+    return m_settings;
+}
+
+void c_ide_view::set_menu_factory(c_menu_factory* factory)
+{
+    m_menus = factory;
+}
+
+c_git_service* c_ide_view::git() const
+{
+    return m_git;
+}
+
+QStringList c_ide_view::recent_files() const
+{
+    return m_editors->recent_files();
+}
+
+void c_ide_view::notify(const QString& text, bool error)
+{
+    auto* item = new QListWidgetItem(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm")) +
+                                     QStringLiteral("   ") + text);
+    item->setForeground(error ? QColor(0xe5, 0x5b, 0x4b) : get_palette().text);
+    item->setIcon(c_icon_painter::make_icon(error ? e_icon::problems : e_icon::info,
+                                            error ? QColor(0xe5, 0x5b, 0x4b) : QColor()));
+    m_notifications->insertItem(0, item);
+    m_status->show_message(text.section(QLatin1Char('\n'), 0, 0), 6000);
+    if (!m_notify_window->isVisible())
+    {
+        m_strip_buttons.value(static_cast<int>(e_tool_window::notifications))
+            ->set_badge(error ? get_palette().badge : get_palette().accent);
+    }
+}
+
+void c_ide_view::show_vcs_menu(const QPoint& global_pos)
+{
+    QMenu* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    if (!m_git->is_repository())
+    {
+        menu->addAction(c_icon_painter::make_icon(e_icon::branch), tr("Create Git Repository..."), m_git,
+                        &c_git_service::init);
+        menu->addAction(tr("Clone Repository..."), this,
+                        [this]() { emit unhandled_action(QStringLiteral("vcs.clone")); });
+        menu->popup(global_pos);
+        return;
+    }
+
+    menu->addAction(c_icon_painter::make_icon(e_icon::chevron_down), tr("Update Project...\tCtrl+T"), m_git,
+                    &c_git_service::pull);
+    menu->addAction(c_icon_painter::make_icon(e_icon::check), tr("Commit...\tCtrl+K"), this,
+                    [this]() { activate_tool(e_tool_window::commit); });
+    menu->addAction(c_icon_painter::make_icon(e_icon::chevron_up), tr("Push...\tCtrl+Shift+K"), m_git,
+                    &c_git_service::push);
+    menu->addAction(tr("Fetch"), m_git, &c_git_service::fetch);
+    menu->addAction(tr("Show Git Log"), this, [this]() { activate_tool(e_tool_window::git); });
+    menu->addSeparator();
+    menu->addAction(c_icon_painter::make_icon(e_icon::plus), tr("New Branch..."), this,
+                    [this]()
+                    {
+                        bool ok = false;
+                        const QString name = QInputDialog::getText(
+                            this, tr("Create New Branch"), tr("New branch name:"), QLineEdit::Normal, QString(), &ok);
+                        if (ok && !name.trimmed().isEmpty())
+                        {
+                            m_git->create_branch(name.trimmed().replace(QLatin1Char(' '), QLatin1Char('-')));
+                        }
+                    });
+    menu->addSeparator();
+
+    // Branch lists are filled asynchronously.
+    QAction* loading = menu->addAction(tr("Loading branches…"));
+    loading->setEnabled(false);
+    m_git->list_branches(
+        [this, menu, loading](const QStringList& local, const QStringList& remote)
+        {
+            menu->removeAction(loading);
+            QAction* local_header = menu->addSection(tr("Local"));
+            Q_UNUSED(local_header);
+            for (const QString& branch : local)
+            {
+                QAction* action = menu->addAction(c_icon_painter::make_icon(e_icon::branch), branch, this,
+                                                  [this, branch]() { m_git->checkout(branch); });
+                if (branch == m_git->current_branch())
+                {
+                    action->setCheckable(true);
+                    action->setChecked(true);
+                }
+            }
+            if (!remote.isEmpty())
+            {
+                QMenu* remotes = menu->addMenu(tr("Remote"));
+                for (const QString& branch : remote)
+                {
+                    remotes->addAction(branch, this, [this, branch]() { m_git->checkout(branch); });
+                }
+            }
+        });
+    menu->popup(global_pos);
+}
+
+void c_ide_view::show_run_config_menu(const QPoint& global_pos)
+{
+    // Same structure as IntelliJ's run widget popup: configurations, "Current File", then edit actions.
+    QMenu* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    auto svg_icon = [](const QString& name)
+    {
+        QPixmap pixmap(32, 32);
+        pixmap.setDevicePixelRatio(2.0);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        c_icon_painter::draw_svg(painter, QRectF(0, 0, 16, 16), name);
+        return QIcon(pixmap);
+    };
+    const QString selected = m_configs.selected();
+    for (const run_configuration_t& c : m_configs.configurations())
+    {
+        QMenu* sub = menu->addMenu(svg_icon(run_configuration_t::type_icon(c.type)),
+                                   c.temporary ? c.name + tr("  (temporary)") : c.name);
+        const QString name = c.name;
+        sub->addAction(c_icon_painter::make_icon(e_icon::run), tr("Run"), this,
+                       [this, name]()
+                       {
+                           m_configs.set_selected(name);
+                           publish_selection();
+                           run_configuration(name);
+                       });
+        sub->addAction(tr("Select"), this,
+                       [this, name]()
+                       {
+                           m_configs.set_selected(name);
+                           publish_selection();
+                       });
+        sub->addAction(c_icon_painter::make_icon(e_icon::edit), tr("Edit..."), this,
+                       [this, name]()
+                       {
+                           m_configs.set_selected(name);
+                           edit_configurations();
+                       });
+        sub->addSeparator();
+        sub->addAction(c_icon_painter::make_icon(e_icon::remove), tr("Delete..."), this,
+                       [this, name]()
+                       {
+                           if (QMessageBox::question(this, tr("Delete Configuration"),
+                                                     tr("Delete run configuration '%1'?").arg(name)) !=
+                               QMessageBox::Yes)
+                           {
+                               return;
+                           }
+                           std::vector<run_configuration_t> items = m_configs.configurations();
+                           items.erase(std::remove_if(items.begin(), items.end(),
+                                                      [&name](const run_configuration_t& c) { return c.name == name; }),
+                                       items.end());
+                           m_configs.set_configurations(items);
+                           publish_selection();
+                       });
+        if (c.name == selected)
+        {
+            sub->menuAction()->setCheckable(true);
+            sub->menuAction()->setChecked(true);
+        }
+    }
+    menu->addSeparator();
+    QAction* current = menu->addAction(c_icon_painter::file_icon(QStringLiteral("x.txt")), tr("Current File"), this,
+                                       [this]()
+                                       {
+                                           m_configs.set_selected(QString());
+                                           publish_selection();
+                                       });
+    current->setCheckable(true);
+    current->setChecked(selected.isEmpty());
+    menu->addSeparator();
+    menu->addAction(c_icon_painter::make_icon(e_icon::gear), tr("Edit Configurations..."), this,
+                    [this]() { edit_configurations(); });
+    QMenu* add = menu->addMenu(c_icon_painter::make_icon(e_icon::plus), tr("Add New Configuration"));
+    for (e_config_type type : run_configuration_t::all_types())
+    {
+        add->addAction(svg_icon(run_configuration_t::type_icon(type)), run_configuration_t::type_name(type), this,
+                       [this, type]() { edit_configurations(&type); });
+    }
+    menu->popup(global_pos);
+}
+
+void c_ide_view::publish_selection()
+{
+    const run_configuration_t* c = m_configs.find(m_configs.selected());
+    emit run_configuration_changed(c ? c->name : tr("Current File"));
+    emit run_configuration_icon_changed(c ? run_configuration_t::type_icon(c->type) : QString());
+}
+
+const c_run_configuration_store& c_ide_view::configurations() const
+{
+    return m_configs;
+}
+
+void c_ide_view::edit_configurations(const e_config_type* add_type)
+{
+    if (m_root.isEmpty())
+    {
+        notify(tr("Run configurations need an open project"), true);
+        return;
+    }
+    c_run_configurations_dialog dialog(m_configs.configurations(), m_configs.selected(), m_root, this);
+    if (add_type)
+    {
+        dialog.add_configuration(*add_type);
+    }
+    QString to_run;
+    connect(&dialog, &c_run_configurations_dialog::applied, this,
+            [this](const std::vector<run_configuration_t>& items)
+            {
+                m_configs.set_configurations(items);
+                publish_selection();
+            });
+    connect(&dialog, &c_run_configurations_dialog::run_requested, this,
+            [&to_run](const QString& name) { to_run = name; });
+    if (dialog.exec() == QDialog::Accepted && !dialog.selected_name().isEmpty())
+    {
+        m_configs.set_selected(dialog.selected_name());
+    }
+    publish_selection();
+    if (!to_run.isEmpty())
+    {
+        run_configuration(to_run);
+    }
+}
+
+void c_ide_view::run_configuration(const QString& name)
+{
+    const run_configuration_t* c = m_configs.find(name);
+    if (!c)
+    {
+        notify(tr("Run configuration '%1' not found").arg(name), true);
+        return;
+    }
+    save_all();
+    if (c->type == e_config_type::compound)
+    {
+        if (c->compound_members.isEmpty())
+        {
+            notify(tr("Compound '%1' has no configurations").arg(name), true);
+        }
+        for (const QString& member : c->compound_members)
+        {
+            if (member != name)
+            {
+                run_configuration(member);
+            }
+        }
+        return;
+    }
+    const QString build = m_settings.build_override.isEmpty() ? m_runner->build_command() : m_settings.build_override;
+    QString error;
+    const QString command = m_configs.command_line(*c, m_root, build, error);
+    if (command.isEmpty())
+    {
+        notify(error.isEmpty() ? tr("Cannot run '%1'").arg(name) : error, true);
+        edit_configurations();
+        return;
+    }
+    m_runner->execute(c->name, command, c_run_configuration_store::working_directory(*c, m_root), c->allow_parallel);
+}
+
+void c_ide_view::run_file(const QString& path)
+{
+    const run_configuration_t c = c_run_configuration_store::for_file(path, m_root);
+    if (c.name.isEmpty())
+    {
+        notify(tr("Don't know how to run %1 files").arg(QFileInfo(path).suffix()), true);
+        return;
+    }
+    if (m_root.isEmpty())
+    {
+        // Light edit mode: no project file, run directly.
+        c_run_configuration_store scratch;
+        scratch.set_configurations({ c });
+        QString error;
+        const QString command = scratch.command_line(c, QFileInfo(path).absolutePath(), QString(), error);
+        if (command.isEmpty())
+        {
+            notify(error, true);
+        }
+        else
+        {
+            save_all();
+            m_runner->execute(c.name, command, QFileInfo(path).absolutePath());
+        }
+        return;
+    }
+    m_configs.set_temporary(c);
+    publish_selection();
+    run_configuration(c.name);
+}
+
+void c_ide_view::run_selected()
+{
+    const QString selected = m_configs.selected();
+    if (!selected.isEmpty() && m_configs.find(selected))
+    {
+        run_configuration(selected);
+        return;
+    }
+    c_code_editor* editor = m_editors->current_editor();
+    if (!editor)
+    {
+        notify(tr("Open a file or add a run configuration (Run › Edit Configurations…)"), true);
+        return;
+    }
+    run_file(editor->file_path());
+}
+
+void c_ide_view::add_run_page(c_run_session* session)
+{
+    auto* page = new QWidget(m_run_pages);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* console = new c_console_view(page);
+    console->set_base_directory(session->directory());
+    auto* input = new QLineEdit(page);
+    input->setPlaceholderText(tr("Input for the running process (Enter to send)"));
+    layout->addWidget(console, 1);
+    layout->addWidget(input);
+    const int index = m_run_pages->addWidget(page);
+    m_run_tabs->insertTab(index, c_icon_painter::make_icon(e_icon::run), session->title());
+    m_run_tabs->setTabData(index, QVariant::fromValue(session));
+    m_run_tabs->setCurrentIndex(index);
+    m_run_pages->setCurrentIndex(index);
+
+    connect(input, &QLineEdit::returnPressed, page,
+            [session, input, console]()
+            {
+                console->append_text(input->text() + QLatin1Char('\n'), get_palette().syn_string);
+                session->send_input(input->text());
+                input->clear();
+            });
+    connect(console, &c_console_view::location_activated, this,
+            [this](const QString& path, int line, int column) { open_file(path, line, column); });
+    auto tab_index = [this, page]() { return m_run_pages->indexOf(page); };
+    connect(session, &c_run_session::started, page,
+            [this, session, console, tab_index]()
+            {
+                console->clear();
+                console->append_text(session->command() + QLatin1Char('\n'), get_palette().text_muted);
+                m_problems->clear_problems();
+                const int i = tab_index();
+                if (i >= 0)
+                {
+                    m_run_tabs->setTabIcon(i, c_icon_painter::make_icon(e_icon::run));
+                }
+                m_status->show_message(tr("Running %1…").arg(session->title()), 0);
+                activate_tool(e_tool_window::run);
+                m_run_tabs->setCurrentIndex(i);
+            });
+    connect(session, &c_run_session::output, page, [console](const QString& text, bool error)
+            { console->append_text(text, error ? QColor(0xe5, 0x5b, 0x4b) : QColor()); });
+    connect(session, &c_run_session::problem_found, m_problems, &c_problems_view::add_problem);
+    connect(session, &c_run_session::finished, page,
+            [this, session, console, tab_index](int code, qint64 ms)
+            {
+                console->append_text(
+                    tr("\nProcess finished with exit code %1 (%2 s)\n").arg(code).arg(ms / 1000.0, 0, 'f', 1),
+                    code == 0 ? get_palette().text_muted : QColor(0xe5, 0x5b, 0x4b));
+                const int i = tab_index();
+                if (i >= 0)
+                {
+                    m_run_tabs->setTabIcon(i, c_icon_painter::make_icon(code == 0 ? e_icon::check : e_icon::error));
+                }
+                m_status->show_message(code == 0 ? tr("%1: finished").arg(session->title())
+                                                 : tr("%1: exit code %2").arg(session->title()).arg(code));
+                int errors = 0;
+                int warnings = 0;
+                m_problems->counts(errors, warnings);
+                if (errors + warnings > 0)
+                {
+                    notify(tr("%1 error(s), %2 warning(s) — see Problems").arg(errors).arg(warnings), errors > 0);
+                }
+                m_tree->refresh();
+            });
+    activate_tool(e_tool_window::run);
+}
+
+c_run_session* c_ide_view::current_session() const
+{
+    const int index = m_run_tabs->currentIndex();
+    return index >= 0 ? m_run_tabs->tabData(index).value<c_run_session*>() : nullptr;
+}
+
+void c_ide_view::build_project()
+{
+    save_all();
+    const QString command = m_settings.build_override.isEmpty() ? m_runner->build_command() : m_settings.build_override;
+    if (command.isEmpty())
+    {
+        notify(tr("No build system detected (CMake, Meson, Make, Cargo, Maven, Gradle, npm, Go, .NET, Python)"), true);
+        return;
+    }
+    m_runner->execute(tr("Build"), command);
+}
+
+void c_ide_view::add_terminal(const QString& directory, const QStringList& command, const QString& title)
+{
+    auto* terminal = new c_terminal_view(directory.isEmpty() ? QDir::homePath() : directory, command, m_terminals);
+    m_terminals->addWidget(terminal);
+    QString name = title;
+    if (name.isEmpty())
+    {
+        ++m_terminal_counter;
+        name = m_terminal_counter == 1 ? tr("Local") : tr("Local (%1)").arg(m_terminal_counter);
+    }
+    const int index = m_terminal_tabs->addTab(name);
+    m_terminal_tabs->setTabData(index, QVariant::fromValue(static_cast<QWidget*>(terminal)));
+    m_terminal_tabs->setCurrentIndex(index);
+    m_terminals->setCurrentWidget(terminal);
+    auto index_of = [this, terminal]()
+    {
+        for (int i = 0; i < m_terminal_tabs->count(); ++i)
+        {
+            if (m_terminal_tabs->tabData(i).value<QWidget*>() == terminal)
+            {
+                return i;
+            }
+        }
+        return -1;
+    };
+    connect(terminal, &c_terminal_view::location_activated, this,
+            [this](const QString& path, int line, int column) { open_file(path, line, column); });
+    connect(terminal, &c_terminal_view::new_tab_requested, this,
+            [this, terminal]() { add_terminal(terminal->current_directory()); });
+    connect(terminal, &c_terminal_view::close_requested, this, [this, index_of]() { close_terminal(index_of()); });
+    // "exit" in the shell closes the tab, as in IntelliJ.
+    connect(terminal, &c_terminal_view::shell_finished, this,
+            [this, index_of]() { QTimer::singleShot(0, this, [this, index_of]() { close_terminal(index_of()); }); });
+    terminal->focus_input();
+}
+
+void c_ide_view::close_terminal(int index)
+{
+    if (index < 0 || index >= m_terminal_tabs->count())
+    {
+        return;
+    }
+    auto* terminal = qobject_cast<c_terminal_view*>(m_terminal_tabs->tabData(index).value<QWidget*>());
+    if (terminal && terminal->has_running_command() &&
+        QMessageBox::question(this, tr("Close Tab"), tr("A process is running in this terminal. Terminate it?")) !=
+            QMessageBox::Yes)
+    {
+        return;
+    }
+    m_terminal_tabs->removeTab(index);
+    if (terminal)
+    {
+        m_terminals->removeWidget(terminal);
+        terminal->deleteLater();
+    }
+    if (m_terminal_tabs->count() == 0)
+    {
+        m_terminal_counter = 0;
+        if (m_bottom->currentWidget() == m_terminal_window)
+        {
+            m_bottom->hide();
+            sync_strip_buttons();
+        }
+    }
+}
+
+void c_ide_view::on_editor_changed(c_code_editor* editor)
+{
+    m_find->set_editor(editor);
+    m_structure->set_editor(editor);
+    m_problems->set_current_file(editor ? editor->file_path() : QString());
+    m_status->set_location(m_root, editor ? editor->file_path() : QString());
+    m_status->set_file_info_visible(
+        editor != nullptr,
+        editor ? c_syntax_highlighter::language_name(c_syntax_highlighter::detect_language(editor->file_path()))
+               : QString());
+    if (editor && !m_root.isEmpty())
+    {
+        m_tree->reveal(editor->file_path());
+    }
+    window()->setWindowTitle(
+        editor ? QStringLiteral("%1 – %2").arg(QFileInfo(m_root).fileName(), QFileInfo(editor->file_path()).fileName())
+               : QFileInfo(m_root).fileName());
+}
+
+void c_ide_view::show_tree_menu(const QPoint& global_pos)
+{
+    if (m_menus)
+    {
+        QMenu* menu = m_menus->create_menu(project_context_menu(), this);
+        menu->exec(global_pos);
+        menu->deleteLater();
+    }
+}
+
+void c_ide_view::handle_tree_action(const QString& id)
+{
+    QString path = m_tree->selected_path();
+    if (path.isEmpty())
+    {
+        path = m_root;
+    }
+    const QFileInfo info(path);
+    const QString directory = info.isDir() ? path : info.absolutePath();
+
+    if (id == QLatin1String("tree.new_file") || id == QLatin1String("tree.new_folder"))
+    {
+        const bool folder = id == QLatin1String("tree.new_folder");
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, folder ? tr("New Directory") : tr("New File"),
+                                                   folder ? tr("Directory name:") : tr("File name (sub/dirs allowed):"),
+                                                   QLineEdit::Normal, QString(), &ok);
+        if (!ok || name.trimmed().isEmpty())
+        {
+            return;
+        }
+        const QString target = QDir(directory).filePath(name.trimmed());
+        if (folder)
+        {
+            QDir().mkpath(target);
+        }
+        else
+        {
+            QDir().mkpath(QFileInfo(target).absolutePath());
+            QFile file(target);
+            if (!file.exists() && file.open(QIODevice::WriteOnly))
+            {
+                file.close();
+            }
+            m_tree->refresh();
+            open_file(target);
+        }
+        m_tree->refresh();
+        m_tree->reveal(target);
+        m_git->refresh();
+    }
+    else if (id == QLatin1String("tree.rename") && path != m_root)
+    {
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("Rename"), tr("Rename '%1' to:").arg(info.fileName()),
+                                                   QLineEdit::Normal, info.fileName(), &ok);
+        if (ok && !name.isEmpty() && name != info.fileName())
+        {
+            const QString target = QDir(info.absolutePath()).filePath(name);
+            if (!QFile::rename(path, target))
+            {
+                notify(tr("Cannot rename %1").arg(info.fileName()), true);
+            }
+            m_tree->refresh();
+            m_git->refresh();
+        }
+    }
+    else if (id == QLatin1String("tree.delete") && path != m_root)
+    {
+        if (QMessageBox::question(this, tr("Delete"), tr("Move '%1' to the trash?").arg(info.fileName())) ==
+            QMessageBox::Yes)
+        {
+            if (!QFile::moveToTrash(path))
+            {
+                notify(tr("Cannot delete %1").arg(info.fileName()), true);
+            }
+            m_tree->refresh();
+            m_git->refresh();
+        }
+    }
+    else if (id == QLatin1String("tree.copy_path"))
+    {
+        QApplication::clipboard()->setText(path);
+        m_status->show_message(tr("Copied %1").arg(path));
+    }
+    else if (id == QLatin1String("tree.copy") || id == QLatin1String("tree.cut"))
+    {
+        m_tree_clipboard = { path };
+        m_tree_cut = id == QLatin1String("tree.cut");
+    }
+    else if (id == QLatin1String("tree.paste") && !m_tree_clipboard.isEmpty())
+    {
+        for (const QString& source : m_tree_clipboard)
+        {
+            QString target = QDir(directory).filePath(QFileInfo(source).fileName());
+            if (QFileInfo::exists(target))
+            {
+                target = QDir(directory).filePath(
+                    QFileInfo(source).completeBaseName() + QStringLiteral("_copy") +
+                    (QFileInfo(source).suffix().isEmpty() ? QString() : QLatin1Char('.') + QFileInfo(source).suffix()));
+            }
+            const bool ok = m_tree_cut ? QFile::rename(source, target) : copy_recursively(source, target);
+            if (!ok)
+            {
+                notify(tr("Cannot paste %1").arg(QFileInfo(source).fileName()), true);
+            }
+        }
+        if (m_tree_cut)
+        {
+            m_tree_clipboard.clear();
+        }
+        m_tree->refresh();
+        m_git->refresh();
+    }
+    else if (id == QLatin1String("tree.reload"))
+    {
+        m_tree->refresh();
+        m_editors->reload_from_disk();
+    }
+    else if (id == QLatin1String("tree.open_in_files"))
+    {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(directory));
+    }
+    else if (id == QLatin1String("tree.open_split") && info.isFile())
+    {
+        open_file(path);
+    }
+    else if (id == QLatin1String("tree.open_terminal"))
+    {
+        activate_tool(e_tool_window::terminal);
+        add_terminal(directory);
+    }
+    else if (id == QLatin1String("tree.run") && info.isFile())
+    {
+        run_file(path);
+    }
+    else if (id == QLatin1String("tree.git_diff") && info.isFile())
+    {
+        const QString rel = QDir(m_root).relativeFilePath(path);
+        m_git->diff(rel, [this, rel](const QString& diff) { show_diff_dialog(this, rel, diff); });
+    }
+    else if (id == QLatin1String("tree.git_rollback") && path != m_root)
+    {
+        const QString rel = QDir(m_root).relativeFilePath(path);
+        if (QMessageBox::question(this, tr("Rollback"), tr("Discard local changes in %1?").arg(rel)) ==
+            QMessageBox::Yes)
+        {
+            m_git->rollback({ rel });
+        }
+    }
+    else if (id == QLatin1String("tree.reformat"))
+    {
+        // Reformat one file or every source file below a directory (open editors are reformatted in place).
+        QStringList files;
+        if (info.isFile())
+        {
+            files << path;
+        }
+        else
+        {
+            QStringList pending = { path };
+            static const QStringList skipped = { QStringLiteral(".git"),         QStringLiteral("build"),
+                                                 QStringLiteral("node_modules"), QStringLiteral("target"),
+                                                 QStringLiteral(".venv"),        QStringLiteral("venv"),
+                                                 QStringLiteral("dist"),         QStringLiteral(".idea"),
+                                                 QStringLiteral("builddir") };
+            while (!pending.isEmpty())
+            {
+                for (const QFileInfo& child :
+                     QDir(pending.takeLast()).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden))
+                {
+                    if (child.isDir() && !child.isSymLink() && !skipped.contains(child.fileName()))
+                    {
+                        pending << child.absoluteFilePath();
+                    }
+                    else if (child.isFile() &&
+                             c_syntax_highlighter::detect_language(child.fileName()) != e_language::plain)
+                    {
+                        files << child.absoluteFilePath();
+                    }
+                }
+            }
+        }
+        int changed = 0;
+        int failed = 0;
+        QString tools;
+        for (const QString& file : files)
+        {
+            c_code_editor* open_editor = nullptr;
+            for (c_code_editor* editor : m_editors->editors())
+            {
+                if (editor->file_path() == file)
+                {
+                    open_editor = editor;
+                }
+            }
+            format_result_t result;
+            if (open_editor)
+            {
+                const QString before = open_editor->toPlainText();
+                result = open_editor->reformat();
+                if (result.ok && open_editor->toPlainText() != before)
+                {
+                    ++changed;
+                }
+            }
+            else
+            {
+                QFile original(file);
+                const QByteArray before = original.open(QIODevice::ReadOnly) ? original.readAll() : QByteArray();
+                original.close();
+                result = c_code_formatter::format_file(file);
+                if (result.ok && result.text.toUtf8() != before)
+                {
+                    ++changed;
+                }
+            }
+            if (!result.ok)
+            {
+                ++failed;
+                notify(QFileInfo(file).fileName() + QStringLiteral(": ") + result.error, true);
+            }
+            else if (!tools.contains(result.tool.section(QLatin1Char(' '), 0, 0)))
+            {
+                tools +=
+                    (tools.isEmpty() ? QString() : QStringLiteral(", ")) + result.tool.section(QLatin1Char(' '), 0, 0);
+            }
+        }
+        notify(tr("Reformatted %1 of %2 file(s) (%3)%4")
+                   .arg(changed)
+                   .arg(files.size())
+                   .arg(tools)
+                   .arg(failed ? tr(", %1 failed").arg(failed) : QString()),
+               failed > 0);
+        m_git->refresh();
+    }
+    else if (id == QLatin1String("tree.git_add"))
+    {
+        m_git->run({ QStringLiteral("add"), QStringLiteral("--"), QDir(m_root).relativeFilePath(path) },
+                   [this](int, const QString&) { m_git->refresh(); });
+    }
+}
+
+bool c_ide_view::handle_editor_action(const QString& id)
+{
+    c_code_editor* editor = m_editors->current_editor();
+    if (!editor)
+    {
+        return false;
+    }
+    if (id == QLatin1String("edit.undo"))
+    {
+        editor->undo();
+    }
+    else if (id == QLatin1String("edit.redo"))
+    {
+        editor->redo();
+    }
+    else if (id == QLatin1String("edit.cut"))
+    {
+        editor->cut();
+    }
+    else if (id == QLatin1String("edit.copy"))
+    {
+        editor->copy();
+    }
+    else if (id == QLatin1String("edit.paste"))
+    {
+        editor->paste();
+    }
+    else if (id == QLatin1String("edit.delete"))
+    {
+        editor->textCursor().removeSelectedText();
+    }
+    else if (id == QLatin1String("edit.select_all"))
+    {
+        editor->selectAll();
+    }
+    else if (id == QLatin1String("edit.find"))
+    {
+        m_find->open(false);
+    }
+    else if (id == QLatin1String("edit.replace"))
+    {
+        m_find->open(true);
+    }
+    else if (id == QLatin1String("edit.find_next"))
+    {
+        m_find->find_next(false);
+    }
+    else if (id == QLatin1String("edit.find_prev"))
+    {
+        m_find->find_next(true);
+    }
+    else if (id == QLatin1String("edit.extend_selection"))
+    {
+        editor->extend_selection();
+    }
+    else if (id == QLatin1String("edit.toggle_case"))
+    {
+        editor->toggle_case();
+    }
+    else if (id == QLatin1String("edit.join_lines"))
+    {
+        editor->join_lines();
+    }
+    else if (id == QLatin1String("edit.duplicate"))
+    {
+        editor->duplicate_line_or_selection();
+    }
+    else if (id == QLatin1String("edit.sort_lines"))
+    {
+        editor->sort_lines(false);
+    }
+    else if (id == QLatin1String("edit.reverse_lines"))
+    {
+        editor->sort_lines(true);
+    }
+    else if (id == QLatin1String("edit.indent"))
+    {
+        editor->indent_lines(true);
+    }
+    else if (id == QLatin1String("edit.unindent"))
+    {
+        editor->indent_lines(false);
+    }
+    else if (id == QLatin1String("code.comment_line"))
+    {
+        editor->toggle_line_comment();
+    }
+    else if (id == QLatin1String("code.comment_block"))
+    {
+        editor->toggle_block_comment();
+    }
+    else if (id == QLatin1String("code.reformat"))
+    {
+        const format_result_t result = editor->reformat();
+        if (result.ok)
+        {
+            m_status->show_message(tr("Code reformatted with %1").arg(result.tool));
+        }
+        else
+        {
+            notify(tr("Reformat failed — %1").arg(result.error), true);
+        }
+    }
+    else if (id == QLatin1String("code.auto_indent"))
+    {
+        QTextCursor cursor(editor->document());
+        const QString indented = c_code_formatter::reindent(editor->toPlainText());
+        cursor.beginEditBlock();
+        cursor.select(QTextCursor::Document);
+        cursor.insertText(indented);
+        cursor.endEditBlock();
+    }
+    else if (id == QLatin1String("code.move_line_down"))
+    {
+        editor->move_lines(true);
+    }
+    else if (id == QLatin1String("code.move_line_up"))
+    {
+        editor->move_lines(false);
+    }
+    else if (id == QLatin1String("navigate.line"))
+    {
+        bool ok = false;
+        const QTextCursor cursor = editor->textCursor();
+        const QString target = QInputDialog::getText(
+            this, tr("Go to Line:Column"), tr("[Line] [:column]:"), QLineEdit::Normal,
+            QStringLiteral("%1:%2").arg(cursor.blockNumber() + 1).arg(cursor.positionInBlock() + 1), &ok);
+        if (ok)
+        {
+            editor->go_to(target.section(QLatin1Char(':'), 0, 0).toInt(),
+                          qMax(1, target.section(QLatin1Char(':'), 1, 1).toInt()));
+        }
+    }
+    else if (id == QLatin1String("view.zoom_in"))
+    {
+        m_editors->zoom_all(1);
+    }
+    else if (id == QLatin1String("view.zoom_out"))
+    {
+        m_editors->zoom_all(-1);
+    }
+    else if (id == QLatin1String("editor.close_tab"))
+    {
+        m_editors->close_tab(m_editors->editors().indexOf(editor));
+    }
+    else if (id == QLatin1String("editor.close_all"))
+    {
+        m_editors->close_all();
+    }
+    else if (id == QLatin1String("editor.next_tab"))
+    {
+        m_editors->cycle_tab(true);
+    }
+    else if (id == QLatin1String("editor.prev_tab"))
+    {
+        m_editors->cycle_tab(false);
+    }
+    else
+    {
+        return false;
+    }
+    return true;
+}
+
+bool c_ide_view::handle_action(const QString& id)
+{
+    if (id.startsWith(QLatin1String("tree.")))
+    {
+        handle_tree_action(id);
+        return true;
+    }
+    if (handle_editor_action(id))
+    {
+        return true;
+    }
+
+    if (id == QLatin1String("file.save_all"))
+    {
+        save_all();
+    }
+    else if (id == QLatin1String("file.save_as") && m_editors->current_editor())
+    {
+        c_code_editor* editor = m_editors->current_editor();
+        const QString target = QFileDialog::getSaveFileName(this, tr("Save File As"), editor->file_path());
+        if (!target.isEmpty())
+        {
+            QFile file(target);
+            if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            {
+                file.write(editor->toPlainText().toUtf8());
+                file.close();
+                open_file(target);
+                m_tree->refresh();
+            }
+            else
+            {
+                notify(tr("Cannot write %1").arg(target), true);
+            }
+        }
+    }
+    else if (id == QLatin1String("file.reload"))
+    {
+        m_editors->reload_from_disk();
+        m_tree->refresh();
+        m_git->refresh();
+    }
+    else if (id == QLatin1String("view.project"))
+    {
+        activate_tool(e_tool_window::project, true);
+    }
+    else if (id == QLatin1String("view.commit"))
+    {
+        activate_tool(e_tool_window::commit, true);
+    }
+    else if (id == QLatin1String("view.structure"))
+    {
+        activate_tool(e_tool_window::structure, true);
+    }
+    else if (id == QLatin1String("view.run"))
+    {
+        activate_tool(e_tool_window::run, true);
+    }
+    else if (id == QLatin1String("view.terminal"))
+    {
+        activate_tool(e_tool_window::terminal);
+    }
+    else if (id == QLatin1String("view.problems"))
+    {
+        activate_tool(e_tool_window::problems, true);
+    }
+    else if (id == QLatin1String("view.vcs"))
+    {
+        activate_tool(e_tool_window::git, true);
+    }
+    else if (id == QLatin1String("view.notifications"))
+    {
+        activate_tool(e_tool_window::notifications, true);
+    }
+    else if (id == QLatin1String("view.hide_tools"))
+    {
+        m_left_column->hide();
+        m_bottom->hide();
+        m_notify_window->hide();
+        sync_strip_buttons();
+    }
+    else if (id == QLatin1String("view.restore_layout"))
+    {
+        m_bottom->hide();
+        m_notify_window->hide();
+        m_structure_window->hide();
+        if (!m_root.isEmpty())
+        {
+            activate_tool(e_tool_window::project);
+        }
+        m_horizontal->setSizes({ 455, 900, 300 });
+        m_vertical->setSizes({ 640, 320 });
+    }
+    else if (id == QLatin1String("view.toggle_status_bar"))
+    {
+        m_settings.status_bar = !m_settings.status_bar;
+        apply_settings(m_settings);
+        m_settings.save(m_root);
+    }
+    else if (id == QLatin1String("view.toggle_tool_strips"))
+    {
+        m_settings.tool_strips = !m_settings.tool_strips;
+        apply_settings(m_settings);
+        m_settings.save(m_root);
+    }
+    else if (id == QLatin1String("view.toggle_line_numbers"))
+    {
+        m_settings.line_numbers = !m_settings.line_numbers;
+        apply_settings(m_settings);
+        m_settings.save(m_root);
+    }
+    else if (id == QLatin1String("view.reset_font"))
+    {
+        m_editors->zoom_all(0);
+    }
+    else if (id == QLatin1String("navigate.search_everywhere"))
+    {
+        emit search_requested(0);
+    }
+    else if (id == QLatin1String("navigate.file"))
+    {
+        emit search_requested(1);
+    }
+    else if (id == QLatin1String("navigate.text"))
+    {
+        emit search_requested(3);
+    }
+    else if (id == QLatin1String("navigate.recent"))
+    {
+        QMenu menu(this);
+        for (const QString& path : m_editors->recent_files())
+        {
+            menu.addAction(c_icon_painter::file_icon(QFileInfo(path).fileName()),
+                           QFileInfo(path).fileName() + QStringLiteral("   ") +
+                               QDir(m_root).relativeFilePath(QFileInfo(path).absolutePath()),
+                           this, [this, path]() { open_file(path); });
+        }
+        if (menu.isEmpty())
+        {
+            menu.addAction(tr("No recent files"))->setEnabled(false);
+        }
+        menu.exec(mapToGlobal(QPoint(width() / 2 - 150, 120)));
+    }
+    else if (id == QLatin1String("build.build"))
+    {
+        build_project();
+    }
+    else if (id == QLatin1String("build.rebuild"))
+    {
+        const e_build_system system = m_runner->build_system();
+        QString clean;
+        if (system == e_build_system::cmake)
+        {
+            clean = QStringLiteral("rm -rf build && ");
+        }
+        else if (system == e_build_system::cargo)
+        {
+            clean = QStringLiteral("cargo clean && ");
+        }
+        else if (system == e_build_system::make)
+        {
+            clean = QStringLiteral("make clean; ");
+        }
+        else if (system == e_build_system::maven)
+        {
+            clean = QStringLiteral("mvn -q clean && ");
+        }
+        else if (system == e_build_system::meson)
+        {
+            clean = QStringLiteral("rm -rf builddir && ");
+        }
+        save_all();
+        const QString build =
+            m_settings.build_override.isEmpty() ? m_runner->build_command() : m_settings.build_override;
+        if (!build.isEmpty())
+        {
+            m_runner->execute(tr("Rebuild"), clean + build);
+        }
+    }
+    else if (id == QLatin1String("run.run"))
+    {
+        run_selected();
+    }
+    else if (id == QLatin1String("run.current_file"))
+    {
+        if (c_code_editor* editor = m_editors->current_editor())
+        {
+            run_file(editor->file_path());
+        }
+    }
+    else if (id == QLatin1String("vcs.branches") || id == QLatin1String("vcs.new_branch"))
+    {
+        if (id == QLatin1String("vcs.new_branch"))
+        {
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, tr("Create New Branch"), tr("New branch name:"),
+                                                       QLineEdit::Normal, QString(), &ok);
+            if (ok && !name.trimmed().isEmpty())
+            {
+                m_git->create_branch(name.trimmed().replace(QLatin1Char(' '), QLatin1Char('-')));
+            }
+        }
+        else
+        {
+            show_vcs_menu(mapToGlobal(QPoint(width() / 2 - 150, 0)));
+        }
+    }
+    else if ((id == QLatin1String("vcs.diff") || id == QLatin1String("editor.git_diff")) && m_editors->current_editor())
+    {
+        const QString rel = QDir(m_root).relativeFilePath(m_editors->current_editor()->file_path());
+        m_git->diff(rel, [this, rel](const QString& diff) { show_diff_dialog(this, rel, diff); });
+    }
+    else if (id == QLatin1String("vcs.rollback") && m_editors->current_editor())
+    {
+        const QString rel = QDir(m_root).relativeFilePath(m_editors->current_editor()->file_path());
+        if (QMessageBox::question(this, tr("Rollback"), tr("Discard local changes in %1?").arg(rel)) ==
+            QMessageBox::Yes)
+        {
+            m_git->rollback({ rel });
+            QTimer::singleShot(400, m_editors, &c_editor_area::reload_from_disk);
+        }
+    }
+    else if (id == QLatin1String("editor.copy_path") && m_editors->current_editor())
+    {
+        QApplication::clipboard()->setText(m_editors->current_editor()->file_path());
+    }
+    else if (id == QLatin1String("editor.open_in_files") && m_editors->current_editor())
+    {
+        QDesktopServices::openUrl(
+            QUrl::fromLocalFile(QFileInfo(m_editors->current_editor()->file_path()).absolutePath()));
+    }
+    else if (id == QLatin1String("run.stop"))
+    {
+        if (c_run_session* session = current_session(); session && session->is_running())
+        {
+            session->stop();
+        }
+        else
+        {
+            m_runner->stop_all();
+        }
+    }
+    else if (id == QLatin1String("run.rerun"))
+    {
+        save_all();
+        if (c_run_session* session = current_session())
+        {
+            session->start();
+        }
+        else
+        {
+            run_selected();
+        }
+    }
+    else if (id == QLatin1String("run.edit_configurations"))
+    {
+        edit_configurations();
+    }
+    else if (id == QLatin1String("run.choose"))
+    {
+        show_run_config_menu(mapToGlobal(QPoint(width() / 2 - 150, 0)));
+    }
+    else if (id == QLatin1String("vcs.commit"))
+    {
+        activate_tool(e_tool_window::commit);
+    }
+    else if (id == QLatin1String("vcs.push"))
+    {
+        m_git->push();
+    }
+    else if (id == QLatin1String("vcs.pull"))
+    {
+        m_git->pull();
+    }
+    else if (id == QLatin1String("vcs.fetch"))
+    {
+        m_git->fetch();
+    }
+    else if (id == QLatin1String("vcs.init"))
+    {
+        m_git->init();
+    }
+    else
+    {
+        return false;
+    }
+    return true;
+}
+
+} // namespace ts_ide

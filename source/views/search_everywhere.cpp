@@ -1,0 +1,348 @@
+/**
+ * @file views/search_everywhere.cpp
+ * @brief Implementation of c_search_everywhere.
+ */
+#include "ts_ide/views/search_everywhere.h"
+#include "ts_ide/core/icon_painter.h"
+#include "ts_ide/core/menu_model.h"
+#include "ts_ide/widgets/flat_button.h"
+
+#include <QButtonGroup>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QTimer>
+#include <QVBoxLayout>
+
+namespace ts_ide
+{
+
+namespace
+{
+
+/// Result role: kind (0 = file, 1 = action).
+constexpr int k_kind_role = Qt::UserRole + 1;
+/// Result role: payload (path or action id).
+constexpr int k_payload_role = Qt::UserRole + 2;
+/// Result role: line number for text hits.
+constexpr int k_line_role = Qt::UserRole + 3;
+
+/**
+ * @brief Flattens a menu tree into "Path | Label" action entries.
+ * @param entries Entries to walk.
+ * @param prefix  Breadcrumb of parent menus.
+ * @param out     Receives (label, id, shortcut) tuples.
+ */
+void collect_actions(const std::vector<menu_entry_t>& entries, const QString& prefix,
+                     QList<std::tuple<QString, QString, QString>>& out)
+{
+    for (const menu_entry_t& entry : entries)
+    {
+        QString label = entry.text;
+        label.remove(QLatin1Char('&'));
+        if (!entry.children.empty())
+        {
+            collect_actions(entry.children, prefix + label + QStringLiteral(" | "), out);
+        }
+        else if (!entry.id.isEmpty())
+        {
+            out.append({ label, entry.id, prefix });
+        }
+    }
+}
+
+/**
+ * @brief Directories skipped by the file index.
+ * @param name Directory name.
+ * @return True if it should be skipped.
+ */
+bool skip_directory(const QString& name)
+{
+    static const QStringList skipped = {
+        QStringLiteral(".git"),  QStringLiteral("node_modules"), QStringLiteral("build"),    QStringLiteral("target"),
+        QStringLiteral(".idea"), QStringLiteral("__pycache__"),  QStringLiteral(".venv"),    QStringLiteral("venv"),
+        QStringLiteral("dist"),  QStringLiteral("out"),          QStringLiteral("builddir"), QStringLiteral(".gradle")
+    };
+    return skipped.contains(name);
+}
+
+} // namespace
+
+c_search_everywhere::c_search_everywhere(QWidget* parent) : QFrame(parent, Qt::Popup | Qt::FramelessWindowHint)
+{
+    const palette_t& pal = get_palette();
+    setObjectName(QStringLiteral("search_everywhere"));
+    setStyleSheet(QStringLiteral("#search_everywhere { background: %1; border: 1px solid %2; border-radius: 10px; }")
+                      .arg(pal.menu_bg.name(), pal.menu_border.name()));
+    resize(700, 460);
+
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(8, 8, 8, 8);
+    root->setSpacing(6);
+
+    auto* tabs = new QHBoxLayout();
+    tabs->setSpacing(4);
+    m_scopes = new QButtonGroup(this);
+    const char* const names[] = { "All", "Files", "Actions", "Text" };
+    for (int i = 0; i < 4; ++i)
+    {
+        auto* tab = new c_flat_button(e_icon::none, QString::fromLatin1(names[i]), e_button_style::pill, this);
+        tab->setFixedHeight(28);
+        tab->set_padding(10);
+        m_scopes->addButton(tab, i);
+        tabs->addWidget(tab);
+    }
+    tabs->addStretch(1);
+    root->addLayout(tabs);
+    connect(m_scopes, &QButtonGroup::idClicked, this,
+            [this]()
+            {
+                update_results();
+                m_query->setFocus();
+            });
+
+    m_query = new QLineEdit(this);
+    m_query->setPlaceholderText(tr("Type / to see commands"));
+    m_query->setMinimumHeight(32);
+    m_query->addAction(c_icon_painter::make_icon(e_icon::search), QLineEdit::LeadingPosition);
+    m_query->installEventFilter(this);
+    root->addWidget(m_query);
+
+    m_results = new QListWidget(this);
+    m_results->setFrameShape(QFrame::NoFrame);
+    m_results->setIconSize(QSize(16, 16));
+    m_results->setStyleSheet(QStringLiteral("QListWidget { background: %1; }").arg(pal.menu_bg.name()));
+    root->addWidget(m_results, 1);
+    connect(m_results, &QListWidget::itemActivated, this, [this]() { activate_current(); });
+    connect(m_results, &QListWidget::itemClicked, this, [this]() { activate_current(); });
+
+    m_debounce = new QTimer(this);
+    m_debounce->setSingleShot(true);
+    m_debounce->setInterval(150);
+    connect(m_debounce, &QTimer::timeout, this, &c_search_everywhere::update_results);
+    connect(m_query, &QLineEdit::textChanged, m_debounce, qOverload<>(&QTimer::start));
+}
+
+void c_search_everywhere::set_root(const QString& root)
+{
+    m_root = root;
+    m_files_loaded = false;
+}
+
+void c_search_everywhere::popup(e_search_scope scope, const QString& initial)
+{
+    m_files_loaded = false; // Files may have changed since the last search.
+    m_scopes->button(static_cast<int>(scope))->setChecked(true);
+    m_query->setText(initial);
+    m_query->selectAll();
+    QWidget* window = parentWidget()->window();
+    const QPoint top_left = window->mapToGlobal(QPoint((window->width() - width()) / 2, 160));
+    move(top_left);
+    show();
+    raise();
+    m_query->setFocus();
+    update_results();
+}
+
+bool c_search_everywhere::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_query && event->type() == QEvent::KeyPress)
+    {
+        auto* key = static_cast<QKeyEvent*>(event);
+        switch (key->key())
+        {
+        case Qt::Key_Down:
+            m_results->setCurrentRow(qMin(m_results->currentRow() + 1, m_results->count() - 1));
+            return true;
+        case Qt::Key_Up:
+            m_results->setCurrentRow(qMax(m_results->currentRow() - 1, 0));
+            return true;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            activate_current();
+            return true;
+        case Qt::Key_Escape:
+            hide();
+            return true;
+        case Qt::Key_Tab:
+            m_scopes->button((m_scopes->checkedId() + 1) % 4)->click();
+            return true;
+        default:
+            break;
+        }
+    }
+    return QFrame::eventFilter(watched, event);
+}
+
+void c_search_everywhere::update_results()
+{
+    m_results->clear();
+    const QString query = m_query->text().trimmed();
+    const auto scope = static_cast<e_search_scope>(m_scopes->checkedId());
+    const QDir root(m_root);
+
+    auto add_file = [&](const QString& path, int line, const QString& detail)
+    {
+        auto* item = new QListWidgetItem(m_results);
+        const QFileInfo info(path);
+        item->setText(line > 0 ? QStringLiteral("%1   %2:%3").arg(detail, info.fileName()).arg(line)
+                               : info.fileName() + QStringLiteral("    ") + root.relativeFilePath(info.absolutePath()));
+        item->setIcon(c_icon_painter::file_icon(info.fileName()));
+        item->setData(k_kind_role, 0);
+        item->setData(k_payload_role, path);
+        item->setData(k_line_role, line);
+    };
+
+    // Files by name (fuzzy: all query characters in order).
+    if ((scope == e_search_scope::all || scope == e_search_scope::files) && !m_root.isEmpty())
+    {
+        int shown = 0;
+        for (const QString& path : project_files())
+        {
+            const QString name = QFileInfo(path).fileName();
+            int pos = 0;
+            bool match = true;
+            for (QChar c : query)
+            {
+                pos = static_cast<int>(name.indexOf(c, pos, Qt::CaseInsensitive));
+                if (pos < 0)
+                {
+                    match = false;
+                    break;
+                }
+                ++pos;
+            }
+            if (!match)
+            {
+                continue;
+            }
+            add_file(path, 0, QString());
+            if (++shown >= (scope == e_search_scope::all ? 12 : 200))
+            {
+                break;
+            }
+        }
+    }
+
+    // Actions by label.
+    if (scope == e_search_scope::all || scope == e_search_scope::actions)
+    {
+        QList<std::tuple<QString, QString, QString>> actions;
+        for (const top_menu_t& top : main_menus())
+        {
+            QString title = top.title;
+            title.remove(QLatin1Char('&'));
+            collect_actions(top.entries, title + QStringLiteral(" | "), actions);
+        }
+        QSet<QString> seen;
+        for (const auto& [label, id, path] : actions)
+        {
+            if (seen.contains(label) || (!query.isEmpty() && !label.contains(query, Qt::CaseInsensitive)))
+            {
+                continue;
+            }
+            seen.insert(label);
+            auto* item = new QListWidgetItem(m_results);
+            item->setText(label + QStringLiteral("    ") + path.chopped(3));
+            item->setIcon(c_icon_painter::make_icon(e_icon::sparkle, get_palette().text_muted));
+            item->setData(k_kind_role, 1);
+            item->setData(k_payload_role, id);
+        }
+    }
+
+    // Full-text search.
+    if (scope == e_search_scope::text && query.size() >= 2 && !m_root.isEmpty())
+    {
+        int hits = 0;
+        for (const QString& path : project_files())
+        {
+            QFile file(path);
+            if (file.size() > 2 * 1024 * 1024 || !file.open(QIODevice::ReadOnly | QIODevice::Text))
+            {
+                continue;
+            }
+            int line_number = 0;
+            while (!file.atEnd() && hits < 300)
+            {
+                const QString line = QString::fromUtf8(file.readLine());
+                ++line_number;
+                if (line.contains(QChar(0)))
+                {
+                    break; // binary file
+                }
+                if (line.contains(query, Qt::CaseInsensitive))
+                {
+                    add_file(path, line_number, line.trimmed().left(90));
+                    ++hits;
+                }
+            }
+        }
+    }
+
+    if (m_results->count() > 0)
+    {
+        m_results->setCurrentRow(0);
+    }
+}
+
+void c_search_everywhere::activate_current()
+{
+    QListWidgetItem* item = m_results->currentItem();
+    if (!item)
+    {
+        return;
+    }
+    hide();
+    if (item->data(k_kind_role).toInt() == 0)
+    {
+        emit file_chosen(item->data(k_payload_role).toString(), item->data(k_line_role).toInt());
+    }
+    else
+    {
+        emit action_chosen(item->data(k_payload_role).toString());
+    }
+}
+
+const QStringList& c_search_everywhere::project_files()
+{
+    if (m_files_loaded)
+    {
+        return m_files;
+    }
+    m_files.clear();
+    m_files_loaded = true;
+    if (m_root.isEmpty())
+    {
+        return m_files;
+    }
+
+    // Manual stack-based walk so ignored directories are not descended into.
+    QStringList pending = { m_root };
+    while (!pending.isEmpty() && m_files.size() < 50000)
+    {
+        const QDir dir(pending.takeLast());
+        for (const QFileInfo& info :
+             dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name))
+        {
+            if (info.isDir())
+            {
+                if (!skip_directory(info.fileName()) && !info.isSymLink())
+                {
+                    pending << info.absoluteFilePath();
+                }
+            }
+            else
+            {
+                m_files << info.absoluteFilePath();
+            }
+        }
+    }
+    return m_files;
+}
+
+} // namespace ts_ide

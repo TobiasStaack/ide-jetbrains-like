@@ -1,0 +1,9 @@
+Icons in this directory:
+
+* Files without an "own artwork" header comment are taken from the IntelliJ
+  Platform / IntelliJ Community plugins (expui icon set). They are
+  Copyright 2000-2024 JetBrains s.r.o. and contributors and licensed under the
+  Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+  The original copyright header is kept in every file.
+
+* Files marked "own artwork" were drawn for TS IDE.

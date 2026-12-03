@@ -1,0 +1,7 @@
+<!-- TS IDE file type icon (own artwork in the style of the IntelliJ new UI icons). -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M8 1.5C5.5 1.5 5.5 2.6 5.5 3.5V5H8.5V5.5H3.5C2.4 5.5 1.5 6.4 1.5 8C1.5 9.6 2.4 10.5 3.5 10.5H5V8.8C5 7.8 5.8 7 6.8 7H9.7C10.4 7 11 6.4 11 5.7V3.5C11 2.4 10 1.5 8 1.5Z" fill="#25324D" stroke="#548AF7"/>
+<path d="M8 14.5C10.5 14.5 10.5 13.4 10.5 12.5V11H7.5V10.5H12.5C13.6 10.5 14.5 9.6 14.5 8C14.5 6.4 13.6 5.5 12.5 5.5H11V7.2C11 8.2 10.2 9 9.2 9H6.3C5.6 9 5 9.6 5 10.3V12.5C5 13.6 6 14.5 8 14.5Z" fill="#3D3223" stroke="#D6AE58"/>
+<circle cx="7" cy="3.4" r="0.7" fill="#548AF7"/>
+<circle cx="9" cy="12.6" r="0.7" fill="#D6AE58"/>
+</svg>

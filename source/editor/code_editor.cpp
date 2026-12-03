@@ -1,0 +1,748 @@
+/**
+ * @file editor/code_editor.cpp
+ * @brief Implementation of c_code_editor.
+ */
+#include "ts_ide/editor/code_editor.h"
+#include "ts_ide/core/icon_painter.h"
+#include "ts_ide/core/theme.h"
+#include "ts_ide/editor/syntax_highlighter.h"
+
+#include <QMouseEvent>
+#include <QRegularExpression>
+
+#include <QFile>
+#include <QPainter>
+#include <QPlainTextDocumentLayout>
+#include <QSaveFile>
+#include <QScrollBar>
+#include <QTextBlock>
+#include <QTextLayout>
+#include <QTextStream>
+
+namespace ts_ide
+{
+
+namespace
+{
+
+/**
+ * @brief Child widget that delegates painting to c_code_editor::paint_gutter().
+ */
+class c_gutter_widget : public QWidget
+{
+public:
+    /**
+     * @brief Creates the gutter.
+     * @param editor Owning editor.
+     */
+    explicit c_gutter_widget(c_code_editor* editor) : QWidget(editor), m_editor(editor) {}
+
+    /**
+     * @brief Preferred size derived from the editor's line count.
+     * @return Size hint.
+     */
+    QSize sizeHint() const override { return { m_editor->gutter_width(), 0 }; }
+
+protected:
+    /**
+     * @brief Forwards painting to the editor.
+     * @param event Paint event.
+     */
+    void paintEvent(QPaintEvent* event) override { m_editor->paint_gutter(event); }
+
+    /**
+     * @brief Forwards clicks to the editor (run markers).
+     * @param event Mouse event.
+     */
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        if (event->button() == Qt::LeftButton)
+        {
+            m_editor->gutter_clicked(static_cast<int>(event->position().y()));
+        }
+    }
+
+private:
+    c_code_editor* m_editor; ///< Owning editor.
+};
+
+/// Indentation unit used by the editor.
+const QString k_indent = QStringLiteral("    ");
+
+} // namespace
+
+/**
+ * @brief Plain-text layout with a fixed row height (QPlainTextDocumentLayout ignores QTextBlockFormat::lineHeight).
+ *
+ * Lines are re-positioned after Qt's own layout so each visual line occupies exactly the row height with the
+ * glyphs vertically centred, which is how IntelliJ spaces its editor (22 px rows for 13 px JetBrains Mono).
+ */
+class c_row_layout : public QPlainTextDocumentLayout
+{
+public:
+    /**
+     * @brief Creates the layout.
+     * @param document Document to lay out.
+     */
+    explicit c_row_layout(QTextDocument* document) : QPlainTextDocumentLayout(document) {}
+
+    /**
+     * @brief Sets the row height and re-lays out the document.
+     * @param height Row height in pixels.
+     */
+    void set_row_height(qreal height)
+    {
+        m_row_height = height;
+        requestUpdate();
+        documentChanged(0, 0, document()->characterCount());
+    }
+
+    /**
+     * @brief Returns the block rectangle with the fixed row height applied.
+     * @param block Block.
+     * @return Bounding rectangle.
+     */
+    QRectF blockBoundingRect(const QTextBlock& block) const override
+    {
+        const QRectF base = QPlainTextDocumentLayout::blockBoundingRect(block);
+        QTextLayout* layout = block.layout();
+        if (m_row_height <= 0 || !block.isVisible() || !layout || layout->lineCount() == 0)
+        {
+            return base;
+        }
+        for (int i = 0; i < layout->lineCount(); ++i)
+        {
+            QTextLine line = layout->lineAt(i);
+            line.setPosition(
+                QPointF(line.position().x(), i * m_row_height + qRound((m_row_height - line.height()) / 2.0)));
+        }
+        const qreal margin = block.next().isValid() ? 0.0 : document()->documentMargin();
+        return QRectF(base.topLeft(), QSizeF(base.width(), layout->lineCount() * m_row_height + margin));
+    }
+
+private:
+    qreal m_row_height = 0; ///< Fixed row height (0 = Qt default).
+};
+
+c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
+{
+    const palette_t& pal = get_palette();
+    document()->setDocumentLayout(new c_row_layout(document()));
+    setFont(editor_font());
+    apply_line_height();
+    setFrameShape(QFrame::NoFrame);
+    setLineWrapMode(QPlainTextEdit::NoWrap);
+    setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
+    setCursorWidth(2);
+
+    QPalette p = palette();
+    p.setColor(QPalette::Base, pal.island_bg);
+    p.setColor(QPalette::Text, pal.editor_text);
+    p.setColor(QPalette::Highlight, pal.text_selection);
+    p.setColor(QPalette::HighlightedText, pal.editor_text);
+    setPalette(p);
+    setStyleSheet(QStringLiteral("QPlainTextEdit { background: %1; color: %2; }")
+                      .arg(pal.island_bg.name(), pal.editor_text.name()));
+
+    m_gutter = new c_gutter_widget(this);
+
+    connect(this, &QPlainTextEdit::blockCountChanged, this, [this]() { setViewportMargins(gutter_width(), 0, 0, 0); });
+    connect(this, &QPlainTextEdit::updateRequest, this,
+            [this](const QRect& rect, int dy)
+            {
+                if (dy)
+                {
+                    m_gutter->scroll(0, dy);
+                }
+                else
+                {
+                    m_gutter->update(0, rect.y(), m_gutter->width(), rect.height());
+                }
+            });
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this,
+            [this]()
+            {
+                highlight_current_line();
+                m_gutter->update();
+                const QTextCursor cursor = textCursor();
+                emit caret_moved(cursor.blockNumber() + 1, cursor.positionInBlock() + 1);
+            });
+
+    setViewportMargins(gutter_width(), 0, 0, 0);
+    highlight_current_line();
+}
+
+bool c_code_editor::load_file(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    {
+        return false;
+    }
+
+    m_path = path;
+    setPlainText(QString::fromUtf8(file.readAll()));
+    document()->setModified(false);
+
+    delete m_highlighter;
+    m_highlighter = new c_syntax_highlighter(document(), c_syntax_highlighter::detect_language(path));
+    moveCursor(QTextCursor::Start);
+    return true;
+}
+
+bool c_code_editor::save()
+{
+    if (m_path.isEmpty())
+    {
+        return false;
+    }
+    if (!document()->isModified())
+    {
+        return true;
+    }
+
+    QSaveFile file(m_path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+    {
+        return false;
+    }
+    file.write(toPlainText().toUtf8());
+    if (!file.commit())
+    {
+        return false;
+    }
+    document()->setModified(false);
+    return true;
+}
+
+QString c_code_editor::file_path() const
+{
+    return m_path;
+}
+
+void c_code_editor::set_file_path(const QString& path)
+{
+    m_path = path;
+    delete m_highlighter;
+    m_highlighter = new c_syntax_highlighter(document(), c_syntax_highlighter::detect_language(path));
+}
+
+void c_code_editor::apply_line_height()
+{
+    // Fixed 22 px rows like IntelliJ at the default 13 px editor font (scales with the font size).
+    if (auto* layout = dynamic_cast<c_row_layout*>(document()->documentLayout()))
+    {
+        layout->set_row_height(qRound(font().pixelSize() * 22.0 / 13.0));
+    }
+    viewport()->update();
+}
+
+/// Right edge of the line numbers inside the gutter (IntelliJ: 8 px + digits).
+static int number_right(const QFontMetrics& metrics, int block_count)
+{
+    const int digits = qMax(3, static_cast<int>(QString::number(block_count).size()));
+    return 8 + metrics.horizontalAdvance(QLatin1Char('9')) * digits;
+}
+
+int c_code_editor::gutter_width() const
+{
+    if (!m_line_numbers)
+    {
+        return 42;
+    }
+    // Numbers, then IntelliJ's icon / fold area (42 px) before the text.
+    return number_right(fontMetrics(), blockCount()) + 39;
+}
+
+void c_code_editor::paint_gutter(QPaintEvent* event)
+{
+    const palette_t& pal = get_palette();
+    QPainter painter(m_gutter);
+    painter.fillRect(event->rect(), pal.island_bg);
+    painter.setFont(font());
+
+    QTextBlock block = firstVisibleBlock();
+    int number = block.blockNumber();
+    int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
+    int bottom = top + qRound(blockBoundingRect(block).height());
+    const int current = textCursor().blockNumber();
+
+    while (block.isValid() && top <= event->rect().bottom())
+    {
+        if (block.isVisible() && bottom >= event->rect().top())
+        {
+            if (number == current)
+            {
+                painter.fillRect(QRect(0, top, m_gutter->width(), bottom - top), pal.current_line);
+            }
+            if (is_entry_point(number))
+            {
+                const int size = 14;
+                c_icon_painter::draw_svg(painter,
+                                         QRectF(m_gutter->width() - 34, top + (bottom - top - size) / 2.0, size, size),
+                                         QStringLiteral("run"));
+            }
+            if (m_line_numbers)
+            {
+                painter.setPen(number == current ? pal.line_number_cur : pal.line_number);
+                painter.drawText(QRect(0, top, number_right(fontMetrics(), blockCount()), bottom - top),
+                                 Qt::AlignRight | Qt::AlignVCenter, QString::number(number + 1));
+            }
+        }
+        block = block.next();
+        top = bottom;
+        bottom = top + qRound(blockBoundingRect(block).height());
+        ++number;
+    }
+}
+
+bool c_code_editor::is_entry_point(int block_number) const
+{
+    static const QRegularExpression c_main(QStringLiteral(R"(^\s*(?:int|auto|void)\s+main\s*\()"));
+    static const QRegularExpression java_main(QStringLiteral(R"(\bstatic\s+void\s+main\s*\()"));
+    static const QRegularExpression python_main(QStringLiteral(R"re(^if\s+__name__\s*==\s*['"]__main__['"])re"));
+    static const QRegularExpression go_main(QStringLiteral(R"(^func\s+main\s*\()"));
+    static const QRegularExpression rust_main(QStringLiteral(R"(^\s*(?:pub\s+)?(?:async\s+)?fn\s+main\s*\()"));
+    static const QRegularExpression kotlin_main(QStringLiteral(R"(^fun\s+main\s*\()"));
+
+    const QString text = document()->findBlockByNumber(block_number).text();
+    switch (c_syntax_highlighter::detect_language(m_path))
+    {
+    case e_language::cpp:
+        return c_main.match(text).hasMatch();
+    case e_language::java:
+        return java_main.match(text).hasMatch() || kotlin_main.match(text).hasMatch();
+    case e_language::csharp:
+        return java_main.match(text).hasMatch();
+    case e_language::python:
+        return python_main.match(text).hasMatch();
+    case e_language::go:
+        return go_main.match(text).hasMatch();
+    case e_language::rust:
+        return rust_main.match(text).hasMatch();
+    case e_language::shell:
+        return block_number == 0 && text.startsWith(QLatin1String("#!"));
+    default:
+        return false;
+    }
+}
+
+void c_code_editor::gutter_clicked(int y)
+{
+    // Only the right part of the gutter holds the run markers.
+    QTextBlock block = firstVisibleBlock();
+    int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
+    while (block.isValid())
+    {
+        const int bottom = top + qRound(blockBoundingRect(block).height());
+        if (y >= top && y < bottom)
+        {
+            if (is_entry_point(block.blockNumber()))
+            {
+                emit run_marker_clicked(m_gutter->mapToGlobal(QPoint(m_gutter->width() - 34, bottom)));
+            }
+            return;
+        }
+        block = block.next();
+        top = bottom;
+    }
+}
+
+void c_code_editor::set_line_numbers_visible(bool visible)
+{
+    m_line_numbers = visible;
+    setViewportMargins(gutter_width(), 0, 0, 0);
+    m_gutter->update();
+}
+
+void c_code_editor::zoom(int delta)
+{
+    m_font_size = delta == 0 ? 13 : qBound(8, m_font_size + delta, 40);
+    QFont f = font();
+    f.setPixelSize(m_font_size);
+    setFont(f);
+    apply_line_height();
+    setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
+    setViewportMargins(gutter_width(), 0, 0, 0);
+}
+
+void c_code_editor::resizeEvent(QResizeEvent* event)
+{
+    QPlainTextEdit::resizeEvent(event);
+    const QRect cr = contentsRect();
+    m_gutter->setGeometry(QRect(cr.left(), cr.top(), gutter_width(), cr.height()));
+}
+
+void c_code_editor::keyPressEvent(QKeyEvent* event)
+{
+    QTextCursor cursor = textCursor();
+
+    // Tab / Shift+Tab: indent with spaces or (un)indent the selection.
+    if (event->key() == Qt::Key_Tab && event->modifiers() == Qt::NoModifier)
+    {
+        if (cursor.hasSelection() && cursor.selectedText().contains(QChar::ParagraphSeparator))
+        {
+            indent_lines(true);
+        }
+        else
+        {
+            cursor.insertText(QString(4 - cursor.positionInBlock() % 4, QLatin1Char(' ')));
+        }
+        return;
+    }
+    if (event->key() == Qt::Key_Backtab)
+    {
+        indent_lines(false);
+        return;
+    }
+
+    // Enter: keep indentation, add one level after '{'.
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+    {
+        const QString line = cursor.block().text();
+        QString indent;
+        for (QChar c : line)
+        {
+            if (c != QLatin1Char(' ') && c != QLatin1Char('\t'))
+            {
+                break;
+            }
+            indent += c;
+        }
+        const QString before = line.left(cursor.positionInBlock()).trimmed();
+        const QString after = line.mid(cursor.positionInBlock()).trimmed();
+        cursor.beginEditBlock();
+        if (before.endsWith(QLatin1Char('{')) && after.startsWith(QLatin1Char('}')))
+        {
+            cursor.insertText(QLatin1Char('\n') + indent + k_indent);
+            const int pos = cursor.position();
+            cursor.insertText(QLatin1Char('\n') + indent);
+            cursor.setPosition(pos);
+        }
+        else
+        {
+            if (before.endsWith(QLatin1Char('{')))
+            {
+                indent += k_indent;
+            }
+            cursor.insertText(QLatin1Char('\n') + indent);
+        }
+        cursor.endEditBlock();
+        setTextCursor(cursor);
+        return;
+    }
+
+    // Auto-close brackets and quotes.
+    static const QHash<QString, QString> pairs = { { QStringLiteral("("), QStringLiteral(")") },
+                                                   { QStringLiteral("["), QStringLiteral("]") },
+                                                   { QStringLiteral("{"), QStringLiteral("}") },
+                                                   { QStringLiteral("\""), QStringLiteral("\"") } };
+    const QString typed = event->text();
+    if (pairs.contains(typed) && !cursor.hasSelection())
+    {
+        const QString next = cursor.block().text().mid(cursor.positionInBlock(), 1);
+        if (typed == QLatin1String("\"") && next == typed)
+        {
+            cursor.movePosition(QTextCursor::NextCharacter);
+            setTextCursor(cursor);
+            return;
+        }
+        cursor.insertText(typed + pairs.value(typed));
+        cursor.movePosition(QTextCursor::PreviousCharacter);
+        setTextCursor(cursor);
+        return;
+    }
+    if ((typed == QLatin1String(")") || typed == QLatin1String("]") || typed == QLatin1String("}")) &&
+        cursor.block().text().mid(cursor.positionInBlock(), 1) == typed)
+    {
+        cursor.movePosition(QTextCursor::NextCharacter);
+        setTextCursor(cursor);
+        return;
+    }
+
+    QPlainTextEdit::keyPressEvent(event);
+}
+
+void c_code_editor::wheelEvent(QWheelEvent* event)
+{
+    if (event->modifiers() & Qt::ControlModifier)
+    {
+        zoom(event->angleDelta().y() > 0 ? 1 : -1);
+        return;
+    }
+    QPlainTextEdit::wheelEvent(event);
+}
+
+void c_code_editor::contextMenuEvent(QContextMenuEvent* event)
+{
+    emit context_menu_requested(event->globalPos());
+}
+
+void c_code_editor::highlight_current_line()
+{
+    QTextEdit::ExtraSelection selection;
+    selection.format.setBackground(get_palette().current_line);
+    selection.format.setProperty(QTextFormat::FullWidthSelection, true);
+    selection.cursor = textCursor();
+    selection.cursor.clearSelection();
+    setExtraSelections({ selection });
+}
+
+QTextCursor c_code_editor::select_full_lines() const
+{
+    QTextCursor cursor = textCursor();
+    const int start = cursor.selectionStart();
+    int end = cursor.selectionEnd();
+    QTextCursor result(document());
+    result.setPosition(start);
+    result.movePosition(QTextCursor::StartOfBlock);
+    QTextCursor end_cursor(document());
+    end_cursor.setPosition(end);
+    // A selection ending at column 0 does not include that line.
+    if (cursor.hasSelection() && end_cursor.positionInBlock() == 0 && end > start)
+    {
+        end_cursor.movePosition(QTextCursor::PreviousCharacter);
+    }
+    end_cursor.movePosition(QTextCursor::EndOfBlock);
+    result.setPosition(end_cursor.position(), QTextCursor::KeepAnchor);
+    return result;
+}
+
+void c_code_editor::toggle_line_comment()
+{
+    QString prefix = c_syntax_highlighter::line_comment_prefix(c_syntax_highlighter::detect_language(m_path));
+    if (prefix.isEmpty())
+    {
+        prefix = QStringLiteral("//");
+    }
+    const int prefix_length = static_cast<int>(prefix.length());
+    QTextCursor cursor = select_full_lines();
+    QStringList lines = cursor.selectedText().split(QChar::ParagraphSeparator);
+    const bool all_commented = std::all_of(lines.begin(), lines.end(), [&prefix](const QString& line)
+                                           { return line.trimmed().isEmpty() || line.trimmed().startsWith(prefix); });
+    for (QString& line : lines)
+    {
+        if (all_commented)
+        {
+            const int idx = static_cast<int>(line.indexOf(prefix));
+            if (idx >= 0)
+            {
+                line.remove(idx,
+                            line.mid(idx + prefix_length, 1) == QLatin1String(" ") ? prefix_length + 1 : prefix_length);
+            }
+        }
+        else if (!line.trimmed().isEmpty())
+        {
+            line.prepend(prefix);
+        }
+    }
+    cursor.insertText(lines.join(QLatin1Char('\n')));
+}
+
+void c_code_editor::toggle_block_comment()
+{
+    QTextCursor cursor = textCursor();
+    const QString text = cursor.selectedText();
+    if (text.startsWith(QLatin1String("/*")) && text.endsWith(QLatin1String("*/")))
+    {
+        cursor.insertText(text.mid(2, text.length() - 4));
+    }
+    else
+    {
+        cursor.insertText(QLatin1String("/*") + text + QLatin1String("*/"));
+    }
+}
+
+void c_code_editor::duplicate_line_or_selection()
+{
+    QTextCursor cursor = textCursor();
+    cursor.beginEditBlock();
+    if (cursor.hasSelection())
+    {
+        const QString text = cursor.selectedText();
+        cursor.setPosition(cursor.selectionEnd());
+        cursor.insertText(text);
+    }
+    else
+    {
+        const QString line = cursor.block().text();
+        const int column = cursor.positionInBlock();
+        cursor.movePosition(QTextCursor::EndOfBlock);
+        cursor.insertText(QLatin1Char('\n') + line);
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        cursor.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, column);
+    }
+    cursor.endEditBlock();
+    setTextCursor(cursor);
+}
+
+void c_code_editor::move_lines(bool down)
+{
+    QTextCursor cursor = select_full_lines();
+    const int start_block = document()->findBlock(cursor.selectionStart()).blockNumber();
+    const int end_block = document()->findBlock(cursor.selectionEnd()).blockNumber();
+    if ((!down && start_block == 0) || (down && end_block >= blockCount() - 1))
+    {
+        return;
+    }
+
+    const QString moving = cursor.selectedText();
+    cursor.beginEditBlock();
+    QTextBlock neighbour =
+        down ? document()->findBlockByNumber(end_block + 1) : document()->findBlockByNumber(start_block - 1);
+    const QString other = neighbour.text();
+
+    QTextCursor all(document());
+    all.setPosition(down ? cursor.selectionStart() : neighbour.position());
+    QTextBlock last = down ? neighbour : document()->findBlockByNumber(end_block);
+    all.setPosition(last.position() + last.length() - 1, QTextCursor::KeepAnchor);
+    const QString replaced =
+        down ? other + QChar::ParagraphSeparator + moving : moving + QChar::ParagraphSeparator + other;
+    all.insertText(QString(replaced).replace(QChar::ParagraphSeparator, QLatin1Char('\n')));
+    cursor.endEditBlock();
+
+    QTextCursor caret(document()->findBlockByNumber(down ? start_block + 1 : start_block - 1));
+    setTextCursor(caret);
+}
+
+void c_code_editor::toggle_case()
+{
+    QTextCursor cursor = textCursor();
+    if (!cursor.hasSelection())
+    {
+        cursor.select(QTextCursor::WordUnderCursor);
+    }
+    const QString text = cursor.selectedText();
+    const int start = cursor.selectionStart();
+    const QString changed = text == text.toUpper() ? text.toLower() : text.toUpper();
+    cursor.insertText(changed);
+    cursor.setPosition(start);
+    cursor.setPosition(start + static_cast<int>(changed.length()), QTextCursor::KeepAnchor);
+    setTextCursor(cursor);
+}
+
+void c_code_editor::join_lines()
+{
+    QTextCursor cursor = textCursor();
+    cursor.movePosition(QTextCursor::EndOfBlock);
+    if (cursor.atEnd())
+    {
+        return;
+    }
+    cursor.beginEditBlock();
+    cursor.movePosition(QTextCursor::NextBlock, QTextCursor::KeepAnchor);
+    // Swallow leading whitespace of the next line.
+    while (!cursor.atBlockEnd() && cursor.block().text().at(cursor.positionInBlock()).isSpace())
+    {
+        cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+    }
+    cursor.insertText(QStringLiteral(" "));
+    cursor.endEditBlock();
+    setTextCursor(cursor);
+}
+
+void c_code_editor::sort_lines(bool reverse)
+{
+    QTextCursor cursor = select_full_lines();
+    QStringList lines = cursor.selectedText().split(QChar::ParagraphSeparator);
+    if (reverse)
+    {
+        std::reverse(lines.begin(), lines.end());
+    }
+    else
+    {
+        lines.sort();
+    }
+    cursor.insertText(lines.join(QLatin1Char('\n')));
+}
+
+void c_code_editor::indent_lines(bool indent)
+{
+    QTextCursor cursor = select_full_lines();
+    const int start = cursor.selectionStart();
+    QStringList lines = cursor.selectedText().split(QChar::ParagraphSeparator);
+    for (QString& line : lines)
+    {
+        if (indent)
+        {
+            line.prepend(k_indent);
+        }
+        else
+        {
+            int remove = 0;
+            while (remove < 4 && remove < line.size() && line.at(remove) == QLatin1Char(' '))
+            {
+                ++remove;
+            }
+            line.remove(0, remove);
+        }
+    }
+    const QString text = lines.join(QLatin1Char('\n'));
+    cursor.insertText(text);
+    cursor.setPosition(start);
+    cursor.setPosition(start + static_cast<int>(text.length()), QTextCursor::KeepAnchor);
+    setTextCursor(cursor);
+}
+
+format_result_t c_code_editor::reformat()
+{
+    const QString original = toPlainText();
+    format_result_t result =
+        c_code_formatter::format(m_path.isEmpty() ? QStringLiteral("untitled.txt") : m_path, original);
+    if (!result.ok || result.text == original)
+    {
+        return result;
+    }
+
+    // Replace the document in one undoable step and restore the caret line / column.
+    const QTextCursor old_cursor = textCursor();
+    const int line = old_cursor.blockNumber();
+    const int column = old_cursor.positionInBlock();
+    const int scroll = verticalScrollBar()->value();
+    QTextCursor cursor(document());
+    cursor.beginEditBlock();
+    cursor.select(QTextCursor::Document);
+    cursor.insertText(result.text);
+    cursor.endEditBlock();
+
+    QTextBlock block = document()->findBlockByNumber(qMin(line, blockCount() - 1));
+    QTextCursor caret(block);
+    caret.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, qMin(column, block.length() - 1));
+    setTextCursor(caret);
+    verticalScrollBar()->setValue(scroll);
+    return result;
+}
+
+void c_code_editor::extend_selection()
+{
+    QTextCursor cursor = textCursor();
+    if (!cursor.hasSelection())
+    {
+        cursor.select(QTextCursor::WordUnderCursor);
+    }
+    else if (cursor.selectedText() != cursor.block().text())
+    {
+        cursor.select(QTextCursor::LineUnderCursor);
+    }
+    else
+    {
+        cursor.select(QTextCursor::Document);
+    }
+    setTextCursor(cursor);
+}
+
+void c_code_editor::go_to(int line, int column)
+{
+    QTextBlock block = document()->findBlockByNumber(qMax(0, line - 1));
+    if (!block.isValid())
+    {
+        block = document()->lastBlock();
+    }
+    QTextCursor cursor(block);
+    cursor.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, qBound(0, column - 1, block.length() - 1));
+    setTextCursor(cursor);
+    centerCursor();
+    setFocus();
+}
+
+} // namespace ts_ide

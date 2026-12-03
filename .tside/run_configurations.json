@@ -1,0 +1,23 @@
+{
+    "configurations": [
+        {
+            "allow_parallel": false,
+            "arguments": "",
+            "before_launch": [
+                "build"
+            ],
+            "compound_members": [
+            ],
+            "environment": "",
+            "extra": "ts_ide",
+            "interpreter": "",
+            "mode": "Debug",
+            "name": "ts_ide",
+            "options": "",
+            "program": "",
+            "type": "cmake_application",
+            "working_directory": ""
+        }
+    ],
+    "version": 1
+}

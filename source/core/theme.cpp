@@ -1,0 +1,105 @@
+/**
+ * @file core/theme.cpp
+ * @brief Implementation of font loading and the global style sheet.
+ */
+#include "ts_ide/core/theme.h"
+
+#include <QFontDatabase>
+
+namespace ts_ide
+{
+
+void load_fonts()
+{
+    for (const char* path : { ":/fonts/Inter-Regular.otf", ":/fonts/Inter-SemiBold.otf",
+                              ":/fonts/JetBrainsMono-Regular.ttf", ":/fonts/JetBrainsMono-Bold.ttf" })
+    {
+        QFontDatabase::addApplicationFont(QString::fromLatin1(path));
+    }
+}
+
+QFont ui_font()
+{
+    // IntelliJ (JBR) renders Inter 13 px with grayscale anti-aliasing and no hinting; match that exactly.
+    QFont font(QStringLiteral("Inter"));
+    font.setPixelSize(13);
+    font.setHintingPreference(QFont::PreferNoHinting);
+    font.setStyleStrategy(QFont::StyleStrategy(QFont::NoSubpixelAntialias | QFont::PreferAntialias));
+    return font;
+}
+
+QFont editor_font()
+{
+    QFont font(QStringLiteral("JetBrains Mono"));
+    font.setPixelSize(13);
+    font.setStyleHint(QFont::Monospace);
+    font.setHintingPreference(QFont::PreferNoHinting);
+    font.setStyleStrategy(QFont::StyleStrategy(QFont::NoSubpixelAntialias | QFont::PreferAntialias));
+    return font;
+}
+
+QString build_style_sheet()
+{
+    const palette_t& p = get_palette();
+
+    // Named tokens ({accent}, {text} …) are replaced below; this avoids QString::arg() numbering pitfalls.
+    QString css = QStringLiteral(R"(
+QWidget { color: {text}; }
+QToolTip { background: {menu_bg}; color: {text}; border: 1px solid {menu_border}; padding: 6px; border-radius: 6px; }
+
+QMenuBar { background: transparent; spacing: 2px; }
+QMenuBar::item { padding: 6px 6px; border-radius: 5px; background: transparent; }
+QMenuBar::item:selected, QMenuBar::item:pressed { background: {selection_idle}; }
+
+
+QTreeView, QListView { background: {island_bg}; border: none; outline: 0; show-decoration-selected: 1; }
+QTreeView::item, QListView::item { height: 24px; border-radius: 4px; }
+QTreeView::item:selected:active, QListView::item:selected:active { background: {selection}; }
+QTreeView::item:selected:!active, QListView::item:selected:!active { background: {selection_idle}; }
+QTreeView::item:hover:!selected, QListView::item:hover:!selected { background: rgba(255,255,255,16); }
+QTreeView::branch { background: transparent; }
+
+QScrollBar:vertical { background: transparent; width: 10px; margin: 0px; }
+QScrollBar::handle:vertical { background: rgba(128,128,128,89); min-height: 30px; border-radius: 4px; margin: 2px; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 0px; }
+QScrollBar::handle:horizontal { background: rgba(128,128,128,89); min-width: 30px; border-radius: 4px; margin: 2px; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0px; height: 0px; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+
+QLineEdit { background: {island_bg}; border: 1px solid {menu_border}; border-radius: 6px; padding: 4px 8px; selection-background-color: {selection}; }
+QLineEdit:focus { border: 1px solid {accent}; }
+
+QComboBox { background: {window_bg}; border: 1px solid {menu_border}; border-radius: 6px; padding: 3px 8px; }
+QComboBox QAbstractItemView { background: {menu_bg}; border: 1px solid {menu_border}; selection-background-color: {selection}; }
+
+QCheckBox { spacing: 8px; }
+QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid #40434a; border-radius: 3px; background: {island_bg}; }
+QCheckBox::indicator:checked { background: {accent}; border-color: {accent}; image: url(:/icons/checkmark.svg); }
+
+QPushButton { background: {window_bg}; border: 1px solid {menu_border}; border-radius: 6px; padding: 5px 16px; }
+QPushButton:hover { background: {selection_idle}; }
+QPushButton:default { background: {accent}; border-color: {accent}; color: white; }
+
+QSplitter::handle { background: transparent; }
+QPlainTextEdit { selection-background-color: #214283; }
+QLabel { background: transparent; }
+)");
+    const std::pair<const char*, QColor> tokens[] = { { "{window_bg}", p.window_bg },
+                                                      { "{island_bg}", p.island_bg },
+                                                      { "{text}", p.text },
+                                                      { "{menu_bg}", p.menu_bg },
+                                                      { "{menu_border}", p.menu_border },
+                                                      { "{selection}", p.selection },
+                                                      { "{text_disabled}", p.text_disabled },
+                                                      { "{separator}", p.separator },
+                                                      { "{text_muted}", p.text_muted },
+                                                      { "{selection_idle}", p.selection_idle },
+                                                      { "{accent}", p.accent } };
+    for (const auto& [token, color] : tokens)
+    {
+        css.replace(QLatin1String(token), color.name());
+    }
+    return css;
+}
+
+} // namespace ts_ide

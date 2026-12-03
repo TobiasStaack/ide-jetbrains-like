@@ -1,0 +1,612 @@
+/**
+ * @file app/main_window.cpp
+ * @brief Implementation of c_main_window.
+ */
+#include "ts_ide/app/main_window.h"
+#include "ts_ide/app/ide_view.h"
+#include "ts_ide/app/projects_panel.h"
+#include "ts_ide/app/welcome_panel.h"
+#include "ts_ide/core/icon_painter.h"
+#include "ts_ide/core/menu_factory.h"
+#include "ts_ide/dialogs/new_project_dialog.h"
+#include "ts_ide/dialogs/settings_dialog.h"
+#include "ts_ide/views/search_everywhere.h"
+#include "ts_ide/widgets/flat_button.h"
+#include "ts_ide/widgets/status_bar.h"
+#include "ts_ide/widgets/title_bar.h"
+
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPainter>
+#include <QSaveFile>
+#include <QSettings>
+#include <QStackedWidget>
+#include <QVBoxLayout>
+#include <QWindow>
+
+namespace ts_ide
+{
+
+/// Width of the invisible resize border in pixels.
+static constexpr int k_border = 5;
+
+c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
+{
+    setWindowTitle(QStringLiteral("TS IDE"));
+    setWindowFlag(Qt::FramelessWindowHint, true);
+    setMouseTracking(true);
+    resize(1400, 1000);
+
+    QSettings store(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
+    m_recent_projects = store.value(QStringLiteral("recent_projects")).toStringList();
+    m_recent_projects.erase(std::remove_if(m_recent_projects.begin(), m_recent_projects.end(),
+                                           [](const QString& path) { return !QFileInfo(path).isDir(); }),
+                            m_recent_projects.end());
+
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(k_border - 4, 0, k_border - 4, 0);
+    root->setSpacing(0);
+
+    m_title = new c_title_bar(this);
+    root->addWidget(m_title);
+
+    m_status = new c_status_bar(this);
+    m_pages = new QStackedWidget(this);
+    root->addWidget(m_pages, 1);
+    root->addWidget(m_status);
+
+    // --- Welcome page ---
+    auto* welcome = new QWidget(m_pages);
+    auto* body = new QHBoxLayout(welcome);
+    body->setContentsMargins(4, 3, 4, 0);
+    body->setSpacing(5);
+    auto* left_strip = new QVBoxLayout();
+    left_strip->setSpacing(6);
+    auto* projects_tool = new c_flat_button(e_icon::folder, {}, e_button_style::selected, welcome);
+    projects_tool->setFixedSize(30, 30);
+    auto* more_tools = new c_flat_button(e_icon::dots_h, {}, e_button_style::ghost, welcome);
+    more_tools->setFixedSize(30, 30);
+    auto* terminal_tool = new c_flat_button(e_icon::terminal, {}, e_button_style::ghost, welcome);
+    terminal_tool->setFixedSize(30, 30);
+    terminal_tool->setToolTip(tr("Terminal"));
+    left_strip->addWidget(projects_tool);
+    left_strip->addWidget(more_tools);
+    left_strip->addStretch(1);
+    left_strip->addWidget(terminal_tool);
+    left_strip->addSpacing(6);
+    body->addLayout(left_strip);
+
+    m_projects = new c_projects_panel(welcome);
+    m_projects->setFixedWidth(455);
+    m_projects->set_recent_projects(m_recent_projects);
+    body->addWidget(m_projects);
+    auto* welcome_panel = new c_welcome_panel(welcome);
+    body->addWidget(welcome_panel, 1);
+    auto* right_strip = new QVBoxLayout();
+    auto* bell = new c_flat_button(e_icon::bell, {}, e_button_style::ghost, welcome);
+    bell->setFixedSize(30, 30);
+    right_strip->addWidget(bell);
+    right_strip->addStretch(1);
+    body->addLayout(right_strip);
+    m_pages->addWidget(welcome);
+
+    // --- IDE page ---
+    m_ide = new c_ide_view(m_status, m_pages);
+    m_pages->addWidget(m_ide);
+
+    // --- Menus ---
+    m_menus = new c_menu_factory(
+        [this](const QString& id) { dispatch(id); }, [this](e_menu_state state)
+        { return m_pages->currentWidget() == m_ide ? m_ide->is_enabled(state) : state == e_menu_state::always; }, this);
+    m_menus->populate_menu_bar(m_title->menu_bar());
+    m_menus->bind_shortcuts(this);
+    m_ide->set_menu_factory(m_menus);
+
+    m_search = new c_search_everywhere(this);
+    connect(m_search, &c_search_everywhere::file_chosen, this,
+            [this](const QString& path, int line)
+            {
+                if (m_pages->currentWidget() != m_ide)
+                {
+                    show_ide(QString());
+                }
+                m_ide->open_file(path, line);
+            });
+    connect(m_search, &c_search_everywhere::action_chosen, this, &c_main_window::dispatch);
+
+    // --- Title bar ---
+    connect(m_title, &c_title_bar::minimize_requested, this, &QWidget::showMinimized);
+    connect(m_title, &c_title_bar::maximize_requested, this,
+            [this]() { isMaximized() ? showNormal() : showMaximized(); });
+    connect(m_title, &c_title_bar::close_requested, this, &QWidget::close);
+    connect(m_title, &c_title_bar::search_requested, this,
+            [this]() { dispatch(QStringLiteral("navigate.search_everywhere")); });
+    connect(m_title, &c_title_bar::gear_requested, this,
+            [this](const QPoint& pos)
+            {
+                QMenu* menu = m_menus->create_menu(gear_menu(), this);
+                menu->setAttribute(Qt::WA_DeleteOnClose);
+                menu->popup(pos - QPoint(menu->sizeHint().width() - 36, 0));
+            });
+    connect(m_title, &c_title_bar::project_menu_requested, this, &c_main_window::show_project_menu);
+    connect(m_title, &c_title_bar::vcs_menu_requested, m_ide, &c_ide_view::show_vcs_menu);
+    connect(m_title, &c_title_bar::run_config_menu_requested, m_ide, &c_ide_view::show_run_config_menu);
+    connect(m_title, &c_title_bar::run_requested, this, [this]() { dispatch(QStringLiteral("run.run")); });
+    connect(m_title, &c_title_bar::build_requested, this, [this]() { dispatch(QStringLiteral("build.build")); });
+    connect(m_title, &c_title_bar::more_requested, this,
+            [this](const QPoint& pos)
+            {
+                QMenu* menu = new QMenu(this);
+                menu->setAttribute(Qt::WA_DeleteOnClose);
+                menu->addAction(c_icon_painter::make_icon(e_icon::gear), tr("Edit Configurations..."), this,
+                                [this]() { dispatch(QStringLiteral("run.edit_configurations")); });
+                menu->addSeparator();
+                menu->addAction(c_icon_painter::make_icon(e_icon::hammer), tr("Build Project\tCtrl+F9"), this,
+                                [this]() { dispatch(QStringLiteral("build.build")); });
+                menu->addAction(tr("Rebuild Project\tCtrl+Shift+F9"), this,
+                                [this]() { dispatch(QStringLiteral("build.rebuild")); });
+                menu->addAction(c_icon_painter::make_icon(e_icon::run, get_palette().success),
+                                tr("Run Current File\tCtrl+Shift+F10"), this,
+                                [this]() { dispatch(QStringLiteral("run.current_file")); });
+                menu->popup(pos);
+            });
+
+    // --- Workspace ---
+    connect(m_ide, &c_ide_view::branch_changed, m_title, &c_title_bar::set_branch);
+    connect(m_ide, &c_ide_view::run_configuration_changed, m_title, &c_title_bar::set_run_configuration);
+    connect(m_ide, &c_ide_view::run_configuration_icon_changed, m_title, &c_title_bar::set_run_configuration_icon);
+    connect(m_ide, &c_ide_view::running_changed, m_title, &c_title_bar::set_running);
+    connect(m_ide, &c_ide_view::search_requested, this,
+            [this](int scope)
+            {
+                m_search->set_root(m_ide->project_root());
+                m_search->popup(static_cast<e_search_scope>(scope));
+            });
+    connect(m_ide, &c_ide_view::unhandled_action, this, &c_main_window::dispatch);
+    connect(m_status, &c_status_bar::breadcrumb_clicked, this,
+            [this](const QString& path)
+            {
+                if (QFileInfo(path).isFile())
+                {
+                    m_ide->open_file(path);
+                }
+                else
+                {
+                    m_ide->activate_tool(e_tool_window::project);
+                }
+            });
+    connect(m_status, &c_status_bar::branch_clicked, this,
+            [this]() { m_ide->show_vcs_menu(m_status->mapToGlobal(QPoint(m_status->width() - 300, -10))); });
+    connect(m_status, &c_status_bar::caret_clicked, this, [this]() { dispatch(QStringLiteral("navigate.line")); });
+
+    // --- Welcome screen ---
+    connect(m_projects, &c_projects_panel::open_requested, this, [this]() { dispatch(QStringLiteral("file.open")); });
+    connect(m_projects, &c_projects_panel::new_requested, this,
+            [this](const QPoint& pos)
+            {
+                QMenu* menu = m_menus->create_menu(welcome_new_menu(), this);
+                menu->setAttribute(Qt::WA_DeleteOnClose);
+                menu->popup(pos);
+            });
+    connect(m_projects, &c_projects_panel::clone_requested, this, [this]() { dispatch(QStringLiteral("vcs.clone")); });
+    connect(m_projects, &c_projects_panel::recent_activated, this, &c_main_window::open_path);
+    connect(m_projects, &c_projects_panel::recent_removed, this,
+            [this](const QString& path)
+            {
+                m_recent_projects.removeAll(path);
+                QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"))
+                    .setValue(QStringLiteral("recent_projects"), m_recent_projects);
+                m_projects->set_recent_projects(m_recent_projects);
+            });
+    connect(welcome_panel, &c_welcome_panel::new_markdown_requested, this,
+            [this]() { dispatch(QStringLiteral("file.new_markdown")); });
+    connect(welcome_panel, &c_welcome_panel::open_file_requested, this,
+            [this]() { dispatch(QStringLiteral("file.open_file")); });
+    connect(welcome_panel, &c_welcome_panel::open_terminal_requested, this,
+            [this]()
+            {
+                show_ide(QString());
+                m_ide->activate_tool(e_tool_window::terminal);
+            });
+    connect(terminal_tool, &QAbstractButton::clicked, welcome_panel, &c_welcome_panel::open_terminal_requested);
+    connect(welcome_panel, &c_welcome_panel::plugins_requested, this, [this]() { open_settings(tr("Plugins")); });
+    connect(welcome_panel, &c_welcome_panel::theme_requested, this,
+            [this](const QPoint& pos)
+            {
+                QMenu menu(this);
+                QAction* dark = menu.addAction(QStringLiteral("Islands Dark"));
+                dark->setCheckable(true);
+                dark->setChecked(true);
+                menu.exec(pos - QPoint(0, menu.sizeHint().height()));
+            });
+    connect(welcome_panel, &c_welcome_panel::keymap_requested, this,
+            [this](const QPoint& pos)
+            {
+                QMenu menu(this);
+                QAction* kde = menu.addAction(QStringLiteral("KDE"));
+                kde->setCheckable(true);
+                kde->setChecked(true);
+                menu.addSeparator();
+                menu.addAction(tr("Show Keymap..."), this, [this]() { open_settings(tr("Keymap")); });
+                menu.exec(pos - QPoint(0, menu.sizeHint().height()));
+            });
+
+    qApp->installEventFilter(this);
+    show_welcome();
+}
+
+void c_main_window::open_path(const QString& path)
+{
+    const QFileInfo info(path);
+    if (info.isDir())
+    {
+        show_ide(info.absoluteFilePath());
+    }
+    else if (info.isFile())
+    {
+        if (m_pages->currentWidget() != m_ide)
+        {
+            show_ide(QString());
+        }
+        m_ide->open_file(info.absoluteFilePath());
+    }
+    else
+    {
+        QMessageBox::warning(this, tr("Open"), tr("%1 does not exist").arg(path));
+    }
+}
+
+void c_main_window::show_ide(const QString& root)
+{
+    if (m_pages->currentWidget() == m_ide && !m_ide->close_all_editors())
+    {
+        return;
+    }
+    m_pages->setCurrentWidget(m_ide);
+    m_ide->open_project(root);
+    m_search->set_root(root);
+    m_title->set_project(root.isEmpty() ? tr("Light Edit") : QFileInfo(root).fileName());
+    setWindowTitle(root.isEmpty() ? QStringLiteral("TS IDE") : QFileInfo(root).fileName());
+    if (!root.isEmpty())
+    {
+        remember_project(root);
+    }
+}
+
+void c_main_window::show_welcome()
+{
+    if (m_pages->currentWidget() == m_ide && !m_ide->close_all_editors())
+    {
+        return;
+    }
+    m_pages->setCurrentIndex(0);
+    m_title->set_project(QString());
+    m_status->set_location(QString(), QString());
+    m_status->set_file_info_visible(false);
+    m_status->set_branch(QString());
+    m_status->show_message(QString());
+    m_status->setVisible(true);
+    m_projects->set_recent_projects(m_recent_projects);
+    setWindowTitle(QStringLiteral("TS IDE Home"));
+}
+
+void c_main_window::remember_project(const QString& root)
+{
+    m_recent_projects.removeAll(root);
+    m_recent_projects.prepend(root);
+    while (m_recent_projects.size() > 20)
+    {
+        m_recent_projects.removeLast();
+    }
+    QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"))
+        .setValue(QStringLiteral("recent_projects"), m_recent_projects);
+    m_projects->set_recent_projects(m_recent_projects);
+}
+
+void c_main_window::open_settings(const QString& page)
+{
+    c_settings_dialog dialog(m_ide->settings(), m_ide->project_root(), this);
+    if (!page.isEmpty())
+    {
+        dialog.select_page(page);
+    }
+    connect(&dialog, &c_settings_dialog::applied, this,
+            [this](const ide_settings_t& settings)
+            {
+                settings.save(m_ide->project_root());
+                m_ide->apply_settings(settings);
+            });
+    dialog.exec();
+}
+
+void c_main_window::create_new_file(const QString& suffix)
+{
+    const QString start = m_ide->project_root().isEmpty() ? QDir::homePath() : m_ide->project_root();
+    const QString path =
+        QFileDialog::getSaveFileName(this, tr("New File"), QDir(start).filePath(QStringLiteral("untitled.") + suffix));
+    if (path.isEmpty())
+    {
+        return;
+    }
+    QSaveFile file(path);
+    if (!QFileInfo::exists(path) && file.open(QIODevice::WriteOnly))
+    {
+        file.commit();
+    }
+    open_path(path);
+}
+
+void c_main_window::show_project_menu(const QPoint& global_pos)
+{
+    QMenu* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(c_icon_painter::make_icon(e_icon::plus), tr("New Project..."), this,
+                    [this]() { dispatch(QStringLiteral("file.new_project")); });
+    menu->addAction(c_icon_painter::make_icon(e_icon::folder), tr("Open..."), this,
+                    [this]() { dispatch(QStringLiteral("file.open")); });
+    menu->addAction(c_icon_painter::make_icon(e_icon::branch), tr("Clone Repository..."), this,
+                    [this]() { dispatch(QStringLiteral("vcs.clone")); });
+    menu->addSection(tr("Recent Projects"));
+    for (const QString& path : m_recent_projects)
+    {
+        if (path == m_ide->project_root())
+        {
+            continue;
+        }
+        menu->addAction(QFileInfo(path).fileName() + QStringLiteral("   ") + path, this,
+                        [this, path]() { open_path(path); });
+    }
+    menu->addSeparator();
+    menu->addAction(tr("Close Project"), this, &c_main_window::show_welcome);
+    menu->popup(global_pos);
+}
+
+void c_main_window::dispatch(const QString& id)
+{
+    if (id.isEmpty())
+    {
+        return;
+    }
+
+    if (id == QLatin1String("file.open"))
+    {
+        const QString dir = QFileDialog::getExistingDirectory(this, tr("Open File or Project"),
+                                                              m_ide->project_root().isEmpty() ? QDir::homePath()
+                                                                                              : m_ide->project_root());
+        if (!dir.isEmpty())
+        {
+            open_path(dir);
+        }
+    }
+    else if (id == QLatin1String("file.open_file"))
+    {
+        const QString file = QFileDialog::getOpenFileName(
+            this, tr("Open File"), m_ide->project_root().isEmpty() ? QDir::homePath() : m_ide->project_root());
+        if (!file.isEmpty())
+        {
+            open_path(file);
+        }
+    }
+    else if (id == QLatin1String("file.new_project"))
+    {
+        c_new_project_dialog dialog(this);
+        if (dialog.exec() == QDialog::Accepted)
+        {
+            open_path(dialog.project_path());
+        }
+    }
+    else if (id == QLatin1String("vcs.clone"))
+    {
+        c_clone_dialog dialog(this);
+        if (dialog.exec() == QDialog::Accepted)
+        {
+            open_path(dialog.cloned_path());
+        }
+    }
+    else if (id == QLatin1String("file.new_file"))
+    {
+        if (m_pages->currentWidget() == m_ide && !m_ide->project_root().isEmpty())
+        {
+            m_ide->handle_action(QStringLiteral("tree.new_file"));
+        }
+        else
+        {
+            create_new_file(QStringLiteral("txt"));
+        }
+    }
+    else if (id == QLatin1String("file.new_markdown"))
+    {
+        create_new_file(QStringLiteral("md"));
+    }
+    else if (id == QLatin1String("file.settings"))
+    {
+        open_settings();
+    }
+    else if (id == QLatin1String("file.plugins"))
+    {
+        open_settings(tr("Plugins"));
+    }
+    else if (id == QLatin1String("file.toolchains"))
+    {
+        open_settings(tr("Languages & Frameworks"));
+    }
+    else if (id == QLatin1String("help.keymap"))
+    {
+        open_settings(tr("Keymap"));
+    }
+    else if (id == QLatin1String("file.recent_projects") || id == QLatin1String("file.close_project"))
+    {
+        show_welcome();
+    }
+    else if (id == QLatin1String("file.exit"))
+    {
+        close();
+    }
+    else if (id == QLatin1String("help.about"))
+    {
+        QMessageBox::about(this, tr("About TS IDE"),
+                           tr("<b>TS IDE</b><br>An IntelliJ-style IDE written in C++17 / Qt %1.<br><br>"
+                              "Build &amp; run: C, C++, Java, Kotlin, Python, JavaScript, TypeScript, Go, Rust, C#, "
+                              "Shell, Ruby, PHP, Lua.<br>Version control: Git.")
+                               .arg(QString::fromLatin1(qVersion())));
+    }
+    else if (id == QLatin1String("help.help"))
+    {
+        dispatch(QStringLiteral("help.keymap"));
+    }
+    else if (id == QLatin1String("navigate.search_everywhere") || id == QLatin1String("navigate.file") ||
+             id == QLatin1String("navigate.text"))
+    {
+        m_search->set_root(m_pages->currentWidget() == m_ide ? m_ide->project_root() : QString());
+        const e_search_scope scope = id == QLatin1String("navigate.file")   ? e_search_scope::files
+                                     : id == QLatin1String("navigate.text") ? e_search_scope::text
+                                                                            : e_search_scope::all;
+        m_search->popup(scope);
+    }
+    else if (id == QLatin1String("view.terminal") && m_pages->currentWidget() != m_ide)
+    {
+        show_ide(QString());
+        m_ide->activate_tool(e_tool_window::terminal);
+    }
+    else if (m_pages->currentWidget() == m_ide)
+    {
+        if (!m_ide->handle_action(id))
+        {
+            m_status->show_message(tr("Action not available: %1").arg(id));
+        }
+    }
+}
+
+void c_main_window::paintEvent(QPaintEvent* /*event*/)
+{
+    QPainter painter(this);
+    painter.fillRect(rect(), get_palette().window_bg);
+}
+
+void c_main_window::closeEvent(QCloseEvent* event)
+{
+    if (m_pages->currentWidget() == m_ide && !m_ide->close_all_editors())
+    {
+        event->ignore();
+        return;
+    }
+    event->accept();
+}
+
+void c_main_window::changeEvent(QEvent* event)
+{
+    if (event->type() == QEvent::ActivationChange && !isActiveWindow() && m_pages->currentWidget() == m_ide &&
+        m_ide->settings().autosave && !QApplication::activeModalWidget() && !QApplication::activePopupWidget())
+    {
+        m_ide->save_all();
+    }
+    QWidget::changeEvent(event);
+}
+
+Qt::Edges c_main_window::edges_at(const QPoint& pos) const
+{
+    Qt::Edges edges;
+    if (isMaximized())
+    {
+        return edges;
+    }
+    if (pos.x() <= k_border)
+    {
+        edges |= Qt::LeftEdge;
+    }
+    if (pos.x() >= width() - k_border)
+    {
+        edges |= Qt::RightEdge;
+    }
+    if (pos.y() <= k_border)
+    {
+        edges |= Qt::TopEdge;
+    }
+    if (pos.y() >= height() - k_border)
+    {
+        edges |= Qt::BottomEdge;
+    }
+    return edges;
+}
+
+void c_main_window::mousePressEvent(QMouseEvent* event)
+{
+    const Qt::Edges edges = edges_at(event->position().toPoint());
+    if (event->button() == Qt::LeftButton && edges && windowHandle())
+    {
+        windowHandle()->startSystemResize(edges);
+        return;
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void c_main_window::mouseMoveEvent(QMouseEvent* event)
+{
+    const Qt::Edges edges = edges_at(event->position().toPoint());
+    if ((edges & Qt::LeftEdge && edges & Qt::TopEdge) || (edges & Qt::RightEdge && edges & Qt::BottomEdge))
+    {
+        setCursor(Qt::SizeFDiagCursor);
+    }
+    else if ((edges & Qt::RightEdge && edges & Qt::TopEdge) || (edges & Qt::LeftEdge && edges & Qt::BottomEdge))
+    {
+        setCursor(Qt::SizeBDiagCursor);
+    }
+    else if (edges & (Qt::LeftEdge | Qt::RightEdge))
+    {
+        setCursor(Qt::SizeHorCursor);
+    }
+    else if (edges & (Qt::TopEdge | Qt::BottomEdge))
+    {
+        setCursor(Qt::SizeVerCursor);
+    }
+    else
+    {
+        unsetCursor();
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+bool c_main_window::eventFilter(QObject* watched, QEvent* event)
+{
+    // Double Shift: two Shift presses within 400 ms with no other key in between.
+    if (event->type() == QEvent::KeyPress)
+    {
+        auto* key = static_cast<QKeyEvent*>(event);
+        // The same key event is delivered to several widgets while it propagates; count it once.
+        static quint64 last_timestamp = 0;
+        if (key->isAutoRepeat() || key->timestamp() == last_timestamp)
+        {
+            return false;
+        }
+        last_timestamp = key->timestamp();
+        if (key->key() == Qt::Key_Shift && isActiveWindow())
+        {
+            if (m_shift_clean && m_shift_timer.isValid() && m_shift_timer.elapsed() < 400)
+            {
+                m_shift_clean = false;
+                dispatch(QStringLiteral("navigate.search_everywhere"));
+                return false;
+            }
+            m_shift_clean = true;
+            m_shift_timer.restart();
+        }
+        else
+        {
+            m_shift_clean = false;
+        }
+    }
+    else if (event->type() == QEvent::MouseButtonPress)
+    {
+        m_shift_clean = false;
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+} // namespace ts_ide

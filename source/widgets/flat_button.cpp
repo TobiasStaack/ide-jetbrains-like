@@ -1,0 +1,190 @@
+/**
+ * @file widgets/flat_button.cpp
+ * @brief Implementation of c_flat_button.
+ */
+#include "ts_ide/widgets/flat_button.h"
+#include "ts_ide/core/icon_painter.h"
+
+#include <QEnterEvent>
+#include <QPainter>
+
+namespace ts_ide
+{
+
+/// Edge length of the leading icon in pixels.
+static constexpr int k_icon_size = 16;
+/// Gap between icon, text and chevron in pixels.
+static constexpr int k_gap = 10;
+/// Edge length of the trailing chevron in pixels.
+static constexpr int k_chevron_size = 16; // expui chevronDown is a 16 px icon
+
+c_flat_button::c_flat_button(e_icon icon, const QString& text, e_button_style style, QWidget* parent)
+    : QAbstractButton(parent), m_icon(icon), m_style(style), m_icon_color(get_palette().icon),
+      m_text_color(get_palette().text)
+{
+    setText(text);
+    setCursor(Qt::PointingHandCursor);
+    setAttribute(Qt::WA_Hover, true);
+    setFixedHeight(text.isEmpty() ? 30 : 34);
+    if (style == e_button_style::pill || style == e_button_style::toggle)
+    {
+        setCheckable(true);
+    }
+}
+
+void c_flat_button::set_text_color(const QColor& color)
+{
+    m_text_color = color;
+    update();
+}
+
+void c_flat_button::set_icon(e_icon icon)
+{
+    m_icon = icon;
+    update();
+}
+
+void c_flat_button::set_svg(const QString& name)
+{
+    m_svg = name;
+    updateGeometry();
+    update();
+}
+
+void c_flat_button::set_chevron(bool trailing_chevron, bool align_right)
+{
+    m_chevron = trailing_chevron;
+    m_chevron_right = align_right;
+    updateGeometry();
+    update();
+}
+
+void c_flat_button::set_badge(const QColor& color)
+{
+    m_badge = color;
+    update();
+}
+
+void c_flat_button::set_icon_color(const QColor& color)
+{
+    m_icon_color = color;
+    update();
+}
+
+void c_flat_button::set_padding(int padding)
+{
+    m_padding = padding;
+    updateGeometry();
+}
+
+QSize c_flat_button::sizeHint() const
+{
+    int width = m_padding * 2;
+    if (m_icon != e_icon::none || !m_svg.isEmpty())
+    {
+        width += k_icon_size;
+    }
+    if (!text().isEmpty())
+    {
+        width += (m_icon != e_icon::none || !m_svg.isEmpty() ? k_gap : 0) + fontMetrics().horizontalAdvance(text());
+    }
+    if (m_chevron)
+    {
+        width += k_chevron_size;
+    }
+    return { qMax(width, height()), height() };
+}
+
+void c_flat_button::paintEvent(QPaintEvent* /*event*/)
+{
+    const palette_t& pal = get_palette();
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    // Background depending on style and hover state.
+    QColor bg;
+    const bool accent = m_style == e_button_style::selected || (m_style == e_button_style::toggle && isChecked());
+    if (accent)
+    {
+        bg = pal.accent;
+    }
+    else if (m_style == e_button_style::pill && isChecked())
+    {
+        bg = pal.selection;
+    }
+    else if (m_hovered || isDown())
+    {
+        bg = pal.button_hover;
+    }
+    else if (m_style == e_button_style::filled)
+    {
+        bg = pal.button_bg;
+    }
+
+    if (bg.isValid())
+    {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(bg);
+        painter.drawRoundedRect(QRectF(rect()), 6, 6);
+    }
+
+    const QColor icon_color = accent ? QColor(Qt::white) : (isEnabled() ? m_icon_color : pal.text_disabled);
+    const bool icon_only = text().isEmpty() && !m_chevron;
+    int x = m_padding;
+    const int cy = height() / 2;
+
+    if (!m_svg.isEmpty())
+    {
+        c_icon_painter::draw_svg(painter, QRectF(x, cy - k_icon_size / 2.0, k_icon_size, k_icon_size), m_svg);
+        x += k_icon_size + k_gap;
+    }
+    else if (m_icon != e_icon::none)
+    {
+        // The main menu icon is IntelliJ's 20x20 "windowsMenu" icon; everything else is 16x16.
+        const double size = m_icon == e_icon::hamburger ? 20.0 : k_icon_size;
+        const QRectF icon_rect = icon_only ? QRectF((width() - size) / 2.0, cy - size / 2.0, size, size)
+                                           : QRectF(x, cy - k_icon_size / 2.0, k_icon_size, k_icon_size);
+        c_icon_painter::draw(painter, icon_rect, m_icon, icon_color);
+
+        if (m_badge.isValid())
+        {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(m_badge);
+            painter.drawEllipse(icon_rect.topRight() + QPointF(-2, 2), 3, 3);
+        }
+        x += k_icon_size + k_gap;
+    }
+
+    if (!text().isEmpty())
+    {
+        painter.setPen(isEnabled() ? m_text_color : pal.text_disabled);
+        const int text_width = fontMetrics().horizontalAdvance(text());
+        painter.drawText(QRect(x, 0, text_width + 2, height()), Qt::AlignVCenter | Qt::AlignLeft, text());
+        x += text_width + 4;
+    }
+
+    if (m_chevron)
+    {
+        const int chevron_x = m_chevron_right ? width() - m_padding - k_chevron_size : x;
+        // Untinted: the SVG already carries IntelliJ's colour (#B4B8BF).
+        c_icon_painter::draw_svg(painter,
+                                 QRectF(chevron_x - 2, cy - k_chevron_size / 2.0, k_chevron_size, k_chevron_size),
+                                 QStringLiteral("chevron_down"));
+    }
+}
+
+void c_flat_button::enterEvent(QEnterEvent* event)
+{
+    m_hovered = true;
+    update();
+    QAbstractButton::enterEvent(event);
+}
+
+void c_flat_button::leaveEvent(QEvent* event)
+{
+    m_hovered = false;
+    update();
+    QAbstractButton::leaveEvent(event);
+}
+
+} // namespace ts_ide

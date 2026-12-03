@@ -1,0 +1,441 @@
+/**
+ * @file editor/editor_area.cpp
+ * @brief Implementation of c_editor_area.
+ */
+#include "ts_ide/editor/editor_area.h"
+#include "ts_ide/core/icon_painter.h"
+#include "ts_ide/editor/code_editor.h"
+#include "ts_ide/widgets/flat_button.h"
+
+#include <QClipboard>
+#include <QDragEnterEvent>
+#include <QFileInfo>
+#include <QGridLayout>
+#include <QGuiApplication>
+#include <QLabel>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QVBoxLayout>
+
+namespace ts_ide
+{
+
+/**
+ * @brief Builds the empty-editor page with the shortcut hints.
+ * @param parent Owner.
+ * @return Page widget.
+ */
+static QWidget* create_empty_page(QWidget* parent)
+{
+    const palette_t& pal = get_palette();
+    auto* page = new QWidget(parent);
+    auto* outer = new QVBoxLayout(page);
+    outer->addStretch(1);
+    auto* grid = new QGridLayout();
+    grid->setHorizontalSpacing(14);
+    grid->setVerticalSpacing(10);
+    const std::pair<const char*, const char*> hints[] = { { "Search Everywhere", "Double Shift" },
+                                                          { "Go to File", "Ctrl+Shift+N" },
+                                                          { "Recent Files", "Ctrl+E" },
+                                                          { "Run Current File", "Shift+F10" },
+                                                          { "Drop files here to open them", "" } };
+    int row = 0;
+    for (const auto& [label, keys] : hints)
+    {
+        auto* name = new QLabel(QString::fromLatin1(label), page);
+        name->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+        auto* shortcut = new QLabel(QString::fromLatin1(keys), page);
+        shortcut->setStyleSheet(QStringLiteral("color: %1;").arg(pal.link.name()));
+        if (*keys)
+        {
+            grid->addWidget(name, row, 0, Qt::AlignRight);
+            grid->addWidget(shortcut, row, 1, Qt::AlignLeft);
+        }
+        else
+        {
+            grid->addWidget(name, row, 0, 1, 2, Qt::AlignCenter);
+        }
+        ++row;
+    }
+    auto* center = new QHBoxLayout();
+    center->addStretch(1);
+    center->addLayout(grid);
+    center->addStretch(1);
+    outer->addLayout(center);
+    outer->addStretch(1);
+    return page;
+}
+
+c_editor_area::c_editor_area(QWidget* parent) : c_island(parent)
+{
+    const palette_t& pal = get_palette();
+    setAcceptDrops(true);
+
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 8);
+    root->setSpacing(0);
+
+    m_tab_row = new QWidget(this);
+    m_tab_row->setFixedHeight(40);
+    auto* row = new QHBoxLayout(m_tab_row);
+    row->setContentsMargins(8, 4, 8, 0);
+    m_tabs = new QTabBar(m_tab_row);
+    m_tabs->setDocumentMode(true);
+    m_tabs->setExpanding(false);
+    m_tabs->setMovable(true);
+    m_tabs->setUsesScrollButtons(true);
+    m_tabs->setElideMode(Qt::ElideNone);
+    m_tabs->setDrawBase(false);
+    m_tabs->setIconSize(QSize(16, 16));
+    m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_tabs->setStyleSheet(QStringLiteral(R"(
+        QTabBar { background: transparent; }
+        QTabBar::tab { background: transparent; color: %1; padding: 4px 6px 4px 8px; margin: 3px 2px;
+                       border: 1px solid transparent; border-radius: 6px; min-height: 20px; }
+        QTabBar::tab:selected { background: %2; border: 1px solid %3; }
+        QTabBar::tab:hover:!selected { background: %4; }
+        QTabBar QToolButton { background: %5; border: none; }
+    )")
+                              .arg(pal.text.name(), QColor(0x2b, 0x2d, 0x30).name(), pal.banner_border.name(),
+                                   pal.button_hover.name(), pal.island_bg.name()));
+    row->addWidget(m_tabs, 1);
+    m_kebab = new c_flat_button(e_icon::dots_v, {}, e_button_style::ghost, m_tab_row);
+    m_kebab->setFixedSize(26, 26);
+    row->addWidget(m_kebab, 0, Qt::AlignVCenter);
+    root->addWidget(m_tab_row);
+    m_tab_row->hide();
+
+    m_stack = new QStackedWidget(this);
+    m_stack->addWidget(create_empty_page(m_stack));
+    root->addWidget(m_stack, 1);
+
+    connect(m_tabs, &QTabBar::currentChanged, this,
+            [this](int index)
+            {
+                c_code_editor* editor = nullptr;
+                if (index >= 0)
+                {
+                    editor = m_tabs->tabData(index).value<c_code_editor*>();
+                    // addTab() emits currentChanged before the tab data is set; open_file() re-emits later.
+                    if (!editor)
+                    {
+                        return;
+                    }
+                    m_stack->setCurrentWidget(editor);
+                    editor->setFocus();
+                    const QTextCursor cursor = editor->textCursor();
+                    emit caret_moved(cursor.blockNumber() + 1, cursor.positionInBlock() + 1);
+                }
+                else
+                {
+                    m_stack->setCurrentIndex(0);
+                }
+                m_tab_row->setVisible(m_tabs->count() > 0);
+                emit current_editor_changed(editor);
+            });
+    connect(m_tabs, &QTabBar::tabCloseRequested, this, [this](int index) { close_tab(index); });
+    connect(m_tabs, &QWidget::customContextMenuRequested, this, &c_editor_area::show_tab_menu);
+    connect(m_kebab, &QAbstractButton::clicked, this,
+            [this]() { show_tab_menu(m_tabs->mapFromGlobal(m_kebab->mapToGlobal(QPoint(0, m_kebab->height())))); });
+}
+
+c_code_editor* c_editor_area::open_file(const QString& path)
+{
+    const QString absolute = QFileInfo(path).absoluteFilePath();
+    m_recent.removeAll(absolute);
+    m_recent.prepend(absolute);
+    while (m_recent.size() > 30)
+    {
+        m_recent.removeLast();
+    }
+
+    for (int i = 0; i < m_tabs->count(); ++i)
+    {
+        auto* editor = m_tabs->tabData(i).value<c_code_editor*>();
+        if (editor->file_path() == absolute)
+        {
+            m_tabs->setCurrentIndex(i);
+            return editor;
+        }
+    }
+
+    auto* editor = new c_code_editor(m_stack);
+    if (!editor->load_file(absolute))
+    {
+        delete editor;
+        return nullptr;
+    }
+    editor->set_line_numbers_visible(m_line_numbers);
+    if (m_zoom != 0)
+    {
+        editor->zoom(m_zoom);
+    }
+    m_stack->addWidget(editor);
+
+    connect(editor, &c_code_editor::caret_moved, this,
+            [this, editor](int line, int column)
+            {
+                if (editor == current_editor())
+                {
+                    emit caret_moved(line, column);
+                }
+            });
+    connect(editor, &c_code_editor::context_menu_requested, this, &c_editor_area::editor_context_menu_requested);
+    connect(editor, &c_code_editor::run_marker_clicked, this,
+            [this, editor](const QPoint& pos) { emit run_marker_clicked(editor->file_path(), pos); });
+    connect(editor->document(), &QTextDocument::modificationChanged, this,
+            [this, editor]() { update_tab_title(editor); });
+
+    const QFileInfo info(absolute);
+    const int index = m_tabs->addTab(c_icon_painter::file_icon(info.fileName()), info.fileName());
+    m_tabs->setTabData(index, QVariant::fromValue(editor));
+    m_tabs->setTabToolTip(index, absolute);
+
+    auto* close = new c_flat_button(e_icon::close_small, {}, e_button_style::ghost, m_tabs);
+    close->setFixedSize(18, 18);
+    close->set_icon_color(get_palette().text_muted);
+    connect(close, &QAbstractButton::clicked, this,
+            [this, editor]()
+            {
+                for (int i = 0; i < m_tabs->count(); ++i)
+                {
+                    if (m_tabs->tabData(i).value<c_code_editor*>() == editor)
+                    {
+                        close_tab(i);
+                    }
+                }
+            });
+    m_tabs->setTabButton(index, QTabBar::RightSide, close);
+    if (m_tabs->currentIndex() == index)
+    {
+        emit m_tabs->currentChanged(index);
+    }
+    else
+    {
+        m_tabs->setCurrentIndex(index);
+    }
+    m_tab_row->show();
+    return editor;
+}
+
+c_code_editor* c_editor_area::current_editor() const
+{
+    const int index = m_tabs->currentIndex();
+    return index >= 0 ? m_tabs->tabData(index).value<c_code_editor*>() : nullptr;
+}
+
+QList<c_code_editor*> c_editor_area::editors() const
+{
+    QList<c_code_editor*> list;
+    for (int i = 0; i < m_tabs->count(); ++i)
+    {
+        list << m_tabs->tabData(i).value<c_code_editor*>();
+    }
+    return list;
+}
+
+int c_editor_area::save_all()
+{
+    int failed = 0;
+    for (c_code_editor* editor : editors())
+    {
+        if (!editor->document()->isModified())
+        {
+            continue;
+        }
+        if (editor->save())
+        {
+            emit file_saved(editor->file_path());
+        }
+        else
+        {
+            ++failed;
+        }
+    }
+    return failed;
+}
+
+bool c_editor_area::close_tab(int index)
+{
+    if (index < 0 || index >= m_tabs->count())
+    {
+        return false;
+    }
+    auto* editor = m_tabs->tabData(index).value<c_code_editor*>();
+    if (editor->document()->isModified())
+    {
+        const auto answer = QMessageBox::question(
+            this, tr("Save Changes"), tr("Save changes to %1?").arg(QFileInfo(editor->file_path()).fileName()),
+            QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+        if (answer == QMessageBox::Cancel)
+        {
+            return false;
+        }
+        if (answer == QMessageBox::Save && editor->save())
+        {
+            emit file_saved(editor->file_path());
+        }
+    }
+    m_tabs->removeTab(index);
+    m_stack->removeWidget(editor);
+    editor->deleteLater();
+    if (m_tabs->count() == 0)
+    {
+        m_stack->setCurrentIndex(0);
+        m_tab_row->hide();
+        emit current_editor_changed(nullptr);
+    }
+    return true;
+}
+
+bool c_editor_area::close_all()
+{
+    while (m_tabs->count() > 0)
+    {
+        if (!close_tab(m_tabs->count() - 1))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void c_editor_area::cycle_tab(bool forward)
+{
+    const int count = m_tabs->count();
+    if (count > 1)
+    {
+        m_tabs->setCurrentIndex((m_tabs->currentIndex() + (forward ? 1 : count - 1)) % count);
+    }
+}
+
+QStringList c_editor_area::recent_files() const
+{
+    return m_recent;
+}
+
+void c_editor_area::reload_from_disk()
+{
+    for (c_code_editor* editor : editors())
+    {
+        if (editor->document()->isModified())
+        {
+            continue;
+        }
+        const int position = editor->textCursor().position();
+        editor->load_file(editor->file_path());
+        QTextCursor cursor = editor->textCursor();
+        cursor.setPosition(qMin(position, static_cast<int>(editor->document()->characterCount()) - 1));
+        editor->setTextCursor(cursor);
+    }
+}
+
+void c_editor_area::zoom_all(int delta)
+{
+    m_zoom = delta == 0 ? 0 : m_zoom + delta;
+    for (c_code_editor* editor : editors())
+    {
+        editor->zoom(delta);
+    }
+}
+
+void c_editor_area::set_line_numbers_visible(bool visible)
+{
+    m_line_numbers = visible;
+    for (c_code_editor* editor : editors())
+    {
+        editor->set_line_numbers_visible(visible);
+    }
+}
+
+bool c_editor_area::line_numbers_visible() const
+{
+    return m_line_numbers;
+}
+
+void c_editor_area::insert_top_widget(QWidget* widget)
+{
+    auto* box = static_cast<QVBoxLayout*>(layout());
+    box->insertWidget(1, widget);
+}
+
+void c_editor_area::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (event->mimeData()->hasUrls())
+    {
+        event->acceptProposedAction();
+    }
+}
+
+void c_editor_area::dropEvent(QDropEvent* event)
+{
+    for (const QUrl& url : event->mimeData()->urls())
+    {
+        if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile())
+        {
+            open_file(url.toLocalFile());
+        }
+    }
+}
+
+void c_editor_area::update_tab_title(c_code_editor* editor)
+{
+    for (int i = 0; i < m_tabs->count(); ++i)
+    {
+        if (m_tabs->tabData(i).value<c_code_editor*>() != editor)
+        {
+            continue;
+        }
+        const QString name = QFileInfo(editor->file_path()).fileName();
+        m_tabs->setTabText(i, editor->document()->isModified() ? QLatin1Char('*') + name : name);
+    }
+}
+
+void c_editor_area::show_tab_menu(const QPoint& pos)
+{
+    const int index = m_tabs->tabAt(pos) >= 0 ? m_tabs->tabAt(pos) : m_tabs->currentIndex();
+    QMenu menu(this);
+    QAction* close = menu.addAction(tr("Close\tCtrl+F4"));
+    QAction* others = menu.addAction(tr("Close Other Tabs"));
+    QAction* all = menu.addAction(tr("Close All Tabs"));
+    menu.addSeparator();
+    QAction* copy_path = menu.addAction(tr("Copy Path"));
+    close->setEnabled(index >= 0);
+    others->setEnabled(m_tabs->count() > 1);
+    all->setEnabled(m_tabs->count() > 0);
+    copy_path->setEnabled(index >= 0);
+
+    QAction* chosen = menu.exec(m_tabs->mapToGlobal(pos));
+    if (!chosen)
+    {
+        return;
+    }
+    if (chosen == close)
+    {
+        close_tab(index);
+    }
+    else if (chosen == all)
+    {
+        close_all();
+    }
+    else if (chosen == copy_path)
+    {
+        QGuiApplication::clipboard()->setText(m_tabs->tabData(index).value<c_code_editor*>()->file_path());
+    }
+    else if (chosen == others)
+    {
+        c_code_editor* keep = m_tabs->tabData(index).value<c_code_editor*>();
+        for (int i = m_tabs->count() - 1; i >= 0; --i)
+        {
+            if (m_tabs->tabData(i).value<c_code_editor*>() != keep)
+            {
+                close_tab(i);
+            }
+        }
+    }
+}
+
+} // namespace ts_ide

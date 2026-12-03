@@ -1,0 +1,26 @@
+# TS IDE code style (also used by "Reformat Code" inside TS IDE).
+BasedOnStyle: Microsoft
+Language: Cpp
+Standard: c++17
+IndentWidth: 4
+ColumnLimit: 120
+BreakBeforeBraces: Allman
+# Always enforce braces around if / else / for / while / do bodies.
+InsertBraces: true
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortLambdasOnASingleLine: All
+NamespaceIndentation: None
+FixNamespaceComments: true
+PointerAlignment: Left
+ReferenceAlignment: Left
+IndentCaseLabels: false
+AccessModifierOffset: -4
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve
+AlignTrailingComments: true
+SpaceBeforeCpp11BracedList: true
+Cpp11BracedListStyle: false

@@ -87,7 +87,7 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     setFixedHeight(40);
 
     auto* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(6, 5, 6, 5);
+    layout->setContentsMargins(6, 5, 0, 5); // window controls end flush with the window edge
     layout->setSpacing(4);
 
     auto* logo = new c_flat_button(e_icon::app_logo, {}, e_button_style::ghost, this);
@@ -168,18 +168,34 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     connect(more, &QAbstractButton::clicked, this, [this, more]() { emit more_requested(below(more)); });
 
     auto* search = new c_flat_button(e_icon::search, {}, e_button_style::ghost, this);
+    search->set_icon_size(20);
     search->setToolTip(tr("Search Everywhere (Double Shift)"));
     auto* settings = new c_flat_button(e_icon::gear, {}, e_button_style::ghost, this);
+    settings->set_icon_size(20);
     settings->setToolTip(tr("IDE and Project Settings"));
     auto* minimize = new c_flat_button(e_icon::chevron_down, {}, e_button_style::ghost, this);
     auto* maximize = new c_flat_button(e_icon::chevron_up, {}, e_button_style::ghost, this);
     auto* close = new c_flat_button(e_icon::close, {}, e_button_style::ghost, this);
     close->set_icon_color(QColor(0xf0, 0xf0, 0xf0));
-    for (c_flat_button* button : { search, settings, minimize, maximize, close })
+    // Main toolbar action buttons are 30x30 on a 40 px pitch; window controls are 40 px wide
+    // (TitlePane.Button.preferredSize), as measured in IntelliJ.
+    for (c_flat_button* button : { search, settings })
     {
-        button->setFixedWidth(36);
-        layout->addWidget(button);
+        button->setFixedSize(30, 30);
+        layout->addSpacing(3);
+        layout->addWidget(button, 0, Qt::AlignVCenter);
+        layout->addSpacing(3);
     }
+    auto* controls = new QHBoxLayout();
+    controls->setSpacing(0);
+    for (c_flat_button* button : { minimize, maximize, close })
+    {
+        button->setFixedWidth(40);
+        button->set_icon_size(button == close ? 20 : 26); // IntelliJ's title-pane chevrons are drawn larger
+        controls->addWidget(button);
+    }
+    layout->addSpacing(4);
+    layout->addLayout(controls);
 
     connect(search, &QAbstractButton::clicked, this, &c_title_bar::search_requested);
     connect(settings, &QAbstractButton::clicked, this, [this, settings]() { emit gear_requested(below(settings)); });

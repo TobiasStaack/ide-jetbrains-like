@@ -87,6 +87,14 @@ protected:
     void drawBranches(QPainter* painter, const QRect& rect, const QModelIndex& index) const override;
 
     /**
+     * @brief Paints the selection as one rounded bar across the row (IntelliJ), then the row itself.
+     * @param painter Painter.
+     * @param option  Style options.
+     * @param index   Row index.
+     */
+    void drawRow(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
+
+    /**
      * @brief Handles Enter (open file) and Delete forwarding.
      * @param event Key event.
      */

@@ -44,6 +44,13 @@ void c_flat_button::set_icon(e_icon icon)
     update();
 }
 
+void c_flat_button::set_icon_size(int size)
+{
+    m_icon_size = size;
+    updateGeometry();
+    update();
+}
+
 void c_flat_button::set_svg(const QString& name)
 {
     m_svg = name;
@@ -112,7 +119,11 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
     {
         bg = pal.selection;
     }
-    else if (m_hovered || isDown())
+    else if (isDown())
+    {
+        bg = pal.button_pressed;
+    }
+    else if (m_hovered)
     {
         bg = pal.button_hover;
     }
@@ -141,9 +152,9 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
     else if (m_icon != e_icon::none)
     {
         // The main menu icon is IntelliJ's 20x20 "windowsMenu" icon; everything else is 16x16.
-        const double size = m_icon == e_icon::hamburger ? 20.0 : k_icon_size;
+        const double size = m_icon == e_icon::hamburger ? 20.0 : m_icon_size;
         const QRectF icon_rect = icon_only ? QRectF((width() - size) / 2.0, cy - size / 2.0, size, size)
-                                           : QRectF(x, cy - k_icon_size / 2.0, k_icon_size, k_icon_size);
+                                           : QRectF(x, cy - size / 2.0, size, size);
         c_icon_painter::draw(painter, icon_rect, m_icon, icon_color);
 
         if (m_badge.isValid())

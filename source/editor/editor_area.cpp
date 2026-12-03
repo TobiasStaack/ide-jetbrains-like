@@ -3,6 +3,7 @@
  * @brief Implementation of c_editor_area.
  */
 #include "editor/editor_area.h"
+#include <QApplication>
 #include "core/icon_painter.h"
 #include "editor/code_editor.h"
 #include "widgets/flat_button.h"
@@ -13,6 +14,8 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QLabel>
+#include <QPainter>
+#include <QStyle>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -91,16 +94,36 @@ c_editor_area::c_editor_area(QWidget* parent) : c_island(parent)
     m_tabs->setDrawBase(false);
     m_tabs->setIconSize(QSize(16, 16));
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    // EditorTabs of the Islands theme: blue-40 fill / blue-60 border while the editor has focus,
+    // gray-30 / gray-50 otherwise (inactiveUnderlinedTab*). The file icon is a left tab button so the
+    // icon-text gap is IntelliJ's 4 px.
     m_tabs->setStyleSheet(QStringLiteral(R"(
         QTabBar { background: transparent; }
-        QTabBar::tab { background: transparent; color: %1; padding: 4px 6px 4px 8px; margin: 3px 2px;
-                       border: 1px solid transparent; border-radius: 6px; min-height: 20px; }
-        QTabBar::tab:selected { background: %2; border: 1px solid %3; }
-        QTabBar::tab:hover:!selected { background: %4; }
-        QTabBar QToolButton { background: %5; border: none; }
+        QTabBar::tab { background: transparent; color: %1; padding: 0px 4px 0px 0px; margin: 2px 2px 6px 0px;
+                       border: 1px solid transparent; border-radius: 6px; height: 26px; }
+        QTabBar::tab:selected { background: #26282C; border: 1px solid #40434A; }
+        QTabBar[active="true"]::tab:selected { background: #233558; border: 1px solid #2E4D89; }
+        QTabBar::tab:hover:!selected { background: %2; }
+        QTabBar::close-button { image: url(:/icons/close_small.svg); subcontrol-position: right; }
+        QTabBar::close-button:hover { background: rgba(255,255,255,23); border-radius: 3px; }
+        QTabBar QToolButton { background: %3; border: none; }
     )")
-                              .arg(pal.text.name(), QColor(0x2b, 0x2d, 0x30).name(), pal.banner_border.name(),
-                                   pal.button_hover.name(), pal.island_bg.name()));
+                              .arg(pal.text.name(), QStringLiteral("rgba(255,255,255,23)"), pal.island_bg.name()));
+    m_tabs->setProperty("active", false);
+    connect(qApp, &QApplication::focusChanged, m_tabs, [this](QWidget*, QWidget* now) {
+        if (!now)
+        {
+            return; // window deactivated: keep the state, like IntelliJ
+        }
+        const bool active = isAncestorOf(now);
+        if (active != m_tabs->property("active").toBool())
+        {
+            m_tabs->setProperty("active", active);
+            m_tabs->style()->unpolish(m_tabs);
+            m_tabs->style()->polish(m_tabs);
+            m_tabs->update();
+        }
+    });
     row->addWidget(m_tabs, 1);
     m_kebab = new c_flat_button(e_icon::dots_v, {}, e_button_style::ghost, m_tab_row);
     m_kebab->setFixedSize(26, 26);
@@ -191,7 +214,24 @@ c_code_editor* c_editor_area::open_file(const QString& path)
             [this, editor]() { update_tab_title(editor); });
 
     const QFileInfo info(absolute);
-    const int index = m_tabs->addTab(c_icon_painter::file_icon(info.fileName()), info.fileName());
+    const int index = m_tabs->addTab(info.fileName());
+    {
+        // Measured in IntelliJ: icon 8 px inside the tab border, title 4 px after the icon.
+        auto* icon = new QLabel(m_tabs);
+        QPixmap pixmap(52, 32);
+        pixmap.setDevicePixelRatio(2.0);
+        pixmap.fill(Qt::transparent);
+        {
+            QPainter painter(&pixmap);
+            c_icon_painter::file_icon(info.fileName()).paint(&painter, QRect(9, 0, 16, 16));
+        }
+        icon->setPixmap(pixmap);
+        icon->setFixedSize(24, 16);
+        icon->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+        icon->setStyleSheet(QStringLiteral("background: transparent;"));
+        m_tabs->setTabButton(index, QTabBar::LeftSide, icon);
+    }
     m_tabs->setTabData(index, QVariant::fromValue(editor));
     m_tabs->setTabToolTip(index, absolute);
 

@@ -382,7 +382,12 @@ void c_icon_painter::draw(QPainter& painter, const QRectF& rect, e_icon icon, co
     }
 
     // Prefer the IntelliJ SVG; recolour only for "inverted" (white) or disabled states.
-    const QString svg = svg_name(icon);
+    QString svg = svg_name(icon);
+    // Tool window stripes and the main toolbar use IntelliJ's dedicated 20x20 icon variants.
+    if (!svg.isEmpty() && rect.width() >= 19 && QFile::exists(QStringLiteral(":/icons/%1@20.svg").arg(svg)))
+    {
+        svg += QStringLiteral("@20");
+    }
     if (!svg.isEmpty())
     {
         const palette_t& p = get_palette();

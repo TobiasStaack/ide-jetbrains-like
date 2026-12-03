@@ -259,6 +259,9 @@ signals:
      */
     void typed(const QString& text);
 
+    /** @brief The inspection widget was clicked (opens the Problems tool window). */
+    void inspection_clicked();
+
 protected:
     /**
      * @brief Keeps the gutter geometry in sync.
@@ -302,6 +305,9 @@ private:
      */
     void highlight_current_line();
 
+    /** @brief Positions the inspection widget in the top-right corner. */
+    void place_inspection_widget();
+
     /**
      * @brief Selects whole lines covering the current selection.
      * @return Cursor spanning complete lines.
@@ -316,6 +322,7 @@ private:
     std::vector<diagnostic_t> m_diagnostics;       ///< Diagnostics shown as underlines.
     QList<QPair<int, int>> m_usages;               ///< Highlighted usages (document positions).
     QTimer* m_hover_timer = nullptr;               ///< Delay before a hover request.
+    QWidget* m_inspection = nullptr;               ///< Top-right inspection widget (✓ or error / warning counts).
     QPoint m_hover_pos;                            ///< Last mouse position (viewport).
 };
 

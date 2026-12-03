@@ -74,6 +74,92 @@ const QString k_indent = QStringLiteral("    ");
 } // namespace
 
 /**
+ * @brief IntelliJ's editor inspection widget: a green check mark when the file is clean,
+ *        otherwise error / warning icons with counts.
+ */
+class c_inspection_widget : public QWidget
+{
+public:
+    /**
+     * @brief Creates the widget.
+     * @param editor Owning editor.
+     */
+    explicit c_inspection_widget(c_code_editor* editor) : QWidget(editor), m_editor(editor)
+    {
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_TranslucentBackground);
+    }
+
+    /**
+     * @brief Recomputes the size from the diagnostics.
+     */
+    void refresh()
+    {
+        m_errors = 0;
+        m_warnings = 0;
+        for (const diagnostic_t& d : m_editor->diagnostics())
+        {
+            (d.severity == 1 ? m_errors : d.severity == 2 ? m_warnings : m_hints)++;
+        }
+        const QFontMetrics fm(ui_font());
+        int width = 22;
+        if (m_errors + m_warnings > 0)
+        {
+            width = 6;
+            for (int count : { m_errors, m_warnings })
+            {
+                if (count > 0)
+                {
+                    width += 16 + 3 + fm.horizontalAdvance(QString::number(count)) + 6;
+                }
+            }
+        }
+        resize(width, 22);
+        setToolTip(m_errors + m_warnings == 0 ? QObject::tr("No problems found")
+                                               : QObject::tr("%1 errors, %2 warnings").arg(m_errors).arg(m_warnings));
+        update();
+    }
+
+protected:
+    /** @copydoc QWidget::paintEvent */
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (m_errors + m_warnings == 0)
+        {
+            c_icon_painter::draw_svg(painter, QRectF(3, 3, 16, 16), QStringLiteral("inspections_ok"));
+            return;
+        }
+        painter.setFont(ui_font());
+        int x = 4;
+        auto item = [&](int count, const QString& icon) {
+            if (count == 0)
+            {
+                return;
+            }
+            c_icon_painter::draw_svg(painter, QRectF(x, 3, 16, 16), icon);
+            x += 19;
+            painter.setPen(get_palette().text);
+            const QString text = QString::number(count);
+            painter.drawText(QRect(x, 0, 40, height()), Qt::AlignVCenter | Qt::AlignLeft, text);
+            x += painter.fontMetrics().horizontalAdvance(text) + 6;
+        };
+        item(m_errors, QStringLiteral("status_error"));
+        item(m_warnings, QStringLiteral("status_warning"));
+    }
+
+    /** @copydoc QWidget::mousePressEvent */
+    void mousePressEvent(QMouseEvent*) override { emit m_editor->inspection_clicked(); }
+
+private:
+    c_code_editor* m_editor; ///< Editor.
+    int m_errors = 0;        ///< Error count.
+    int m_warnings = 0;      ///< Warning count.
+    int m_hints = 0;         ///< Hints (not shown).
+};
+
+/**
  * @brief Plain-text layout with a fixed row height (QPlainTextDocumentLayout ignores QTextBlockFormat::lineHeight).
  *
  * Lines are re-positioned after Qt's own layout so each visual line occupies exactly the row height with the
@@ -134,6 +220,8 @@ c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
     apply_line_height();
     setMouseTracking(true);
     viewport()->setMouseTracking(true);
+    m_inspection = new c_inspection_widget(this);
+    static_cast<c_inspection_widget*>(m_inspection)->refresh();
     m_hover_timer = new QTimer(this);
     m_hover_timer->setSingleShot(true);
     m_hover_timer->setInterval(700);
@@ -160,7 +248,13 @@ c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
     p.setColor(QPalette::Highlight, pal.text_selection);
     p.setColor(QPalette::HighlightedText, pal.editor_text);
     setPalette(p);
-    setStyleSheet(QStringLiteral("QPlainTextEdit { background: %1; color: %2; }")
+    // Editor scrollbar as in IntelliJ: 7 px rounded thumb (ScrollBar.thumbColor #80808059), track starting
+    // below the inspection widget.
+    setStyleSheet(QStringLiteral("QPlainTextEdit { background: %1; color: %2; }"
+                                 "QScrollBar:vertical { background: transparent; width: 12px; margin: 30px 0px 0px 0px; }"
+                                 "QScrollBar::handle:vertical { background: rgba(128,128,128,89); min-height: 30px;"
+                                 " border-radius: 3px; margin: 0px 3px 0px 2px; }"
+                                 "QScrollBar::handle:vertical:hover { background: rgba(128,128,128,140); }")
                       .arg(pal.island_bg.name(), pal.editor_text.name()));
 
     m_gutter = new c_gutter_widget(this);
@@ -379,6 +473,10 @@ void c_code_editor::zoom(int delta)
     m_font_size = delta == 0 ? 13 : qBound(8, m_font_size + delta, 40);
     QFont f = font();
     f.setPixelSize(m_font_size);
+    // Keep integer character advances (see editor_font()).
+    f.setLetterSpacing(QFont::AbsoluteSpacing, 0);
+    const qreal advance = QFontMetricsF(f).horizontalAdvance(QLatin1Char('m'));
+    f.setLetterSpacing(QFont::AbsoluteSpacing, qRound(advance) - advance);
     setFont(f);
     apply_line_height();
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
@@ -390,6 +488,16 @@ void c_code_editor::resizeEvent(QResizeEvent* event)
     QPlainTextEdit::resizeEvent(event);
     const QRect cr = contentsRect();
     m_gutter->setGeometry(QRect(cr.left(), cr.top(), gutter_width(), cr.height()));
+    place_inspection_widget();
+}
+
+void c_code_editor::place_inspection_widget()
+{
+    // Top-right corner of the text area, 4 px from the top, right-aligned over the scrollbar column.
+    const QRect cr = contentsRect();
+    m_inspection->move(cr.right() - m_inspection->width() - 2, cr.top() + 4);
+    m_inspection->raise();
+    m_inspection->show();
 }
 
 void c_code_editor::keyPressEvent(QKeyEvent* event)
@@ -567,6 +675,8 @@ void c_code_editor::set_diagnostics(const std::vector<diagnostic_t>& diagnostics
 {
     m_diagnostics = diagnostics;
     refresh_overlays();
+    static_cast<c_inspection_widget*>(m_inspection)->refresh();
+    place_inspection_widget();
 }
 
 const std::vector<diagnostic_t>& c_code_editor::diagnostics() const

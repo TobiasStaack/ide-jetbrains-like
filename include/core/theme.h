@@ -115,7 +115,8 @@ struct palette_t
     QColor window_bg { 0x26, 0x28, 0x2c };      ///< Outer frame / gutter colour.
     QColor island_bg { 0x19, 0x1a, 0x1c };      ///< Rounded "island" panel colour.
     QColor button_bg { 0x26, 0x28, 0x2c };      ///< Normal flat button fill.
-    QColor button_hover { 0x3a, 0x3c, 0x40 };   ///< Flat button fill under the mouse.
+    QColor button_hover    { 255, 255, 255, 23 }; ///< toolbar-bg-hovered (core-bg-transparent-hovered, #FFFFFF17).
+    QColor button_pressed  { 255, 255, 255, 41 }; ///< toolbar-bg-pressed (core-bg-transparent-pressed, #FFFFFF29).
     QColor separator { 0x33, 0x35, 0x3b };      ///< Thin divider lines.
     QColor text { 0xd1, 0xd3, 0xd9 };           ///< Primary text colour.
     QColor text_muted { 0x9f, 0xa2, 0xa8 };     ///< Placeholder / secondary text.

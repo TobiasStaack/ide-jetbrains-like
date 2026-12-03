@@ -10,6 +10,7 @@
 #include <QFileSystemWatcher>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QApplication>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <algorithm>
@@ -45,20 +46,36 @@ public:
      */
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
-        QStyledItemDelegate::paint(painter, option, index);
-        const QString hint = index.data(k_hint_role).toString();
-        if (hint.isEmpty())
-        {
-            return;
-        }
+        // Background / selection from the style, icon and text painted with IntelliJ's metrics:
+        // icon 16 px, 2 px gap, text; muted hint 8 px after the name.
         QStyleOptionViewItem opt = option;
         initStyleOption(&opt, index);
-        const int text_x =
-            opt.rect.left() + opt.decorationSize.width() + 10 + opt.fontMetrics.horizontalAdvance(opt.text) + 8;
+        const QString text = opt.text;
+        const QIcon icon = opt.icon;
+        opt.text.clear();
+        opt.icon = QIcon();
+        opt.features &= ~QStyleOptionViewItem::HasDecoration;
+        QStyle* style = opt.widget ? opt.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+
+        const QRect r = option.rect;
+        const int icon_x = r.left() + 2;
+        icon.paint(painter, QRect(icon_x, r.top() + (r.height() - 16) / 2, 16, 16));
+        const int text_x = icon_x + 18;
         painter->save();
-        painter->setPen(get_palette().text_muted);
-        painter->drawText(QRect(text_x, opt.rect.top(), opt.rect.right() - text_x, opt.rect.height()),
-                          Qt::AlignVCenter | Qt::AlignLeft, hint);
+        painter->setFont(opt.font);
+        const QVariant fg = index.data(Qt::ForegroundRole);
+        painter->setPen(fg.isValid() ? fg.value<QBrush>().color() : get_palette().text);
+        const QFontMetrics fm(opt.font);
+        painter->drawText(QRect(text_x, r.top(), r.right() - text_x, r.height()), Qt::AlignVCenter | Qt::AlignLeft, text);
+        const QString hint = index.data(k_hint_role).toString();
+        if (!hint.isEmpty())
+        {
+            const int hint_x = text_x + fm.horizontalAdvance(text) + 8;
+            painter->setFont(option.font);
+            painter->setPen(get_palette().text_muted);
+            painter->drawText(QRect(hint_x, r.top(), r.right() - hint_x, r.height()), Qt::AlignVCenter | Qt::AlignLeft, hint);
+        }
         painter->restore();
     }
 
@@ -83,7 +100,9 @@ c_project_view::c_project_view(QWidget* parent) : QTreeWidget(parent)
     setHeaderHidden(true);
     setIndentation(19);
     // Tree.border insets of the Islands theme (QTreeView resets viewport margins, so use QSS padding).
-    setStyleSheet(QStringLiteral("QTreeView { padding: 4px 0px 0px 12px; }"));
+    // Selection is painted by drawRow() as one rounded bar; the stylesheet must not add its own.
+    setStyleSheet(QStringLiteral("QTreeView { padding: 4px 0px 0px 12px; }"
+                                 "QTreeView::item:selected, QTreeView::branch:selected { background: transparent; }"));
     setIconSize(QSize(16, 16));
     setUniformRowHeights(true);
     setAnimated(false);
@@ -141,7 +160,16 @@ void c_project_view::set_root(const QString& root)
         hint = QLatin1Char('~') + hint.mid(QDir::homePath().size());
     }
     root_item->setData(0, k_hint_role, hint);
-    root_item->setIcon(0, c_icon_painter::make_icon(e_icon::project_root));
+    {
+        // IntelliJ's module icon (folder with blue square) for the project root.
+        QPixmap pixmap(32, 32);
+        pixmap.setDevicePixelRatio(2.0);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        c_icon_painter::draw_svg(painter, QRectF(0, 0, 16, 16), QStringLiteral("node_module"));
+        painter.end();
+        root_item->setIcon(0, QIcon(pixmap));
+    }
     QFont bold = font();
     bold.setWeight(QFont::DemiBold);
     root_item->setFont(0, bold);
@@ -274,6 +302,26 @@ void c_project_view::expand_all_nodes()
     }
 }
 
+void c_project_view::drawRow(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
+{
+    QStyleOptionViewItem opt = option;
+    if (selectionModel()->isSelected(index))
+    {
+        // selection-bg-active (#2A4371) while the tree has focus, selection-bg-inactive (#33353B) otherwise.
+        const QColor color = hasFocus() ? get_palette().selection : get_palette().selection_idle;
+        // Ends 12 px before the island edge plus the (overlay) scrollbar column, as in IntelliJ.
+        const QRect bar(viewport()->rect().left() + 2, option.rect.top(), viewport()->width() - 13, option.rect.height());
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(color);
+        painter->drawRoundedRect(QRectF(bar), 4, 4);
+        painter->restore();
+        opt.state &= ~QStyle::State_Selected; // the item itself must not paint a second background
+    }
+    QTreeWidget::drawRow(painter, opt, index);
+}
+
 void c_project_view::drawBranches(QPainter* painter, const QRect& rect, const QModelIndex& index) const
 {
     const QTreeWidgetItem* item = itemFromIndex(index);
@@ -281,9 +329,10 @@ void c_project_view::drawBranches(QPainter* painter, const QRect& rect, const QM
     {
         return;
     }
-    const QRect arrow(rect.right() - 16, rect.center().y() - 6, 12, 12);
-    c_icon_painter::draw(*painter, arrow, item->isExpanded() ? e_icon::chevron_down : e_icon::chevron_right,
-                         get_palette().text_muted);
+    // Tree.collapsedIcon / Tree.expandedIcon of the Islands theme (expui chevrons, untinted).
+    const QRectF arrow(rect.right() - 18, rect.center().y() - 7.5, 16, 16);
+    c_icon_painter::draw_svg(*painter, arrow,
+                             item->isExpanded() ? QStringLiteral("tree_chevron_down") : QStringLiteral("tree_chevron_right"));
 }
 
 void c_project_view::keyPressEvent(QKeyEvent* event)
@@ -363,6 +412,11 @@ void c_project_view::apply_vcs_color(QTreeWidgetItem* item) const
 {
     const QString path = item->data(0, k_path_role).toString();
     QColor color = get_palette().text;
+    if (!item->parent() && path == m_root)
+    {
+        item->setForeground(0, color); // the project root is never VCS-coloured in IntelliJ
+        return;
+    }
     const auto it = m_vcs.constFind(path);
     if (it != m_vcs.constEnd())
     {

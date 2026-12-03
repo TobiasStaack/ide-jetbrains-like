@@ -81,6 +81,7 @@ private:
     QLabel* m_line_sep = nullptr;      ///< "LF".
     QLabel* m_encoding = nullptr;      ///< "UTF-8".
     QLabel* m_indent = nullptr;        ///< "4 spaces".
+    QLabel* m_lock = nullptr;      ///< Read/write padlock.
     QLabel* m_language = nullptr;      ///< Language name.
     QLabel* m_branch = nullptr;        ///< Git branch.
     QTimer* m_message_timer = nullptr; ///< Clears the message.

@@ -4,6 +4,7 @@
  */
 #include "core/theme.h"
 
+#include <QFontMetricsF>
 #include <QFontDatabase>
 
 namespace ts_ide
@@ -38,6 +39,10 @@ QFont editor_font()
     // IntelliJ has "Enable ligatures" off by default: "->" stays two characters.
     font.setFeature(QFont::Tag("calt"), 0);
     font.setFeature(QFont::Tag("liga"), 0);
+    // Java2D (IntelliJ) lays out the editor with integer glyph advances: JetBrains Mono 13 px is 8 px per
+    // character there, 7.8 px in Qt. Letter spacing closes the gap so columns line up exactly.
+    const qreal advance = QFontMetricsF(font).horizontalAdvance(QLatin1Char('m'));
+    font.setLetterSpacing(QFont::AbsoluteSpacing, qRound(advance) - advance);
     return font;
 }
 
@@ -59,7 +64,8 @@ QTreeView, QListView { background: {island_bg}; border: none; outline: 0; show-d
 QTreeView::item, QListView::item { height: 24px; border-radius: 4px; }
 QTreeView::item:selected:active, QListView::item:selected:active { background: {selection}; }
 QTreeView::item:selected:!active, QListView::item:selected:!active { background: {selection_idle}; }
-QTreeView::item:hover:!selected, QListView::item:hover:!selected { background: rgba(255,255,255,16); }
+QListView::item:hover:!selected { background: rgba(255,255,255,16); }
+QTreeView::item:hover:!selected, QTreeView::branch:hover:!selected { background: transparent; }
 QTreeView::branch { background: transparent; }
 
 QScrollBar:vertical { background: transparent; width: 10px; margin: 0px; }

@@ -84,6 +84,12 @@ public:
     void set_svg(const QString& name);
 
     /**
+     * @brief Sets the icon size (16 = default, 20 = tool window stripe / main toolbar like IntelliJ).
+     * @param size Edge length in pixels.
+     */
+    void set_icon_size(int size);
+
+    /**
      * @brief Computes the preferred size from icon, text and padding.
      * @return Preferred size.
      */
@@ -117,6 +123,7 @@ private:
     QColor m_icon_color;          ///< Icon stroke colour.
     QColor m_text_color;          ///< Label colour.
     QString m_svg;                ///< Optional SVG icon overriding m_icon.
+    int m_icon_size = 16;         ///< Icon edge length (20 for stripe / main toolbar buttons).
     int m_padding = 10;           ///< Horizontal padding.
     bool m_hovered = false;       ///< True while the mouse is over the button.
 };

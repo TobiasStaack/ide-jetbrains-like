@@ -233,7 +233,7 @@ void c_ide_view::build_tool_windows()
         QTabBar::tab:selected { background: %2; }
         QTabBar::tab:hover:!selected { background: %3; }
     )")
-            .arg(get_palette().text.name(), get_palette().selection.name(), get_palette().button_hover.name()));
+            .arg(get_palette().text.name(), get_palette().selection.name(), QStringLiteral("rgba(255,255,255,23)")));
     m_run_pages = new QStackedWidget(run_page);
     run_layout->addWidget(m_run_tabs);
     run_layout->addWidget(m_run_pages, 1);
@@ -488,6 +488,9 @@ void c_ide_view::build_tool_windows()
                                  activate_tool(e_tool_window::find);
                              });
     connect(m_editors, &c_editor_area::editor_created, m_insight, &c_code_insight::attach);
+    connect(m_editors, &c_editor_area::editor_created, this,
+            [this](c_code_editor* editor)
+            { connect(editor, &c_code_editor::inspection_clicked, this, [this]() { activate_tool(e_tool_window::problems); }); });
     connect(m_lsp, &c_lsp_manager::diagnostics_changed, this,
             [this](const QString& path)
             {
@@ -559,7 +562,8 @@ void c_ide_view::build_tool_strips()
         strip = new QWidget(this);
         strip->setFixedWidth(left ? 36 : 34);
         auto* layout = new QVBoxLayout(strip);
-        layout->setContentsMargins(left ? 3 : 2, 2, left ? 3 : 2, 8);
+        // Stripe buttons are centred 21 px from the window edge in IntelliJ.
+        layout->setContentsMargins(left ? 5 : 2, 2, left ? 1 : 2, 8);
         layout->setSpacing(6);
         return layout;
     };
@@ -567,6 +571,7 @@ void c_ide_view::build_tool_strips()
     {
         auto* button = new c_flat_button(icon, {}, e_button_style::toggle, this);
         button->setFixedSize(30, 30);
+        button->set_icon_size(20); // IntelliJ stripe icons are the 20x20 variants
         button->setToolTip(tip);
         button->setCheckable(true);
         layout->addWidget(button);

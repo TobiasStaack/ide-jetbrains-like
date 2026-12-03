@@ -3,6 +3,8 @@
  * @brief Implementation of the C/C++ "New" dialogs and CMakeLists.txt target editing.
  */
 #include "dialogs/new_cpp_dialogs.h"
+#include "dialogs/cpp_settings_pages.h"
+#include "editor/editor_options.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -61,25 +63,19 @@ void collect_cmake_files(const QString& directory, QStringList& out, int depth =
 }
 
 /**
- * @brief Returns "Created by <user> on <date>." like CLion's file header template.
- */
-QString file_header()
-{
-    QString user = qEnvironmentVariable("USERNAME");
-    if (user.isEmpty())
-    {
-        user = qEnvironmentVariable("USER");
-    }
-    return QStringLiteral("//\n// Created by %1 on %2.\n//\n\n")
-        .arg(user, QDate::currentDate().toString(QStringLiteral("dd.MM.yyyy")));
-}
-
-/**
  * @brief Include guard name like CLion: <PROJECT>_<FILE>_<EXT>.
  */
 QString include_guard(const QString& project_root, const QString& file)
 {
-    QString guard = QFileInfo(project_root).fileName() + QLatin1Char('_') + QFileInfo(file).fileName();
+    // Settings > C/C++ > Code Generation > Header guard pattern (CLion default ${PROJECT_NAME}_${FILE_NAME}_${EXT}).
+    QString guard = cpp_codegen_t::load().guard_pattern;
+    if (guard.trimmed().isEmpty())
+    {
+        guard = QStringLiteral("${PROJECT_NAME}_${FILE_NAME}_${EXT}");
+    }
+    guard.replace(QStringLiteral("${PROJECT_NAME}"), QFileInfo(project_root).fileName());
+    guard.replace(QStringLiteral("${FILE_NAME}"), QFileInfo(file).completeBaseName());
+    guard.replace(QStringLiteral("${EXT}"), QFileInfo(file).suffix());
     guard = guard.toUpper();
     guard.replace(QRegularExpression(QStringLiteral("[^A-Z0-9]")), QStringLiteral("_"));
     return guard;
@@ -103,14 +99,6 @@ bool write_file(const QString& path, const QString& text, QString& error)
     return true;
 }
 
-QString wrap_namespace(const QString& ns, const QString& body)
-{
-    if (ns.trimmed().isEmpty())
-    {
-        return body;
-    }
-    return QStringLiteral("namespace %1 {\n\n%2\n} // %1\n").arg(ns.trimmed(), body);
-}
 
 } // namespace
 
@@ -408,29 +396,26 @@ QStringList c_new_cpp_dialog::create_files(QString& error) const
         error = tr("Name is empty");
         return {};
     }
-    const QString header_text = file_header();
+    // Contents come from Settings › Editor › File and Code Templates.
     if (m_kind == e_new_cpp_kind::cpp_class)
     {
         const QString name = m_name->text().trimmed();
         const QString ns = m_namespace->text().trimmed();
         const QString header = files.first();
-        const QString guard = include_guard(m_root, header);
-        const QString cls = QStringLiteral("class %1 {\n\n};\n").arg(name);
-        const QString header_body = header_text + QStringLiteral("#ifndef %1\n#define %1\n\n").arg(guard) +
-                                    wrap_namespace(ns, cls) + QStringLiteral("\n\n#endif //%1\n").arg(guard);
-        if (!write_file(header, header_body, error))
+        QMap<QString, QString> vars;
+        vars.insert(QStringLiteral("NAME"), name);
+        vars.insert(QStringLiteral("INCLUDE_GUARD"), include_guard(m_root, header));
+        vars.insert(QStringLiteral("HEADER_FILENAME"), QFileInfo(header).fileName());
+        vars.insert(QStringLiteral("NAMESPACES_OPEN"), ns.isEmpty() ? QString() : QStringLiteral("namespace %1 {\n").arg(ns));
+        vars.insert(QStringLiteral("NAMESPACES_CLOSE"), ns.isEmpty() ? QString() : QStringLiteral("} // %1").arg(ns));
+        if (!write_file(header, file_templates::render(QStringLiteral("C++ Class Header"), vars), error))
         {
             return {};
         }
-        if (files.size() > 1)
+        if (files.size() > 1 &&
+            !write_file(files[1], file_templates::render(QStringLiteral("C++ Class"), vars), error))
         {
-            const QString source_body = header_text +
-                                        QStringLiteral("#include \"%1\"\n\n").arg(QFileInfo(header).fileName()) +
-                                        (ns.isEmpty() ? QString() : wrap_namespace(ns, QString()));
-            if (!write_file(files[1], source_body, error))
-            {
-                return {};
-            }
+            return {};
         }
     }
     else
@@ -439,16 +424,16 @@ QStringList c_new_cpp_dialog::create_files(QString& error) const
         {
             const QString suffix = QFileInfo(file).suffix().toLower();
             const bool is_header = suffix.startsWith(QLatin1Char('h')) || suffix == QLatin1String("cuh");
-            QString body = header_text;
-            if (is_header)
+            QMap<QString, QString> vars;
+            vars.insert(QStringLiteral("NAME"), QFileInfo(file).completeBaseName());
+            vars.insert(QStringLiteral("INCLUDE_GUARD"), include_guard(m_root, file));
+            if (!is_header && files.size() > 1)
             {
-                const QString guard = include_guard(m_root, file);
-                body += QStringLiteral("#ifndef %1\n#define %1\n\n#endif //%1\n").arg(guard);
+                vars.insert(QStringLiteral("HEADER_FILENAME"), QFileInfo(files[1]).fileName());
             }
-            else if (files.size() > 1)
-            {
-                body += QStringLiteral("#include \"%1\"\n").arg(QFileInfo(files[1]).fileName());
-            }
+            const QString body = file_templates::render(is_header ? QStringLiteral("C Header File")
+                                                                  : QStringLiteral("C Source File"),
+                                                        vars);
             if (!write_file(file, body, error))
             {
                 return {};

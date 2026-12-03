@@ -5,6 +5,7 @@
 #include "vcs/commit_view.h"
 #include "core/icon_painter.h"
 #include "vcs/git_service.h"
+#include "core/user_prefs.h"
 #include "widgets/flat_button.h"
 
 #include <QCheckBox>
@@ -15,6 +16,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QTextBlock>
@@ -326,6 +328,39 @@ void c_commit_view::do_commit(bool push)
         m_message->setFocus();
         m_message->setPlaceholderText(tr("Commit Message — required"));
         return;
+    }
+    // Settings › Version Control › Commit › Advanced Commit Checks › Check TODO.
+    if (commit_prefs::check_todo() && !files.isEmpty())
+    {
+        QProcess diff;
+        diff.setWorkingDirectory(m_git->root());
+        diff.start(vcs::git_executable(), QStringList { QStringLiteral("diff"), QStringLiteral("HEAD"),
+                                                        QStringLiteral("--unified=0"), QStringLiteral("--") } + files);
+        int todos = 0;
+        if (diff.waitForFinished(5000))
+        {
+            for (const QString& line : QString::fromUtf8(diff.readAllStandardOutput()).split(QLatin1Char('\n')))
+            {
+                if (line.startsWith(QLatin1Char('+')) && !line.startsWith(QLatin1String("+++")) &&
+                    (line.contains(QLatin1String("TODO")) || line.contains(QLatin1String("FIXME"))))
+                {
+                    ++todos;
+                }
+            }
+        }
+        if (todos > 0)
+        {
+            QMessageBox box(QMessageBox::Question, tr("TODO"),
+                            tr("%n TODO item(s) found in the changes to be committed.", nullptr, todos),
+                            QMessageBox::NoButton, this);
+            QPushButton* commit = box.addButton(push ? tr("Commit and Push") : tr("Commit"), QMessageBox::AcceptRole);
+            box.addButton(tr("Cancel"), QMessageBox::RejectRole);
+            box.exec();
+            if (box.clickedButton() != commit)
+            {
+                return;
+            }
+        }
     }
     m_git->commit(files, message, m_amend->isChecked(), push);
     m_message->clear();

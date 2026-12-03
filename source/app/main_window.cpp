@@ -3,6 +3,7 @@
  * @brief Implementation of c_main_window.
  */
 #include "app/main_window.h"
+#include "dialogs/settings_pages_appearance.h"
 #include "cmake/cmake_service.h"
 #include "app/ide_view.h"
 #include "app/projects_panel.h"
@@ -25,7 +26,9 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QMenu>
+#include <QCheckBox>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QPainter>
 #include <QSaveFile>
 #include <QSettings>
@@ -281,7 +284,7 @@ void c_main_window::show_ide(const QString& root)
     m_ide->open_project(root);
     m_search->set_root(root);
     m_title->set_project(root.isEmpty() ? tr("Light Edit") : QFileInfo(root).fileName());
-    setWindowTitle(root.isEmpty() ? QStringLiteral("TS IDE") : QFileInfo(root).fileName());
+    setWindowTitle(root.isEmpty() ? QStringLiteral("TS IDE") : QFileInfo(root).fileName() + QStringLiteral(" - TS IDE"));
     if (!root.isEmpty())
     {
         remember_project(root);
@@ -593,6 +596,10 @@ void c_main_window::dispatch(const QString& id)
     {
         open_settings(tr("Keymap"));
     }
+    else if (id == QLatin1String("settings.external_tools"))
+    {
+        open_settings(tr("External Tools"));
+    }
     else if (id == QLatin1String("file.recent_projects") || id == QLatin1String("file.close_project"))
     {
         show_welcome();
@@ -644,6 +651,28 @@ void c_main_window::paintEvent(QPaintEvent* /*event*/)
 
 void c_main_window::closeEvent(QCloseEvent* event)
 {
+    // Settings › System Settings › Confirm before exiting the IDE.
+    if (ide_option(QStringLiteral("system/confirm_exit"), true).toBool())
+    {
+        QMessageBox box(QMessageBox::Question, tr("Confirm Exit"), tr("Are you sure you want to exit TS IDE?"),
+                        QMessageBox::NoButton, this);
+        QPushButton* exit_button = box.addButton(tr("Exit"), QMessageBox::AcceptRole);
+        box.addButton(QMessageBox::Cancel);
+        auto* dont_ask = new QCheckBox(tr("Don't ask again"), &box);
+        box.setCheckBox(dont_ask);
+        box.setDefaultButton(exit_button);
+        box.exec();
+        if (box.clickedButton() != exit_button)
+        {
+            event->ignore();
+            return;
+        }
+        if (dont_ask->isChecked())
+        {
+            QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"))
+                .setValue(QStringLiteral("system/confirm_exit"), false);
+        }
+    }
     if (m_pages->currentWidget() == m_ide && !m_ide->close_all_editors())
     {
         event->ignore();

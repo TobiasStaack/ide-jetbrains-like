@@ -3,6 +3,7 @@
  * @brief Implementation of c_git_service.
  */
 #include "vcs/git_service.h"
+#include "core/user_prefs.h"
 
 #include <QProcess>
 
@@ -49,7 +50,7 @@ static void start_git(const QString& directory, const QStringList& args, QObject
                              handler(-1, QStringLiteral("git executable not found"));
                          }
                      });
-    process->start(QStringLiteral("git"), args);
+    process->start(vcs::git_executable(), args);
 }
 
 c_git_service::c_git_service(QObject* parent) : QObject(parent) {}

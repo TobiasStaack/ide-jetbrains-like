@@ -3,7 +3,9 @@
  * @brief Implementation of c_lsp_manager.
  */
 #include "lsp/lsp_manager.h"
+#include "core/user_prefs.h"
 #include "lsp/lsp_client.h"
+#include "dialogs/cpp_settings_pages.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -77,6 +79,11 @@ const std::vector<lsp_server_t>& c_lsp_manager::servers()
 
 QStringList c_lsp_manager::resolve_command(const lsp_server_t& server)
 {
+    // Settings > Plugins: a disabled language server plugin is never started.
+    if (!plugins::enabled(server.key))
+    {
+        return {};
+    }
     const QString custom = QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"))
                                .value(QStringLiteral("lsp/") + server.key)
                                .toString()
@@ -90,7 +97,7 @@ QStringList c_lsp_manager::resolve_command(const lsp_server_t& server)
         if (!QStandardPaths::findExecutable(candidate.first()).isEmpty())
         {
             QStringList command = candidate;
-            // Settings › C/C++ › Clangd › "Use clang-tidy via clangd".
+            // Settings > C/C++ > Clangd > "Use clang-tidy via clangd".
             if (server.key == QLatin1String("clangd") &&
                 !QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"))
                      .value(QStringLiteral("cpp/clangd_tidy"), true)
@@ -181,6 +188,11 @@ c_lsp_client* c_lsp_manager::client_for(const QString& path)
     }
     const QString root = m_root.isEmpty() ? QFileInfo(path).absolutePath() : m_root;
     auto* client = new c_lsp_client(server->display_name, command, root);
+    if (server->key == QLatin1String("clangd"))
+    {
+        // Settings > Languages & Frameworks > C/C++ > Clangd (diagnostic flags / show diagnostics).
+        client->set_environment(c_cpp_settings_pages::clangd_environment());
+    }
     connect(client, &c_lsp_client::diagnostics, this, [this](const QString& file, const QJsonArray& list) {
         std::vector<diagnostic_t> result;
         for (const QJsonValue& value : list)

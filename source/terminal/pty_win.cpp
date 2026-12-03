@@ -3,6 +3,7 @@
  * @brief Windows implementation of c_pty on top of ConPTY.
  */
 #include "terminal/pty.h"
+#include "core/user_prefs.h"
 
 #ifdef _WIN32
 
@@ -58,6 +59,12 @@ c_pty::~c_pty()
 
 QString c_pty::login_shell()
 {
+    const QString configured = terminal::shell_path();
+    if (!configured.isEmpty())
+    {
+        const QString found = QStandardPaths::findExecutable(configured);
+        return found.isEmpty() ? configured : found;
+    }
     for (const QString& name : { QStringLiteral("pwsh.exe"), QStringLiteral("powershell.exe") })
     {
         const QString path = QStandardPaths::findExecutable(name);
@@ -150,6 +157,15 @@ bool c_pty::start(const QStringList& command, const QString& directory, int colu
     qputenv("TERM_PROGRAM", "ts-ide");
     qputenv("TERMINAL_EMULATOR", "JetBrains-JediTerm");
     qputenv("COLORTERM", "truecolor");
+    // Settings › Tools › Terminal › Environment variables ("KEY=value;KEY2=value2").
+    for (const QString& pair : terminal::environment().split(QLatin1Char(';'), Qt::SkipEmptyParts))
+    {
+        const int eq = pair.indexOf(QLatin1Char('='));
+        if (eq > 0)
+        {
+            qputenv(pair.left(eq).trimmed().toLocal8Bit(), pair.mid(eq + 1).toLocal8Bit());
+        }
+    }
 
     PROCESS_INFORMATION info {};
     const BOOL ok = ::CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, FALSE, EXTENDED_STARTUPINFO_PRESENT,

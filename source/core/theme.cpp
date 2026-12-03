@@ -88,6 +88,7 @@ QCheckBox::indicator:checked { background: {accent}; border-color: {accent}; ima
 QPushButton { background: {window_bg}; border: 1px solid {menu_border}; border-radius: 6px; padding: 5px 16px; }
 QPushButton:hover { background: {selection_idle}; }
 QPushButton:default { background: {accent}; border-color: {accent}; color: white; }
+QPushButton:disabled { background: transparent; color: {text_disabled}; border-color: {menu_border}; }
 
 QSplitter::handle { background: transparent; }
 QPlainTextEdit { selection-background-color: #214283; }

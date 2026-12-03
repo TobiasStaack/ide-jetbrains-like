@@ -1,0 +1,166 @@
+/**
+ * @file dialogs/settings_ui.cpp
+ * @brief Implementation of the settings page building blocks.
+ */
+#include "dialogs/settings_ui.h"
+#include "core/theme.h"
+#include "dialogs/settings_icons.h"
+
+#include <QCheckBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace ts_ide::settings_ui
+{
+
+QFormLayout* form_layout()
+{
+    auto* form = new QFormLayout();
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setRowWrapPolicy(QFormLayout::DontWrapRows);
+    form->setHorizontalSpacing(12);
+    form->setVerticalSpacing(6);
+    return form;
+}
+
+QWidget* titled_separator(const QString& title, QWidget* parent)
+{
+    auto* widget = new QWidget(parent);
+    widget->setProperty("ts_section", true); // search filtering hides empty sections
+    auto* row = new QHBoxLayout(widget);
+    row->setContentsMargins(0, 10, 0, 4);
+    row->setSpacing(8);
+    auto* label = new QLabel(title, widget);
+    row->addWidget(label);
+    auto* line = new QFrame(widget);
+    line->setFrameShape(QFrame::NoFrame);
+    line->setFixedHeight(1);
+    line->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().separator.name()));
+    row->addWidget(line, 1, Qt::AlignVCenter);
+    return widget;
+}
+
+QLabel* comment_label(const QString& text, QWidget* parent, int indent)
+{
+    auto* label = new QLabel(text, parent);
+    label->setWordWrap(true);
+    label->setOpenExternalLinks(true);
+    QFont font = label->font();
+    font.setPixelSize(qMax(10, font.pixelSize() > 0 ? font.pixelSize() - 1 : 12));
+    label->setFont(font);
+    label->setStyleSheet(QStringLiteral("color: %1; margin-left: %2px;")
+                             .arg(get_palette().text_muted.name())
+                             .arg(indent));
+    label->setProperty("ts_comment", true);
+    return label;
+}
+
+QWidget* checkbox_with_comment(const QString& text, const QString& comment, QCheckBox** out, QWidget* parent)
+{
+    auto* widget = new QWidget(parent);
+    auto* column = new QVBoxLayout(widget);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(1);
+    auto* box = new QCheckBox(text, widget);
+    column->addWidget(box);
+    column->addWidget(comment_label(comment, widget, k_checkbox_indent));
+    if (out)
+    {
+        *out = box;
+    }
+    return widget;
+}
+
+/**
+ * @brief Small flat button used at the right end of a field.
+ */
+static QToolButton* field_button(QWidget* parent, const QString& glyph, const QString& tip)
+{
+    auto* button = new QToolButton(parent);
+    button->setText(glyph);
+    button->setToolTip(tip);
+    button->setAutoRaise(true);
+    button->setFixedSize(24, 24);
+    button->setCursor(Qt::PointingHandCursor);
+    settings_icons::apply_glyph_icon(button);
+    return button;
+}
+
+QWidget* browse_field(QLineEdit** out, const QString& dialog_title, bool directory, QWidget* parent)
+{
+    auto* widget = new QWidget(parent);
+    auto* row = new QHBoxLayout(widget);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(2);
+    auto* edit = new QLineEdit(widget);
+    row->addWidget(edit, 1);
+    QToolButton* browse = field_button(widget, QStringLiteral("📁"), QObject::tr("Browse..."));
+    row->addWidget(browse);
+    QObject::connect(browse, &QToolButton::clicked, widget,
+                     [edit, dialog_title, directory]()
+                     {
+                         const QString chosen =
+                             directory ? QFileDialog::getExistingDirectory(edit, dialog_title, edit->text())
+                                       : QFileDialog::getOpenFileName(edit, dialog_title, edit->text());
+                         if (!chosen.isEmpty())
+                         {
+                             edit->setText(chosen);
+                         }
+                     });
+    if (out)
+    {
+        *out = edit;
+    }
+    return widget;
+}
+
+QWidget* expandable_field(QLineEdit** out, const QString& dialog_title, QWidget* parent)
+{
+    auto* widget = new QWidget(parent);
+    auto* row = new QHBoxLayout(widget);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(2);
+    auto* edit = new QLineEdit(widget);
+    row->addWidget(edit, 1);
+    QToolButton* expand = field_button(widget, QStringLiteral("⤢"), QObject::tr("Expand (Shift+Enter)"));
+    row->addWidget(expand);
+    QObject::connect(expand, &QToolButton::clicked, widget,
+                     [edit, dialog_title]()
+                     {
+                         QDialog popup(edit->window());
+                         popup.setWindowTitle(dialog_title);
+                         popup.resize(qMax(420, edit->width()), 220);
+                         auto* layout = new QVBoxLayout(&popup);
+                         auto* text = new QPlainTextEdit(&popup);
+                         text->setPlainText(edit->text());
+                         layout->addWidget(text, 1);
+                         auto* buttons =
+                             new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &popup);
+                         layout->addWidget(buttons);
+                         QObject::connect(buttons, &QDialogButtonBox::accepted, &popup, &QDialog::accept);
+                         QObject::connect(buttons, &QDialogButtonBox::rejected, &popup, &QDialog::reject);
+                         if (popup.exec() == QDialog::Accepted)
+                         {
+                             edit->setText(text->toPlainText().split(QLatin1Char('\n'), Qt::SkipEmptyParts)
+                                               .join(QLatin1Char(' ')));
+                         }
+                     });
+    if (out)
+    {
+        *out = edit;
+    }
+    return widget;
+}
+
+} // namespace ts_ide::settings_ui

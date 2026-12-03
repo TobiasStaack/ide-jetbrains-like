@@ -3,6 +3,7 @@
  * @brief Implementation of the field helper dialogs.
  */
 #include "run/run_field_dialogs.h"
+#include "dialogs/settings_icons.h"
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
@@ -38,6 +39,7 @@ QToolButton* small_button(QWidget* parent, const QString& text, const QString& t
     b->setToolTip(tip);
     b->setAutoRaise(true);
     b->setFixedSize(22, 22);
+    settings_icons::apply_glyph_icon(b);
     return b;
 }
 

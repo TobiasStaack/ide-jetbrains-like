@@ -3,6 +3,7 @@
  * @brief Implementation of c_project_view.
  */
 #include "views/project_view.h"
+#include "dialogs/settings_pages_appearance.h"
 #include "core/icon_painter.h"
 
 #include <QDir>
@@ -101,7 +102,8 @@ public:
 c_project_view::c_project_view(QWidget* parent) : QTreeWidget(parent)
 {
     setHeaderHidden(true);
-    setIndentation(19);
+    // Settings › Appearance › Tree Views › Use smaller indents.
+    setIndentation(ide_option(QStringLiteral("appearance/smaller_indents"), false).toBool() ? 12 : 19);
     // Tree.border insets of the Islands theme (QTreeView resets viewport margins, so use QSS padding).
     // Selection is painted by drawRow() as one rounded bar; the stylesheet must not add its own.
     setStyleSheet(QStringLiteral("QTreeView { padding: 4px 0px 0px 12px; }"

@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QObject>
+#include <QProcessEnvironment>
 #include <QStringList>
 
 #include <functional>
@@ -53,6 +54,12 @@ public:
      * @return False if the program could not be started.
      */
     bool start();
+
+    /**
+     * @brief Sets the environment of the server process (call before start()).
+     * @param environment Environment.
+     */
+    void set_environment(const QProcessEnvironment& environment);
 
     /**
      * @brief Sends a request.
@@ -149,6 +156,7 @@ private:
 
     QString m_name;                        ///< Server name.
     QStringList m_command;                 ///< Program + arguments.
+    QProcessEnvironment m_environment;     ///< Server environment (empty = inherit).
     QString m_root;                        ///< Workspace root.
     QProcess* m_process = nullptr;         ///< Server process.
     QByteArray m_buffer;                   ///< Unparsed bytes.

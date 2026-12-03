@@ -64,6 +64,16 @@ public:
     bool close_tab(int index);
 
     /**
+     * @brief Re-applies Settings › Editor options to all editors and tabs.
+     */
+    void apply_options();
+
+    /**
+     * @brief Closes the oldest unmodified tabs beyond Settings › Editor Tabs › Tab limit.
+     */
+    void enforce_tab_limit();
+
+    /**
      * @brief Closes every tab.
      * @return True if all tabs were closed.
      */

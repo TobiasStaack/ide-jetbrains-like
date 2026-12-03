@@ -5,8 +5,11 @@
 #include "editor/code_editor.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
+#include "core/user_prefs.h"
+#include "editor/editor_options.h"
 #include "editor/syntax_highlighter.h"
 
+#include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
@@ -16,6 +19,7 @@
 #include <QRegularExpression>
 
 #include <QFile>
+#include <QFileInfo>
 #include <QPainter>
 #include <QPlainTextDocumentLayout>
 #include <QSaveFile>
@@ -72,7 +76,8 @@ private:
 };
 
 /// Indentation unit used by the editor.
-const QString k_indent = QStringLiteral("    ");
+/// One indentation step (Settings › Editor › Code Style).
+#define k_indent (::ts_ide::editor_options_t::current().indent_unit())
 
 } // namespace
 
@@ -219,7 +224,8 @@ c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
 {
     const palette_t& pal = get_palette();
     document()->setDocumentLayout(new c_row_layout(document()));
-    setFont(editor_font());
+    setFont(editor_options_t::current().font());
+    m_font_size = font().pixelSize();
     apply_line_height();
     setMouseTracking(true);
     viewport()->setMouseTracking(true);
@@ -244,6 +250,7 @@ c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
     setLineWrapMode(QPlainTextEdit::NoWrap);
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
     setCursorWidth(2);
+    apply_options();
 
     QPalette p = palette();
     p.setColor(QPalette::Base, pal.island_bg);
@@ -298,6 +305,7 @@ bool c_code_editor::load_file(const QString& path)
 
     m_path = path;
     setPlainText(QString::fromUtf8(file.readAll()));
+    apply_options();
     document()->setModified(false);
 
     delete m_highlighter;
@@ -317,12 +325,32 @@ bool c_code_editor::save()
         return true;
     }
 
+    // Settings › Tools › Actions on Save › Reformat code.
+    if (actions_on_save::reformat())
+    {
+        reformat();
+    }
+
+    // Settings › Editor › General › On Save.
+    const QString original = toPlainText();
+    const QString cleaned = editor_options_t::current().clean_on_save(original, textCursor().blockNumber());
+    if (cleaned != original)
+    {
+        const int position = textCursor().position();
+        QTextCursor all(document());
+        all.select(QTextCursor::Document);
+        all.insertText(cleaned);
+        QTextCursor caret(document());
+        caret.setPosition(qMin(position, document()->characterCount() - 1));
+        setTextCursor(caret);
+    }
+
     QSaveFile file(m_path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
     {
         return false;
     }
-    file.write(toPlainText().toUtf8());
+    file.write(cleaned.toUtf8());
     if (!file.commit())
     {
         return false;
@@ -348,7 +376,7 @@ void c_code_editor::apply_line_height()
     // Fixed 22 px rows like IntelliJ at the default 13 px editor font (scales with the font size).
     if (auto* layout = dynamic_cast<c_row_layout*>(document()->documentLayout()))
     {
-        layout->set_row_height(qRound(font().pixelSize() * 22.0 / 13.0));
+        layout->set_row_height(qRound(font().pixelSize() * 22.0 / 13.0 * editor_options_t::current().line_height / 1.2));
     }
     viewport()->update();
 }
@@ -464,6 +492,27 @@ void c_code_editor::gutter_clicked(int y)
     }
 }
 
+void c_code_editor::apply_options()
+{
+    const editor_options_t& o = editor_options_t::current();
+    const int base = qRound(o.font_size);
+    m_font_size = base;
+    setFont(o.font());
+    apply_line_height();
+    setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * o.tab_width);
+    setLineWrapMode(!m_path.isEmpty() && o.soft_wraps(QFileInfo(m_path).fileName()) ? QPlainTextEdit::WidgetWidth
+                                                                                     : QPlainTextEdit::NoWrap);
+    QTextOption option = document()->defaultTextOption();
+    QTextOption::Flags flags = option.flags();
+    flags.setFlag(QTextOption::ShowTabsAndSpaces, o.show_whitespaces);
+    option.setFlags(flags);
+    document()->setDefaultTextOption(option);
+    setCursorWidth(o.block_caret ? qMax(2, fontMetrics().horizontalAdvance(QLatin1Char('m'))) : 2);
+    QApplication::setCursorFlashTime(o.caret_blinking ? o.caret_blink_ms * 2 : 0);
+    setViewportMargins(gutter_width(), banner_height(), 0, 0);
+    viewport()->update();
+}
+
 void c_code_editor::set_line_numbers_visible(bool visible)
 {
     m_line_numbers = visible;
@@ -473,16 +522,13 @@ void c_code_editor::set_line_numbers_visible(bool visible)
 
 void c_code_editor::zoom(int delta)
 {
-    m_font_size = delta == 0 ? 13 : qBound(8, m_font_size + delta, 40);
-    QFont f = font();
-    f.setPixelSize(m_font_size);
+    const editor_options_t& o = editor_options_t::current();
+    const int base = qRound(o.font_size);
+    m_font_size = delta == 0 ? base : qBound(6, m_font_size + delta, 72);
     // Keep integer character advances (see editor_font()).
-    f.setLetterSpacing(QFont::AbsoluteSpacing, 0);
-    const qreal advance = QFontMetricsF(f).horizontalAdvance(QLatin1Char('m'));
-    f.setLetterSpacing(QFont::AbsoluteSpacing, qRound(advance) - advance);
-    setFont(f);
+    setFont(o.font(m_font_size - base));
     apply_line_height();
-    setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
+    setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * o.tab_width);
     setViewportMargins(gutter_width(), banner_height(), 0, 0);
 }
 
@@ -988,7 +1034,13 @@ void c_code_editor::indent_lines(bool indent)
         else
         {
             int remove = 0;
-            while (remove < 4 && remove < line.size() && line.at(remove) == QLatin1Char(' '))
+            if (line.startsWith(QLatin1Char('	')))
+            {
+                line.remove(0, 1);
+                continue;
+            }
+            const int step = editor_options_t::current().indent_size;
+            while (remove < step && remove < line.size() && line.at(remove) == QLatin1Char(' '))
             {
                 ++remove;
             }

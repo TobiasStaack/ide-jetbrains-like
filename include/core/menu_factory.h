@@ -6,7 +6,10 @@
 
 #include "core/menu_model.h"
 
+#include <QAction>
+#include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <functional>
 
@@ -77,6 +80,8 @@ private:
     void bind_entries(QWidget* window, const std::vector<menu_entry_t>& entries, QSet<QString>& used);
 
     action_handler_t m_handler; ///< Action dispatcher.
+    QList<QPointer<QAction>> m_bound; ///< Window shortcut actions created by bind_shortcuts().
+    bool m_rebind_connected = false;  ///< Keymap change notifications are connected.
     state_query_t m_query;      ///< Enablement query.
 };
 

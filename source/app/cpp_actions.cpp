@@ -3,6 +3,7 @@
  * @brief Implementation of the CLion-style C/C++ helper actions.
  */
 #include "app/cpp_actions.h"
+#include "dialogs/cpp_settings_pages.h"
 
 #include "editor/code_editor.h"
 
@@ -265,6 +266,18 @@ QString property_name(const QString& member)
 QString capitalized(const QString& text)
 {
     return text.isEmpty() ? text : text.left(1).toUpper() + text.mid(1);
+}
+
+/**
+ * @brief Accessor name from Settings › C/C++ › Code Generation: prefix + property ("getValue", "get_value", "value").
+ */
+QString accessor_name(const QString& prefix, const QString& property, bool snake_case)
+{
+    if (prefix.isEmpty())
+    {
+        return property;
+    }
+    return snake_case ? prefix + QLatin1Char('_') + property : prefix + capitalized(property);
 }
 
 /**
@@ -538,7 +551,16 @@ void cpp_document(c_code_editor* editor)
     }
     const QString line = block.text();
     const QString indent = line.left(static_cast<int>(line.size() - QString(line).remove(QRegularExpression(QStringLiteral("^\\s+"))).size()));
-    QStringList doc = { QStringLiteral("/**"), QStringLiteral(" * @brief ") };
+    const cpp_codegen_t codegen = cpp_codegen_t::load();
+    const QChar tag = codegen.tag_prefix.startsWith(QLatin1Char('\\')) ? QLatin1Char('\\') : QLatin1Char('@');
+    const bool line_style = codegen.comment_style.startsWith(QLatin1String("//"));
+    const QString lead = line_style ? codegen.comment_style + QLatin1Char(' ') : QStringLiteral(" * ");
+    QStringList doc;
+    if (!line_style)
+    {
+        doc << codegen.comment_style;
+    }
+    doc << (codegen.add_brief ? lead + tag + QStringLiteral("brief ") : lead);
     const qsizetype open = declaration.indexOf(QLatin1Char('('));
     if (open > 0)
     {
@@ -594,7 +616,7 @@ void cpp_document(c_code_editor* editor)
             const QRegularExpressionMatch m = param_name.match(trimmed);
             if (m.hasMatch() && trimmed.contains(QLatin1Char(' ')))
             {
-                doc << QStringLiteral(" * @param ") + m.captured(1) + QLatin1Char(' ');
+                doc << lead + tag + QStringLiteral("param ") + m.captured(1) + QLatin1Char(' ');
             }
         }
         // Return value (not for void, constructors or destructors).
@@ -609,10 +631,13 @@ void cpp_document(c_code_editor* editor)
         if (!type.isEmpty() && type != QLatin1String("void") && !name.startsWith(QLatin1Char('~')) &&
             !name.contains(QLatin1String("::~")))
         {
-            doc << QStringLiteral(" * @return ");
+            doc << lead + tag + QStringLiteral("return ");
         }
     }
-    doc << QStringLiteral(" */");
+    if (!line_style)
+    {
+        doc << QStringLiteral(" */");
+    }
     const int first_block = block.blockNumber();
     QTextCursor insert(block);
     insert.movePosition(QTextCursor::StartOfBlock);
@@ -622,8 +647,8 @@ void cpp_document(c_code_editor* editor)
         insert.insertText(indent + l + QLatin1Char('\n'));
     }
     insert.endEditBlock();
-    // Caret after "@brief ".
-    QTextCursor caret(editor->document()->findBlockByNumber(first_block + 1));
+    // Caret at the end of the summary line.
+    QTextCursor caret(editor->document()->findBlockByNumber(first_block + (line_style ? 0 : 1)));
     caret.movePosition(QTextCursor::EndOfBlock);
     editor->setTextCursor(caret);
 }
@@ -655,7 +680,10 @@ bool cpp_generate(c_code_editor* editor, e_cpp_generate kind, QString& error)
         }
         if (members.empty())
         {
-            lines << QStringLiteral("%1() = default;").arg(cls);
+            const int body = cpp_codegen_t::load().special_body;
+            lines << (body == 0   ? QStringLiteral("%1() = default;").arg(cls)
+                      : body == 1 ? QStringLiteral("%1() {}").arg(cls)
+                                  : QStringLiteral("%1();").arg(cls));
         }
         else
         {
@@ -666,7 +694,12 @@ bool cpp_generate(c_code_editor* editor, e_cpp_generate kind, QString& error)
         break;
     }
     case e_cpp_generate::destructor:
-        lines << QStringLiteral("~%1();").arg(cls);
+    {
+        const int body = cpp_codegen_t::load().special_body;
+        lines << (body == 0   ? QStringLiteral("~%1() = default;").arg(cls)
+                  : body == 1 ? QStringLiteral("~%1() {}").arg(cls)
+                              : QStringLiteral("~%1();").arg(cls));
+    }
         break;
     case e_cpp_generate::copy_move:
         lines << QStringLiteral("%1(const %1& other) = default;").arg(cls)
@@ -675,26 +708,33 @@ bool cpp_generate(c_code_editor* editor, e_cpp_generate kind, QString& error)
               << QStringLiteral("%1& operator=(%1&& other) noexcept = default;").arg(cls);
         break;
     case e_cpp_generate::getters_setters:
+    {
         if (members.empty())
         {
             error = QObject::tr("No fields to generate getters and setters for");
             return false;
         }
+        const cpp_codegen_t codegen = cpp_codegen_t::load();
         for (const member_t& m : members)
         {
-            const QString p = capitalized(property_name(m.name));
+            const QString property = property_name(m.name);
+            const QString getter = accessor_name(codegen.getter_prefix, property, codegen.snake_case_accessors);
+            const QString p = accessor_name(codegen.setter_prefix.isEmpty() ? QStringLiteral("set")
+                                                                            : codegen.setter_prefix,
+                                            property, codegen.snake_case_accessors);
             const bool trivial = is_trivial_type(m.type);
-            lines << (trivial ? QStringLiteral("[[nodiscard]] %1 get%2() const").arg(m.type, p)
-                              : QStringLiteral("[[nodiscard]] const %1& get%2() const").arg(m.type, p))
+            lines << (trivial ? QStringLiteral("[[nodiscard]] %1 %2() const").arg(m.type, getter)
+                              : QStringLiteral("[[nodiscard]] const %1& %2() const").arg(m.type, getter))
                   << QStringLiteral("{") << QStringLiteral("    return %1;").arg(m.name) << QStringLiteral("}")
                   << QString();
-            lines << (trivial ? QStringLiteral("void set%1(%2 %3)").arg(p, m.type, property_name(m.name))
-                              : QStringLiteral("void set%1(const %2& %3)").arg(p, m.type, property_name(m.name)))
+            lines << (trivial ? QStringLiteral("void %1(%2 %3)").arg(p, m.type, property_name(m.name))
+                              : QStringLiteral("void %1(const %2& %3)").arg(p, m.type, property_name(m.name)))
                   << QStringLiteral("{") << QStringLiteral("    %1 = %2;").arg(m.name, property_name(m.name))
                   << QStringLiteral("}") << QString();
         }
         lines.removeLast();
         break;
+    }
     case e_cpp_generate::equality:
     {
         QStringList cmp;

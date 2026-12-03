@@ -54,6 +54,11 @@ bool c_lsp_client::supports(const QString& name) const
     return !value.isUndefined() && !value.isNull() && !(value.isBool() && !value.toBool());
 }
 
+void c_lsp_client::set_environment(const QProcessEnvironment& environment)
+{
+    m_environment = environment;
+}
+
 bool c_lsp_client::start()
 {
     if (m_command.isEmpty())
@@ -62,6 +67,10 @@ bool c_lsp_client::start()
     }
     m_process = new QProcess(this);
     m_process->setWorkingDirectory(m_root);
+    if (!m_environment.isEmpty())
+    {
+        m_process->setProcessEnvironment(m_environment);
+    }
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
     connect(m_process, &QProcess::readyReadStandardOutput, this, &c_lsp_client::read);
     connect(m_process, &QProcess::readyReadStandardError, this, [this]() {

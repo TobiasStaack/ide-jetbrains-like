@@ -8,6 +8,7 @@
 #include "lsp/code_insight.h"
 #include "core/icon_painter.h"
 #include "core/menu_factory.h"
+#include "core/user_prefs.h"
 #include "editor/code_editor.h"
 #include "editor/code_formatter.h"
 #include "editor/editor_area.h"
@@ -925,11 +926,7 @@ void c_ide_view::apply_settings(const ide_settings_t& settings)
 {
     m_settings = settings;
     m_editors->set_line_numbers_visible(settings.line_numbers);
-    m_editors->zoom_all(0);
-    if (settings.font_size != 13)
-    {
-        m_editors->zoom_all(settings.font_size - 13);
-    }
+    m_editors->apply_options(); // Settings › Editor (font, caret, whitespace, soft wraps, tabs …)
     m_status->setVisible(settings.status_bar);
     m_left_strip->setVisible(settings.tool_strips);
     m_right_strip->setVisible(settings.tool_strips);
@@ -1664,13 +1661,21 @@ void c_ide_view::build_project()
 
 void c_ide_view::add_terminal(const QString& directory, const QStringList& command, const QString& title)
 {
-    auto* terminal = new c_terminal_view(directory.isEmpty() ? QDir::homePath() : directory, command, m_terminals);
+    // Settings › Tools › Terminal: start directory overrides the project root for new local sessions.
+    QString start = directory.isEmpty() ? QDir::homePath() : directory;
+    const QString configured = terminal::start_directory();
+    if (command.isEmpty() && directory == m_root && !configured.isEmpty() && QDir(configured).exists())
+    {
+        start = configured;
+    }
+    auto* terminal = new c_terminal_view(start, command, m_terminals);
     m_terminals->addWidget(terminal);
     QString name = title;
     if (name.isEmpty())
     {
         ++m_terminal_counter;
-        name = m_terminal_counter == 1 ? tr("Local") : tr("Local (%1)").arg(m_terminal_counter);
+        const QString base = terminal::tab_name();
+        name = m_terminal_counter == 1 ? base : QStringLiteral("%1 (%2)").arg(base).arg(m_terminal_counter);
     }
     const int index = m_terminal_tabs->addTab(name);
     m_terminal_tabs->setTabData(index, QVariant::fromValue(static_cast<QWidget*>(terminal)));
@@ -1694,7 +1699,13 @@ void c_ide_view::add_terminal(const QString& directory, const QStringList& comma
     connect(terminal, &c_terminal_view::close_requested, this, [this, index_of]() { close_terminal(index_of()); });
     // "exit" in the shell closes the tab, as in IntelliJ.
     connect(terminal, &c_terminal_view::shell_finished, this,
-            [this, index_of]() { QTimer::singleShot(0, this, [this, index_of]() { close_terminal(index_of()); }); });
+            [this, index_of]()
+            {
+                if (terminal::close_on_exit())
+                {
+                    QTimer::singleShot(0, this, [this, index_of]() { close_terminal(index_of()); });
+                }
+            });
     terminal->focus_input();
 }
 
@@ -1743,8 +1754,8 @@ void c_ide_view::on_editor_changed(c_code_editor* editor)
         m_tree->reveal(editor->file_path());
     }
     window()->setWindowTitle(
-        editor ? QStringLiteral("%1 – %2").arg(QFileInfo(m_root).fileName(), QFileInfo(editor->file_path()).fileName())
-               : QFileInfo(m_root).fileName());
+        editor ? QStringLiteral("%1 – %2 - TS IDE").arg(QFileInfo(m_root).fileName(), QFileInfo(editor->file_path()).fileName())
+               : QFileInfo(m_root).fileName() + QStringLiteral(" - TS IDE"));
 }
 
 void c_ide_view::show_tree_menu(const QPoint& global_pos)
@@ -2511,6 +2522,34 @@ bool c_ide_view::handle_action(const QString& id)
     if (id == QLatin1String("view.find"))
     {
         activate_tool(e_tool_window::find, true);
+        return true;
+    }
+    if (id.startsWith(QLatin1String("external_tool:")))
+    {
+        // Settings › Tools › External Tools entry: program + macro-expanded arguments in the Run tool window.
+        const QString name = id.mid(int(qstrlen("external_tool:")));
+        for (const external_tool_t& tool : external_tools::load())
+        {
+            if (tool.name != name)
+            {
+                continue;
+            }
+            if (tool.synchronize)
+            {
+                save_all();
+            }
+            process_step_t step;
+            step.program = expand_macros(tool.program);
+            step.arguments = QProcess::splitCommand(expand_macros(tool.arguments));
+            step.directory = expand_macros(tool.working_directory);
+            m_runner->execute_steps(tool.name, { step }, step.directory.isEmpty() ? m_root : step.directory, true);
+            if (tool.open_console)
+            {
+                activate_tool(e_tool_window::run, false);
+            }
+            return true;
+        }
+        m_status->show_message(tr("External tool '%1' not found").arg(name));
         return true;
     }
     if (id.startsWith(QLatin1String("tree.")))

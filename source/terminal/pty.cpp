@@ -6,6 +6,8 @@
 
 #ifndef _WIN32
 
+#include "core/user_prefs.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -62,6 +64,11 @@ c_pty::~c_pty()
 
 QString c_pty::login_shell()
 {
+    const QString configured = terminal::shell_path();
+    if (!configured.isEmpty())
+    {
+        return configured;
+    }
     // IntelliJ uses the account's shell, not the $SHELL inherited from whatever launched the IDE.
     if (const passwd* entry = ::getpwuid(::getuid()); entry && entry->pw_shell && *entry->pw_shell)
     {
@@ -93,6 +100,16 @@ bool c_pty::start(const QStringList& command, const QString& directory, int colu
     }
     const QByteArray program_bytes = QFile::encodeName(program);
     const QByteArray dir = QFile::encodeName(QDir(directory).exists() ? directory : QDir::homePath());
+    // Settings › Tools › Terminal › Environment variables, applied in the child.
+    std::vector<std::pair<QByteArray, QByteArray>> extra_env;
+    for (const QString& pair : terminal::environment().split(QLatin1Char(';'), Qt::SkipEmptyParts))
+    {
+        const int eq = pair.indexOf(QLatin1Char('='));
+        if (eq > 0)
+        {
+            extra_env.emplace_back(pair.left(eq).trimmed().toLocal8Bit(), pair.mid(eq + 1).toLocal8Bit());
+        }
+    }
 
     winsize size {};
     size.ws_col = static_cast<unsigned short>(qMax(columns, 2));
@@ -111,6 +128,10 @@ bool c_pty::start(const QStringList& command, const QString& directory, int colu
         ::setenv("COLORTERM", "truecolor", 1);
         ::setenv("TERMINAL_EMULATOR", "JetBrains-JediTerm", 1);
         ::setenv("TERM_PROGRAM", "ts-ide", 1);
+        for (const auto& [key, value] : extra_env)
+        {
+            ::setenv(key.constData(), value.constData(), 1);
+        }
         ::unsetenv("COLUMNS");
         ::unsetenv("LINES");
         if (::chdir(dir.constData()) != 0)

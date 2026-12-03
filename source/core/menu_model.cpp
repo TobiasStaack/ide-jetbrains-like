@@ -346,6 +346,8 @@ const std::vector<top_menu_t>& main_menus()
               item("tools.launcher", "Create Command Line Launcher...", "", st::never),
               sub("Markdown", { item("file.new_markdown", "New Markdown File") }),
               sep(),
+              menu_entry_t { QStringLiteral("tools.external_tools"), QStringLiteral("External Tools"), QString(), st::always,
+                             e_icon::none, { item("", "No external tools configured", "", st::never) } },
               item("tools.ssh", "Start SSH Session...", "", st::never),
               item("view.terminal", "Open Terminal", "Alt+F12", st::always, e_icon::terminal),
               item("file.toolchains", "Toolchains..."),

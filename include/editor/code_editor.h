@@ -115,6 +115,11 @@ public:
     bool is_entry_point(int block_number) const;
 
     /**
+     * @brief Applies Settings › Editor options (font, line height, whitespace, caret, soft wrap, tab width).
+     */
+    void apply_options();
+
+    /**
      * @brief Shows or hides line numbers.
      * @param visible True to show the gutter numbers.
      */

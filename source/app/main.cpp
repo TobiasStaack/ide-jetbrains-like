@@ -5,6 +5,7 @@
 #include "app/main_window.h"
 #include "core/ide_style.h"
 #include "core/theme.h"
+#include "dialogs/settings_pages_appearance.h"
 
 #include <QApplication>
 #include <QFileInfo>
@@ -21,11 +22,11 @@ int main(int argc, char* argv[])
 {
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("ts-ide"));
-    QApplication::setApplicationDisplayName(QStringLiteral("TS IDE"));
     QApplication::setStyle(new ts_ide::c_ide_style()); // Fusion + IntelliJ menu metrics
 
     ts_ide::load_fonts();
     QApplication::setFont(ts_ide::ui_font());
+    ts_ide::apply_custom_ui_font(); // Settings › Appearance › Use custom font
 
     // Dark Fusion palette as base for everything the style sheet does not cover.
     const ts_ide::palette_t& pal = ts_ide::get_palette();
@@ -56,6 +57,18 @@ int main(int argc, char* argv[])
     if (args.size() > 1)
     {
         window.open_path(QFileInfo(args.at(1)).absoluteFilePath());
+    }
+    else if (ts_ide::ide_option(QStringLiteral("system/reopen_projects"), true).toBool())
+    {
+        // Settings › System Settings › Reopen projects on startup: the most recent project that still exists.
+        for (const QString& path : ts_ide::ide_option(QStringLiteral("recent_projects")).toStringList())
+        {
+            if (QFileInfo(path).isDir())
+            {
+                window.open_path(path);
+                break;
+            }
+        }
     }
 
     return QApplication::exec();

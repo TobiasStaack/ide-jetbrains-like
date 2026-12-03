@@ -21,6 +21,8 @@
 #include <QMimeData>
 #include <QStackedWidget>
 #include <QTabBar>
+
+#include "editor/editor_options.h"
 #include <QVBoxLayout>
 
 namespace ts_ide
@@ -215,6 +217,7 @@ c_code_editor* c_editor_area::open_file(const QString& path)
 
     const QFileInfo info(absolute);
     const int index = m_tabs->addTab(info.fileName());
+    if (editor_options_t::current().tab_show_icon)
     {
         // Measured in IntelliJ: icon 8 px inside the tab border, title 4 px after the icon.
         auto* icon = new QLabel(m_tabs);
@@ -250,6 +253,7 @@ c_code_editor* c_editor_area::open_file(const QString& path)
                 }
             });
     m_tabs->setTabButton(index, QTabBar::RightSide, close);
+    update_tab_title(editor);
     if (m_tabs->currentIndex() == index)
     {
         emit m_tabs->currentChanged(index);
@@ -259,6 +263,7 @@ c_code_editor* c_editor_area::open_file(const QString& path)
         m_tabs->setCurrentIndex(index);
     }
     m_tab_row->show();
+    enforce_tab_limit();
     return editor;
 }
 
@@ -383,6 +388,32 @@ void c_editor_area::zoom_all(int delta)
     }
 }
 
+void c_editor_area::apply_options()
+{
+    m_zoom = 0;
+    for (c_code_editor* editor : editors())
+    {
+        editor->apply_options();
+    }
+    enforce_tab_limit();
+}
+
+void c_editor_area::enforce_tab_limit()
+{
+    // Settings › Editor › Editor Tabs › Tab limit: close the oldest unmodified tabs (never the current one).
+    const int limit = qMax(1, editor_options_t::current().tab_limit);
+    for (int i = 0; m_tabs->count() > limit && i < m_tabs->count();)
+    {
+        auto* editor = m_tabs->tabData(i).value<c_code_editor*>();
+        if (i != m_tabs->currentIndex() && editor && !editor->document()->isModified())
+        {
+            close_tab(i);
+            continue;
+        }
+        ++i;
+    }
+}
+
 void c_editor_area::set_line_numbers_visible(bool visible)
 {
     m_line_numbers = visible;
@@ -430,8 +461,12 @@ void c_editor_area::update_tab_title(c_code_editor* editor)
         {
             continue;
         }
-        const QString name = QFileInfo(editor->file_path()).fileName();
-        m_tabs->setTabText(i, editor->document()->isModified() ? QLatin1Char('*') + name : name);
+        const editor_options_t& o = editor_options_t::current();
+        const QFileInfo info(editor->file_path());
+        const QString name = o.tab_show_extension || info.completeBaseName().isEmpty() ? info.fileName()
+                                                                                       : info.completeBaseName();
+        // Settings › Editor › Editor Tabs › Mark modified.
+        m_tabs->setTabText(i, o.tab_mark_modified && editor->document()->isModified() ? QLatin1Char('*') + name : name);
     }
 }
 

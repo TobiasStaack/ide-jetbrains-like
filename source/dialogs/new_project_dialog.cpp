@@ -3,9 +3,11 @@
  * @brief Implementation of c_new_project_dialog and c_clone_dialog.
  */
 #include "dialogs/new_project_dialog.h"
+#include "dialogs/settings_pages_appearance.h"
 #include "core/theme.h"
 #include "vcs/git_service.h"
 
+#include <QFileInfo>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGridLayout>
@@ -73,6 +75,12 @@ QString identifier(const QString& name)
  */
 QString default_location()
 {
+    // Settings › System Settings › Default project directory.
+    const QString configured = ide_option(QStringLiteral("system/default_project_dir")).toString();
+    if (!configured.isEmpty() && QFileInfo(configured).isDir())
+    {
+        return configured;
+    }
     const QString git = QDir::home().filePath(QStringLiteral("git"));
     return QFileInfo(git).isDir() ? git : QDir::home().filePath(QStringLiteral("CLionProjects"));
 }

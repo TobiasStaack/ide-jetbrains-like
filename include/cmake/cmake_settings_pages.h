@@ -60,6 +60,12 @@ public:
     /** @brief Persists the edited toolchains. */
     void save();
 
+    /** @return Serialised edited toolchains (modification detection by the settings dialog). */
+    QString fingerprint();
+
+    /** @brief Discards the edits and reloads the stored toolchains. */
+    void revert();
+
 signals:
     /** @brief Toolchains were added, removed or renamed. */
     void changed();
@@ -125,18 +131,18 @@ signals:
     /** @brief "Manage toolchains..." was clicked. */
     void manage_toolchains();
 
+public:
+    /** @brief Serialises the edited settings to detect modifications ("Revert changes"). */
+    QString fingerprint();
+    /** @brief Reloads the stored settings into the page. */
+    void revert();
+
 private:
     void rebuild_list();
     void show_item(int index);
     void store_form();
     void refresh_cache();
     void refresh_placeholders();
-    /** @brief Serialises the edited settings to detect modifications ("Revert changes"). */
-    QString fingerprint();
-    /** @brief Shows / hides the "Revert changes" link. */
-    void update_revert();
-    /** @brief Reloads the stored settings into the page. */
-    void revert();
 
     QString m_root;                     ///< Project root.
     c_toolchains_page* m_toolchains_page = nullptr; ///< Toolchain source.
@@ -145,8 +151,6 @@ private:
     bool m_loading = false;             ///< Suppresses store_form while filling.
 
     QCheckBox* m_reload = nullptr;       ///< Reload on edit.
-    QLabel* m_revert = nullptr;          ///< "Revert changes" link (visible when modified).
-    QString m_saved;                     ///< Fingerprint of the stored settings.
     QListWidget* m_list = nullptr;       ///< Profiles.
     QWidget* m_form = nullptr;           ///< Form.
     QCheckBox* m_enabled = nullptr;      ///< Enable profile.

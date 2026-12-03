@@ -3,7 +3,9 @@
  * @brief Implementation of the Toolchains and CMake settings pages.
  */
 #include "cmake/cmake_settings_pages.h"
+#include "dialogs/settings_icons.h"
 #include "core/theme.h"
+#include "dialogs/settings_ui.h"
 #include "run/run_field_dialogs.h"
 
 #include <QCheckBox>
@@ -39,6 +41,7 @@ QToolButton* tool_button(QWidget* parent, const QString& text, const QString& ti
     b->setToolTip(tip);
     b->setAutoRaise(true);
     b->setFixedSize(24, 22);
+    settings_icons::apply_glyph_icon(b);
     return b;
 }
 
@@ -85,10 +88,25 @@ QWidget* with_browse(QWidget* parent, QWidget* field, bool directory, const std:
     return row;
 }
 
-QString ok_version(const QString& version)
+/** @brief CLion's status line under Toolset / CMake: green check + "Version: x" or red cross + "Not found". */
+void show_version(QLabel* label, const QString& version)
 {
-    return version.isEmpty() ? QObject::tr("✗ Not found")
-                             : QStringLiteral("✓ ") + QObject::tr("Version: %1").arg(version);
+    if (version.isEmpty())
+    {
+        settings_icons::set_status(label, false, QObject::tr("Not found"));
+    }
+    else
+    {
+        settings_icons::set_status(label, true, QObject::tr("Version: %1").arg(version));
+    }
+}
+
+/** @brief Form label for a field that belongs to the row above (Build Tool / C / C++ Compiler under CMake). */
+QLabel* sub_label(QWidget* parent, const QString& text)
+{
+    auto* l = new QLabel(text, parent);
+    l->setContentsMargins(8, 0, 0, 0);
+    return l;
 }
 
 } // namespace
@@ -129,12 +147,18 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
     lv->addWidget(bar.bar);
     m_list = new QListWidget(left);
     m_list->setFixedWidth(150);
+    m_list->setIconSize(QSize(16, 16));
     lv->addWidget(m_list, 1);
     root->addWidget(left);
+    root->addSpacing(8);
 
     m_form = new QWidget(this);
     auto* form = new QFormLayout(m_form);
-    form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setHorizontalSpacing(12);
+    form->setVerticalSpacing(6);
     root->addWidget(m_form, 1);
 
     // Name + "Add environment ▾"
@@ -144,7 +168,7 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
     m_name = new QLineEdit(name_row);
     nh->addWidget(m_name, 1);
     auto* add_env = new QToolButton(name_row);
-    add_env->setText(tr("Add environment"));
+    add_env->setText(tr("Add environment") + QStringLiteral(" \u25BE"));
     add_env->setAutoRaise(true);
     add_env->setPopupMode(QToolButton::InstantPopup);
     add_env->setStyleSheet(QStringLiteral("QToolButton { color: %1; }").arg(get_palette().link.name()));
@@ -181,8 +205,20 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
     form->addRow(tr("Toolset:"), with_browse(m_form, m_toolset, true, [this](const QString& p) {
                      m_toolset->setEditText(QDir::fromNativeSeparators(p));
                  }));
-    m_toolset_hint = hint_label(m_form);
-    form->addRow(QString(), m_toolset_hint);
+    m_toolset_hint = new QLabel(m_form);
+    {
+        auto* row = new QWidget(m_form);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->addWidget(m_toolset_hint);
+        h->addStretch(1);
+        QLabel* download = link_label(row, tr("Download..."));
+        download->setToolTip(tr("Download a MinGW-w64 toolset"));
+        connect(download, &QLabel::linkActivated, this,
+                []() { QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.mingw-w64.org/downloads/"))); });
+        h->addWidget(download);
+        form->addRow(QString(), row);
+    }
 
     m_vs_row = new QWidget(m_form);
     auto* vg = new QHBoxLayout(m_vs_row);
@@ -213,14 +249,14 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
     form->addRow(tr("CMake:"), with_browse(m_form, m_cmake, false, [this](const QString& p) {
                      m_cmake->setEditText(QDir::fromNativeSeparators(p));
                  }));
-    m_cmake_hint = hint_label(m_form);
+    m_cmake_hint = new QLabel(m_form);
     form->addRow(QString(), m_cmake_hint);
 
     auto browse_line = [this, form](const QString& label, QLineEdit*& edit)
     {
         edit = new QLineEdit(m_form);
         QLineEdit* e = edit;
-        form->addRow(label, with_browse(m_form, edit, false, [e](const QString& p) {
+        form->addRow(sub_label(m_form, label), with_browse(m_form, edit, false, [e](const QString& p) {
                          e->setText(QDir::fromNativeSeparators(p));
                      }));
     };
@@ -231,7 +267,17 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
     m_debugger = new QComboBox(m_form);
     m_debugger->setEditable(true);
     m_debugger->addItems({ QStringLiteral("Bundled GDB"), QStringLiteral("Bundled LLDB") });
+    form->addItem(new QSpacerItem(0, 10));
     form->addRow(tr("Debugger:"), m_debugger);
+    {
+        auto* deprecated = new QLabel(m_form);
+        deprecated->setTextFormat(Qt::RichText);
+        deprecated->setWordWrap(true);
+        deprecated->setText(QStringLiteral("<img src=\":/icons/warning.svg\" width=\"12\" height=\"12\" "
+                                           "style=\"vertical-align:middle\">&nbsp;")
+                            + tr("The toolchain Debugger is deprecated. Use Debug Profiles instead."));
+        form->addRow(QString(), deprecated);
+    }
 
     // Master list toolbar.
     auto* add_menu = new QMenu(bar.add);
@@ -431,9 +477,15 @@ void c_toolchains_page::refresh_hints()
         return;
     }
     const toolchain_t& t = m_items[static_cast<size_t>(m_current)];
-    m_toolset_hint->setText(t.kind == e_toolchain_kind::system ? QString()
-                                                               : ok_version(c_toolchains::toolset_version(t)));
-    m_cmake_hint->setText(ok_version(c_toolchains::tool_version(c_toolchains::cmake_program(t))));
+    if (t.kind == e_toolchain_kind::system)
+    {
+        m_toolset_hint->clear();
+    }
+    else
+    {
+        show_version(m_toolset_hint, c_toolchains::toolset_version(t));
+    }
+    show_version(m_cmake_hint, c_toolchains::tool_version(c_toolchains::cmake_program(t)));
     auto detected = [](const QString& path)
     { return path.isEmpty() ? tr("Not found") : tr("Detected: %1").arg(QFileInfo(path).fileName()); };
     toolchain_t probe = t;
@@ -456,6 +508,29 @@ void c_toolchains_page::save()
     c_toolchains::save(toolchains());
 }
 
+QString c_toolchains_page::fingerprint()
+{
+    QStringList parts;
+    for (const toolchain_t& t : toolchains())
+    {
+        parts << QStringList { t.name, toolchain_t::kind_id(t.kind), t.toolset, t.architecture, t.platform,
+                               t.sdk_version, t.cmake, t.build_tool, t.c_compiler, t.cxx_compiler, t.debugger,
+                               t.environment_file }
+                     .join(QChar(0x1f));
+    }
+    return parts.join(QChar(0x1e));
+}
+
+void c_toolchains_page::revert()
+{
+    m_items = c_toolchains::load();
+    m_current = -1;
+    rebuild_list();
+    m_list->setCurrentRow(-1);
+    m_list->setCurrentRow(m_items.empty() ? -1 : 0);
+    emit changed();
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // CMake profiles
 
@@ -465,25 +540,16 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
 {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 8, 0, 0);
-    // CLion shows "Revert changes" next to the page title once something was modified.
-    auto* revert_row = new QHBoxLayout();
-    revert_row->setContentsMargins(0, 0, 0, 0);
-    revert_row->addStretch(1);
-    m_revert = link_label(this, tr("Revert changes"));
-    m_revert->setVisible(false);
-    connect(m_revert, &QLabel::linkActivated, this, &c_cmake_profiles_page::revert);
-    revert_row->addWidget(m_revert);
-    root->addLayout(revert_row);
+    // "Revert changes" is shown by the settings dialog header (c_settings_dialog).
     m_reload = new QCheckBox(tr("Reload CMake project on editing CMakeLists.txt or other CMake configuration files"),
                              this);
     m_reload->setChecked(m_project.reload_on_edit);
     root->addWidget(m_reload);
     auto* reload_hint = hint_label(this, tr("External changes, such as VCS update, always trigger project reload"));
-    reload_hint->setContentsMargins(22, 0, 0, 0);
+    reload_hint->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
     root->addWidget(reload_hint);
-    auto* profiles_title = new QLabel(tr("Profiles"), this);
-    root->addSpacing(8);
-    root->addWidget(profiles_title);
+    root->addSpacing(10);
+    root->addWidget(settings_ui::titled_separator(tr("Profiles"), this));
     root->addWidget(new QLabel(tr("Profile is a named set of build options. For example, create separate profiles for "
                                   "Debug and Release builds and switch between them when needed."),
                                this));
@@ -499,12 +565,18 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     lv->addWidget(bar.bar);
     m_list = new QListWidget(left);
     m_list->setFixedWidth(130);
+    m_list->setIconSize(QSize(16, 16));
     lv->addWidget(m_list, 1);
     body->addWidget(left);
+    body->addSpacing(8);
 
     m_form = new QWidget(this);
     auto* form = new QFormLayout(m_form);
-    form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setHorizontalSpacing(12);
+    form->setVerticalSpacing(6);
     body->addWidget(m_form, 1);
 
     m_enabled = new QCheckBox(tr("Enable profile"), m_form);
@@ -518,6 +590,12 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     m_share = new QCheckBox(tr("Share"), name_row);
     m_share->setToolTip(tr("Store the profile in .tside/cmake.json so it can be committed to VCS"));
     nh->addWidget(m_share);
+    {
+        auto* help = new QLabel(name_row);
+        help->setPixmap(settings_icons::icon(QStringLiteral("help"), 14).pixmap(14, 14));
+        help->setToolTip(tr("Shared profiles are stored in the project directory and can be committed to VCS"));
+        nh->addWidget(help);
+    }
     form->addRow(tr("Name:"), name_row);
 
     auto* type_row = new QWidget(m_form);
@@ -549,7 +627,7 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     oh->setContentsMargins(0, 0, 0, 0);
     oh->addWidget(new QLabel(tr("CMake options:"), options_head));
     oh->addStretch(1);
-    QLabel* all_options = link_label(options_head, tr("All CMake options ↗"));
+    QLabel* all_options = link_label(options_head, tr("All CMake options") + QStringLiteral(" \u2197"));
     connect(all_options, &QLabel::linkActivated, this,
             []() { QDesktopServices::openUrl(QUrl(QStringLiteral("https://cmake.org/cmake/help/latest/manual/cmake.1.html"))); });
     oh->addWidget(all_options);
@@ -561,7 +639,7 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     m_cache_toggle = new QToolButton(m_form);
     m_cache_toggle->setText(tr("Cache variables"));
     m_cache_toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    m_cache_toggle->setArrowType(Qt::RightArrow);
+    m_cache_toggle->setIcon(settings_icons::icon(QStringLiteral("chevron_right"), 12));
     m_cache_toggle->setAutoRaise(true);
     m_cache_toggle->setCheckable(true);
     form->addRow(m_cache_toggle);
@@ -590,7 +668,8 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     connect(m_cache_toggle, &QToolButton::toggled, this,
             [this](bool on)
             {
-                m_cache_toggle->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
+                m_cache_toggle->setIcon(settings_icons::icon(
+                    on ? QStringLiteral("chevron_down") : QStringLiteral("chevron_right"), 12));
                 m_cache_box->setVisible(on);
                 if (on)
                 {
@@ -818,10 +897,6 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     }
     m_list->setCurrentRow(selected);
     setEnabled(!m_root.isEmpty());
-    m_saved = fingerprint();
-    auto* poll = new QTimer(this);
-    connect(poll, &QTimer::timeout, this, &c_cmake_profiles_page::update_revert);
-    poll->start(400);
 }
 
 QString c_cmake_profiles_page::fingerprint()
@@ -836,14 +911,6 @@ QString c_cmake_profiles_page::fingerprint()
                      .join(QChar(0x1f));
     }
     return parts.join(QChar(0x1e));
-}
-
-void c_cmake_profiles_page::update_revert()
-{
-    if (isVisible() && !m_loading)
-    {
-        m_revert->setVisible(fingerprint() != m_saved);
-    }
 }
 
 void c_cmake_profiles_page::revert()
@@ -864,8 +931,6 @@ void c_cmake_profiles_page::revert()
     }
     m_list->setCurrentRow(-1);
     m_list->setCurrentRow(selected);
-    m_saved = fingerprint();
-    m_revert->setVisible(false);
 }
 
 void c_cmake_profiles_page::refresh_toolchains()
@@ -895,7 +960,7 @@ void c_cmake_profiles_page::rebuild_list()
     m_list->clear();
     for (const cmake_profile_t& p : m_project.profiles)
     {
-        auto* item = new QListWidgetItem(p.name, m_list);
+        auto* item = new QListWidgetItem(QIcon(QStringLiteral(":/icons/ft_cmake.svg")), p.name, m_list);
         if (!p.enabled)
         {
             item->setForeground(get_palette().text_muted);
@@ -1070,8 +1135,6 @@ cmake_project_t c_cmake_profiles_page::project()
 void c_cmake_profiles_page::save()
 {
     project().save(m_root);
-    m_saved = fingerprint();
-    m_revert->setVisible(false);
 }
 
 } // namespace ts_ide

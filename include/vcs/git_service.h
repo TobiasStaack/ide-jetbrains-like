@@ -82,6 +82,9 @@ public:
      */
     QString current_branch() const;
 
+    /** @return Repository root (project directory). */
+    QString root() const { return m_root; }
+
     /**
      * @brief Returns the cached working tree changes.
      * @return Changes from the last refresh.

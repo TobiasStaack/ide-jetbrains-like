@@ -3,6 +3,8 @@
  * @brief Implementation of c_cpp_settings_pages.
  */
 #include "dialogs/cpp_settings_pages.h"
+#include "dialogs/settings_icons.h"
+#include "dialogs/settings_ui.h"
 
 #include "cmake/cmake_model.h"
 #include "core/theme.h"
@@ -10,6 +12,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QDesktopServices>
 #include <QDirIterator>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -22,11 +25,13 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QProcess>
+#include <QRadioButton>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -63,13 +68,9 @@ QLabel* link(QWidget* parent, const QString& text)
     return l;
 }
 
-QLabel* section(QWidget* parent, const QString& text)
+QWidget* section(QWidget* parent, const QString& text)
 {
-    auto* l = new QLabel(text, parent);
-    QFont f = l->font();
-    f.setBold(true);
-    l->setFont(f);
-    return l;
+    return settings_ui::titled_separator(text, parent);
 }
 
 /** @brief Page with a vertical layout and top alignment. */
@@ -77,8 +78,8 @@ QWidget* make_page(QVBoxLayout*& layout)
 {
     auto* page = new QWidget();
     layout = new QVBoxLayout(page);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);
+    layout->setContentsMargins(0, 4, 0, 0);
+    layout->setSpacing(6);
     return page;
 }
 
@@ -89,6 +90,7 @@ QToolButton* tool(QWidget* parent, const QString& text, const QString& tip)
     b->setToolTip(tip);
     b->setAutoRaise(true);
     b->setFixedSize(24, 22);
+    settings_icons::apply_glyph_icon(b);
     return b;
 }
 
@@ -157,23 +159,21 @@ QWidget* empty_state_page(const QString& text, const QString& detail)
 
 } // namespace
 
-c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject* parent) : QObject(parent)
+c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject* parent)
+    : QObject(parent), m_root(project_root)
 {
     QSettings s = store();
+    const QString cpp_path = tr("Languages & Frameworks") + QStringLiteral("|") + tr("C/C++") + QStringLiteral("|");
 
-    // --- Languages & Frameworks › C/C++ (overview with links) ---
+    // --- Languages & Frameworks › C/C++ (CLion: only the list of child links, no description) ---
     {
         QVBoxLayout* v = nullptr;
         m_cpp = make_page(v);
-        v->addWidget(muted(m_cpp, tr("Configure C/C++ language support: code analysis, code generation and the "
-                                     "language engine.")));
         for (const QString& title : { tr("General"), tr("Clang-Tidy"), tr("Clangd"), tr("Code Generation"),
                                       tr("Order of #includes") })
         {
             QLabel* l = link(m_cpp, title);
-            const bool available = title == tr("Clang-Tidy") || title == tr("Clangd");
-            l->setEnabled(available);
-            connect(l, &QLabel::linkActivated, this, [this, title]() { emit open_page(title); });
+            connect(l, &QLabel::linkActivated, this, [this, cpp_path, title]() { emit open_page(cpp_path + title); });
             v->addWidget(l);
         }
         v->addStretch(1);
@@ -187,31 +187,46 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         auto* row = new QWidget(m_clangd);
         auto* h = new QHBoxLayout(row);
         h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(4);
         m_show_diagnostics = new QCheckBox(tr("Show errors and warnings from clangd"), row);
         m_show_diagnostics->setChecked(s.value(QStringLiteral("cpp/clangd_diagnostics"), true).toBool());
         h->addWidget(m_show_diagnostics);
+        h->addWidget(new QLabel(QStringLiteral("("), row));
         QLabel* flags_link = link(row, tr("diagnostic flags"));
         flags_link->setToolTip(QStringLiteral("https://clang.llvm.org/docs/DiagnosticsReference.html"));
+        connect(flags_link, &QLabel::linkActivated, this,
+                []() { QDesktopServices::openUrl(QUrl(QStringLiteral("https://clang.llvm.org/docs/DiagnosticsReference.html"))); });
         h->addWidget(flags_link);
+        h->addWidget(new QLabel(QStringLiteral("):"), row));
         h->addStretch(1);
         v->addWidget(row);
-        m_diagnostic_flags =
-            new QLineEdit(s.value(QStringLiteral("cpp/clangd_flags"), QString::fromLatin1(k_default_flags)).toString(),
-                          m_clangd);
-        m_diagnostic_flags->setEnabled(m_show_diagnostics->isChecked());
-        connect(m_show_diagnostics, &QCheckBox::toggled, m_diagnostic_flags, &QWidget::setEnabled);
-        v->addWidget(m_diagnostic_flags);
-        v->addSpacing(8);
+        QWidget* flags = settings_ui::expandable_field(&m_diagnostic_flags, tr("Clang Diagnostic Flags"), m_clangd);
+        m_diagnostic_flags->setText(
+            s.value(QStringLiteral("cpp/clangd_flags"), QString::fromLatin1(k_default_flags)).toString());
+        flags->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
+        flags->setEnabled(m_show_diagnostics->isChecked());
+        connect(m_show_diagnostics, &QCheckBox::toggled, flags, &QWidget::setEnabled);
+        v->addWidget(flags);
+        v->addSpacing(10);
         v->addWidget(section(m_clangd, tr("Clang-Tidy and CLion Inspections")));
-        m_tidy_via_clangd =
-            new QCheckBox(tr("Use clang-tidy via clangd (also enables some built-in inspections)"), m_clangd);
+        auto* tidy_row = new QWidget(m_clangd);
+        auto* th = new QHBoxLayout(tidy_row);
+        th->setContentsMargins(0, 0, 0, 0);
+        th->setSpacing(4);
+        m_tidy_via_clangd = new QCheckBox(tr("Use clang-tidy via clangd (also enables some CLion builtin inspections)"),
+                                          tidy_row);
         m_tidy_via_clangd->setChecked(s.value(QStringLiteral("cpp/clangd_tidy"), true).toBool());
-        m_tidy_via_clangd->setToolTip(tr("Passes --clang-tidy to clangd. Checks are read from .clang-tidy files."));
-        v->addWidget(m_tidy_via_clangd);
+        th->addWidget(m_tidy_via_clangd);
+        auto* info = new QLabel(tidy_row);
+        info->setPixmap(settings_icons::icon(QStringLiteral("help"), 14).pixmap(14, 14));
+        info->setToolTip(tr("Passes --clang-tidy to clangd. The checks are read from .clang-tidy files."));
+        th->addWidget(info);
+        th->addStretch(1);
+        v->addWidget(tidy_row);
         v->addStretch(1);
         const QString version = version_of(QStringLiteral("clangd"));
         v->addWidget(muted(m_clangd, version.isEmpty() ? tr("clangd was not found in PATH")
-                                                       : tr("clangd version: %1").arg(version)));
+                                                       : tr("Built-in clangd version: %1").arg(version)));
     }
 
     // --- C/C++ › Clang-Tidy ---
@@ -223,31 +238,19 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         h->setContentsMargins(0, 0, 0, 0);
         m_external_tidy = new QCheckBox(tr("Use external Clang-Tidy instead of the built-in one:"), row);
         m_external_tidy->setChecked(s.value(QStringLiteral("cpp/external_tidy"), false).toBool());
-        m_external_tidy_path = new QLineEdit(s.value(QStringLiteral("cpp/external_tidy_path")).toString(), row);
-        m_external_tidy_path->setEnabled(m_external_tidy->isChecked());
-        auto* browse = tool(row, QStringLiteral("📁"), tr("Browse"));
-        browse->setEnabled(m_external_tidy->isChecked());
-        connect(m_external_tidy, &QCheckBox::toggled, m_external_tidy_path, &QWidget::setEnabled);
-        connect(m_external_tidy, &QCheckBox::toggled, browse, &QWidget::setEnabled);
-        connect(browse, &QToolButton::clicked, this,
-                [this]()
-                {
-                    const QString f = QFileDialog::getOpenFileName(m_clang_tidy, tr("Select clang-tidy"),
-                                                                   m_external_tidy_path->text());
-                    if (!f.isEmpty())
-                    {
-                        m_external_tidy_path->setText(QDir::toNativeSeparators(f));
-                    }
-                });
+        QWidget* path = settings_ui::browse_field(&m_external_tidy_path, tr("Select Clang-Tidy Executable"), false, row);
+        m_external_tidy_path->setText(s.value(QStringLiteral("cpp/external_tidy_path")).toString());
+        path->setEnabled(m_external_tidy->isChecked());
+        connect(m_external_tidy, &QCheckBox::toggled, path, &QWidget::setEnabled);
         h->addWidget(m_external_tidy);
-        h->addWidget(m_external_tidy_path, 1);
-        h->addWidget(browse);
+        h->addWidget(path, 1);
         v->addWidget(row);
-        v->addWidget(muted(m_clang_tidy, tr("Note: Clang-Tidy of version 7.0.0 or higher is supported")));
+        v->addWidget(settings_ui::comment_label(tr("Note: Clang-Tidy of version 7.0.0 or higher is supported"),
+                                                m_clang_tidy, settings_ui::k_checkbox_indent));
         v->addStretch(1);
         const QString version = version_of(QStringLiteral("clang-tidy"));
-        v->addWidget(muted(m_clang_tidy, version.isEmpty() ? tr("clang-tidy was not found in PATH")
-                                                           : tr("Clang-Tidy version: %1").arg(version)));
+        v->addWidget(muted(m_clang_tidy, version.isEmpty() ? tr("Clang-Tidy was not found in PATH")
+                                                           : tr("Built-in Clang-Tidy version: %1").arg(version)));
     }
 
     // --- Build › Compilation Database / Makefile (empty states like CLion) ---
@@ -351,6 +354,7 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
                 m_custom_list->setCurrentRow(0);
             }
         };
+        m_refresh_custom = refresh;
         auto add_target = [this, refresh]()
         {
             store_custom_target();
@@ -442,19 +446,40 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
     {
         QVBoxLayout* v = nullptr;
         m_debugger = make_page(v);
-        auto* form = new QFormLayout();
-        form->setVerticalSpacing(10);
-        m_debug_stop_main = new QCheckBox(tr("Stop at main() when debugging"), m_debugger);
-        m_debug_stop_main->setChecked(s.value(QStringLiteral("debugger/stop_main"), false).toBool());
-        form->addRow(m_debug_stop_main);
-        m_debug_timeout = new QSpinBox(m_debugger);
-        m_debug_timeout->setRange(1, 600);
-        m_debug_timeout->setSuffix(tr(" s"));
-        m_debug_timeout->setValue(s.value(QStringLiteral("debugger/timeout"), 60).toInt());
-        form->addRow(tr("Debugger connection timeout:"), m_debug_timeout);
-        v->addLayout(form);
-        v->addWidget(muted(m_debugger, tr("The debugger (GDB / LLDB) is selected per toolchain in "
-                                          "Build, Execution, Deployment › Toolchains.")));
+        QCheckBox* show_window = bound_check(m_debugger, tr("Show debug window on breakpoint"),
+                                             QStringLiteral("debugger/show_window"), true);
+        v->addWidget(show_window);
+        QCheckBox* focus_app = bound_check(m_debugger, tr("Focus application on breakpoint"),
+                                           QStringLiteral("debugger/focus_app"), true);
+        focus_app->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
+        focus_app->setEnabled(show_window->isChecked());
+        connect(show_window, &QCheckBox::toggled, focus_app, &QWidget::setEnabled);
+        v->addWidget(focus_app);
+        v->addWidget(bound_check(m_debugger, tr("Hide debug window on process termination"),
+                                 QStringLiteral("debugger/hide_on_exit"), false));
+        v->addWidget(bound_check(m_debugger, tr("Scroll execution point to center"),
+                                 QStringLiteral("debugger/scroll_center"), false));
+        v->addWidget(bound_check(m_debugger, tr("Click line number to perform run to cursor"),
+                                 QStringLiteral("debugger/run_to_cursor"), true));
+        auto* remove_row = new QWidget(m_debugger);
+        auto* rh = new QHBoxLayout(remove_row);
+        rh->setContentsMargins(0, 0, 0, 0);
+        rh->addWidget(new QLabel(tr("Remove breakpoint:"), remove_row));
+        for (QRadioButton* r : bound_radios(remove_row,
+                                            { tr("Click with left mouse button"),
+                                              tr("Drag to the editor or click with middle mouse button") },
+                                            QStringLiteral("debugger/remove_breakpoint"), 0))
+        {
+            rh->addWidget(r);
+        }
+        rh->addStretch(1);
+        v->addWidget(remove_row);
+        v->addWidget(bound_check(m_debugger, tr("Confirm removal of conditional or logging breakpoints"),
+                                 QStringLiteral("debugger/confirm_remove"), false));
+        v->addSpacing(10);
+        v->addWidget(section(m_debugger, tr("Native Languages")));
+        v->addWidget(bound_check(m_debugger, tr("Pause all native processes on breakpoint hit"),
+                                 QStringLiteral("debugger/pause_all"), false));
         v->addStretch(1);
 
         m_data_views = make_page(v);
@@ -493,6 +518,9 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         v->addWidget(muted(m_symbols, tr("Separate several servers with ';'. Used by the LLDB debugger on Windows.")));
         v->addStretch(1);
     }
+
+    build_language_pages();
+    build_extra_build_pages();
 }
 
 void c_cpp_settings_pages::show_custom_target(int row)
@@ -542,6 +570,27 @@ bool c_cpp_settings_pages::clangd_uses_clang_tidy()
     return store().value(QStringLiteral("cpp/clangd_tidy"), true).toBool();
 }
 
+QString c_cpp_settings_pages::custom_targets_fingerprint()
+{
+    store_custom_target();
+    QStringList parts;
+    for (const custom_build_target_t& t : m_targets)
+    {
+        parts << QStringList { t.name, t.toolchain, t.build, t.clean }.join(QChar(0x1f));
+    }
+    return parts.join(QChar(0x1e));
+}
+
+void c_cpp_settings_pages::revert_custom_targets()
+{
+    m_targets = custom_targets();
+    m_custom_row = -1;
+    if (m_refresh_custom)
+    {
+        m_refresh_custom();
+    }
+}
+
 void c_cpp_settings_pages::save() const
 {
     const_cast<c_cpp_settings_pages*>(this)->store_custom_target();
@@ -560,8 +609,6 @@ void c_cpp_settings_pages::save() const
                                    { QStringLiteral("clean"), t.clean } });
     }
     s.setValue(QStringLiteral("cpp/custom_targets"), QJsonDocument(array).toJson(QJsonDocument::Compact));
-    s.setValue(QStringLiteral("debugger/stop_main"), m_debug_stop_main->isChecked());
-    s.setValue(QStringLiteral("debugger/timeout"), m_debug_timeout->value());
     s.setValue(QStringLiteral("debugger/inline_values"), m_inline_values->isChecked());
     s.setValue(QStringLiteral("debugger/renderers"), m_stl_renderers->isChecked());
     s.setValue(QStringLiteral("debugger/hex"), m_hex_values->isChecked());
@@ -569,6 +616,10 @@ void c_cpp_settings_pages::save() const
     s.setValue(QStringLiteral("debugger/skip_ctors"), m_step_skip_ctors->isChecked());
     s.setValue(QStringLiteral("debugger/symbol_servers"), m_symbol_servers->text().trimmed());
     s.setValue(QStringLiteral("debugger/symbol_cache"), m_symbol_cache->text().trimmed());
+    for (const auto& saver : m_savers)
+    {
+        saver(s);
+    }
 }
 
 } // namespace ts_ide

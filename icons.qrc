@@ -166,5 +166,13 @@
         <file alias="vcs@20.svg">icons/vcs@20.svg</file>
         <file alias="vcs_tool.svg">icons/vcs_tool.svg</file>
         <file alias="warning.svg">icons/warning.svg</file>
+        <file alias="remove.svg">icons/remove.svg</file>
+        <file alias="move_up.svg">icons/move_up.svg</file>
+        <file alias="move_down.svg">icons/move_down.svg</file>
+        <file alias="browse_folder.svg">icons/browse_folder.svg</file>
+        <file alias="expand_field.svg">icons/expand_field.svg</file>
+        <file alias="list_file.svg">icons/list_file.svg</file>
+        <file alias="failure.svg">icons/failure.svg</file>
+        <file alias="reset_all.svg">icons/reset_all.svg</file>
     </qresource>
 </RCC>

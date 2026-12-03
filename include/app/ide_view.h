@@ -35,6 +35,9 @@ class c_status_bar;
 class c_structure_view;
 class c_terminal_view;
 class c_tool_window;
+class c_code_insight;
+class c_lsp_manager;
+class c_usages_view;
 
 /**
  * @brief Identifies every tool window of the workspace.
@@ -48,6 +51,7 @@ enum class e_tool_window
     terminal,     ///< Terminal (bottom).
     problems,     ///< Problems (bottom).
     git,          ///< Git log + console (bottom).
+    find,         ///< Find results: usages, hierarchies (bottom).
     notifications ///< Notifications (right).
 };
 
@@ -318,6 +322,10 @@ private:
     c_tool_window* m_problems_window = nullptr;  ///< "Problems".
     c_tool_window* m_git_window = nullptr;       ///< "Git".
     c_tool_window* m_notify_window = nullptr;    ///< "Notifications".
+    c_tool_window* m_find_window = nullptr;      ///< "Find" (usages, hierarchies).
+    c_usages_view* m_usages = nullptr;           ///< Find results.
+    c_lsp_manager* m_lsp = nullptr;              ///< Language servers.
+    c_code_insight* m_insight = nullptr;         ///< Language-aware actions.
 
     c_project_view* m_tree = nullptr;        ///< Project tree.
     c_commit_view* m_commit = nullptr;       ///< Commit panel.

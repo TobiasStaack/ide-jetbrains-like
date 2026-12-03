@@ -137,6 +137,12 @@ signals:
     void file_saved(const QString& path);
 
     /**
+     * @brief A new editor was created for a file (code insight attaches here).
+     * @param editor Editor.
+     */
+    void editor_created(c_code_editor* editor);
+
+    /**
      * @brief The ▶ marker in an editor gutter was clicked.
      * @param path       File of the editor.
      * @param global_pos Position for the popup.

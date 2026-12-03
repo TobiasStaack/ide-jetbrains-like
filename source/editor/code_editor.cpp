@@ -8,6 +8,8 @@
 #include "editor/syntax_highlighter.h"
 
 #include <QMouseEvent>
+#include <QToolTip>
+#include <QTimer>
 #include <QRegularExpression>
 
 #include <QFile>
@@ -130,6 +132,23 @@ c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
     document()->setDocumentLayout(new c_row_layout(document()));
     setFont(editor_font());
     apply_line_height();
+    setMouseTracking(true);
+    viewport()->setMouseTracking(true);
+    m_hover_timer = new QTimer(this);
+    m_hover_timer->setSingleShot(true);
+    m_hover_timer->setInterval(700);
+    connect(m_hover_timer, &QTimer::timeout, this, [this]() {
+        if (!viewport()->rect().contains(viewport()->mapFromGlobal(QCursor::pos())))
+        {
+            return;
+        }
+        const QTextCursor at = cursorForPosition(m_hover_pos);
+        if (word_at(at.position()).isEmpty())
+        {
+            return;
+        }
+        emit hover_requested(at.blockNumber(), at.positionInBlock(), viewport()->mapToGlobal(m_hover_pos));
+    });
     setFrameShape(QFrame::NoFrame);
     setLineWrapMode(QPlainTextEdit::NoWrap);
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
@@ -375,6 +394,12 @@ void c_code_editor::resizeEvent(QResizeEvent* event)
 
 void c_code_editor::keyPressEvent(QKeyEvent* event)
 {
+    // Report typed characters after the key was processed (auto-popup completion).
+    const QString typed_text = event->text();
+    if (!typed_text.isEmpty() && typed_text.at(0).isPrint() && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier)))
+    {
+        QTimer::singleShot(0, this, [this, typed_text]() { emit typed(typed_text); });
+    }
     QTextCursor cursor = textCursor();
 
     // Tab / Shift+Tab: indent with spaces or (un)indent the selection.
@@ -480,12 +505,188 @@ void c_code_editor::contextMenuEvent(QContextMenuEvent* event)
 
 void c_code_editor::highlight_current_line()
 {
-    QTextEdit::ExtraSelection selection;
-    selection.format.setBackground(get_palette().current_line);
-    selection.format.setProperty(QTextFormat::FullWidthSelection, true);
-    selection.cursor = textCursor();
-    selection.cursor.clearSelection();
-    setExtraSelections({ selection });
+    refresh_overlays();
+}
+
+void c_code_editor::refresh_overlays()
+{
+    QList<QTextEdit::ExtraSelection> selections;
+    QTextEdit::ExtraSelection line;
+    line.format.setBackground(get_palette().current_line);
+    line.format.setProperty(QTextFormat::FullWidthSelection, true);
+    line.cursor = textCursor();
+    line.cursor.clearSelection();
+    selections << line;
+
+    // Usages of the symbol under the caret (IntelliJ "identifier under caret" highlight).
+    for (const QPair<int, int>& range : std::as_const(m_usages))
+    {
+        QTextEdit::ExtraSelection usage;
+        usage.format.setBackground(QColor(0x37, 0x3b, 0x39));
+        usage.cursor = QTextCursor(document());
+        usage.cursor.setPosition(range.first);
+        usage.cursor.setPosition(range.second, QTextCursor::KeepAnchor);
+        selections << usage;
+    }
+
+    // Diagnostics: wavy underlines in the Islands Dark scheme colours (ERRORS_ATTRIBUTES / WARNING_ATTRIBUTES).
+    for (const diagnostic_t& d : m_diagnostics)
+    {
+        QTextEdit::ExtraSelection mark;
+        mark.cursor = QTextCursor(document());
+        int start = document_position(d.line, d.column);
+        int end = document_position(d.end_line, d.end_column);
+        if (end <= start)
+        {
+            // Zero-width range: underline the word (or one character) at the position.
+            QTextCursor word(document());
+            word.setPosition(start);
+            word.select(QTextCursor::WordUnderCursor);
+            start = word.hasSelection() ? word.selectionStart() : start;
+            end = word.hasSelection() ? word.selectionEnd() : qMin(start + 1, document()->characterCount() - 1);
+        }
+        mark.cursor.setPosition(start);
+        mark.cursor.setPosition(end, QTextCursor::KeepAnchor);
+        const QColor color = d.severity == 1   ? QColor(0xf7, 0x54, 0x64)
+                             : d.severity == 2 ? QColor(0xf2, 0xc5, 0x5c)
+                                               : QColor(0x8c, 0x8c, 0x8c);
+        mark.format.setUnderlineStyle(d.severity <= 2 ? QTextCharFormat::WaveUnderline : QTextCharFormat::DotLine);
+        mark.format.setUnderlineColor(color);
+        selections << mark;
+    }
+    setExtraSelections(selections);
+}
+
+void c_code_editor::set_usage_highlights(const QList<QPair<int, int>>& ranges)
+{
+    m_usages = ranges;
+    refresh_overlays();
+}
+
+void c_code_editor::set_diagnostics(const std::vector<diagnostic_t>& diagnostics)
+{
+    m_diagnostics = diagnostics;
+    refresh_overlays();
+}
+
+const std::vector<diagnostic_t>& c_code_editor::diagnostics() const
+{
+    return m_diagnostics;
+}
+
+void c_code_editor::caret_position(int& line, int& column) const
+{
+    const QTextCursor cursor = textCursor();
+    line = cursor.blockNumber();
+    column = cursor.positionInBlock();
+}
+
+int c_code_editor::document_position(int line, int column) const
+{
+    if (line >= document()->blockCount())
+    {
+        return qMax(0, document()->characterCount() - 1);
+    }
+    const QTextBlock block = document()->findBlockByNumber(qMax(0, line));
+    return block.position() + qBound(0, column, block.length() - 1);
+}
+
+void c_code_editor::apply_text_edits(std::vector<text_edit_t> edits)
+{
+    if (edits.empty())
+    {
+        return;
+    }
+    // Apply from the end of the document so earlier ranges stay valid.
+    std::sort(edits.begin(), edits.end(), [](const text_edit_t& a, const text_edit_t& b) {
+        return a.line != b.line ? a.line > b.line : a.column > b.column;
+    });
+    QTextCursor cursor(document());
+    cursor.beginEditBlock();
+    for (const text_edit_t& edit : edits)
+    {
+        cursor.setPosition(document_position(edit.line, edit.column));
+        cursor.setPosition(document_position(edit.end_line, edit.end_column), QTextCursor::KeepAnchor);
+        cursor.insertText(edit.text);
+    }
+    cursor.endEditBlock();
+}
+
+QString c_code_editor::word_at(int position) const
+{
+    const QTextBlock block = document()->findBlock(position);
+    const QString text = block.text();
+    int start = position - block.position();
+    int end = start;
+    auto ident = [](QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_'); };
+    while (start > 0 && ident(text.at(start - 1)))
+    {
+        --start;
+    }
+    while (end < text.size() && ident(text.at(end)))
+    {
+        ++end;
+    }
+    return text.mid(start, end - start);
+}
+
+QString c_code_editor::word_before_caret(int* start) const
+{
+    const QTextCursor cursor = textCursor();
+    const QString text = cursor.block().text();
+    int begin = cursor.positionInBlock();
+    while (begin > 0 && (text.at(begin - 1).isLetterOrNumber() || text.at(begin - 1) == QLatin1Char('_')))
+    {
+        --begin;
+    }
+    if (start)
+    {
+        *start = cursor.block().position() + begin;
+    }
+    return text.mid(begin, cursor.positionInBlock() - begin);
+}
+
+void c_code_editor::mouseMoveEvent(QMouseEvent* event)
+{
+    QPlainTextEdit::mouseMoveEvent(event);
+    if (event->buttons() != Qt::NoButton)
+    {
+        return;
+    }
+    m_hover_pos = event->position().toPoint();
+    viewport()->setCursor((event->modifiers() & Qt::ControlModifier) ? Qt::PointingHandCursor : Qt::IBeamCursor);
+
+    // Diagnostics get an immediate tooltip, like IntelliJ's error description on hover.
+    const QTextCursor at = cursorForPosition(m_hover_pos);
+    const int line = at.blockNumber();
+    const int column = at.positionInBlock();
+    for (const diagnostic_t& d : m_diagnostics)
+    {
+        const bool inside = (line > d.line || (line == d.line && column >= d.column))
+                            && (line < d.end_line || (line == d.end_line && column <= qMax(d.end_column, d.column + 1)));
+        if (inside)
+        {
+            QToolTip::showText(event->globalPosition().toPoint(),
+                               QStringLiteral("<b>%1</b>%2").arg(d.message.toHtmlEscaped(),
+                                                                 d.source.isEmpty() ? QString() : QStringLiteral("<br><span style='color:#868a91'>%1</span>").arg(d.source)),
+                               viewport());
+            m_hover_timer->stop();
+            return;
+        }
+    }
+    m_hover_timer->start();
+}
+
+void c_code_editor::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier))
+    {
+        const QTextCursor at = cursorForPosition(event->position().toPoint());
+        setTextCursor(at);
+        emit ctrl_clicked(at.blockNumber(), at.positionInBlock());
+        return;
+    }
+    QPlainTextEdit::mousePressEvent(event);
 }
 
 QTextCursor c_code_editor::select_full_lines() const

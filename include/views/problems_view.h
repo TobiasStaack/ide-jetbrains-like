@@ -36,6 +36,13 @@ public:
     void clear_problems();
 
     /**
+     * @brief Replaces the language-server problems of one file (build problems are kept).
+     * @param path     File.
+     * @param problems New problems (analysis flag is set automatically).
+     */
+    void set_analysis_problems(const QString& path, std::vector<problem_t> problems);
+
+    /**
      * @brief Switches between "File" (true) and "Project Errors" (false) scope.
      * @param file_scope True to only show the current file.
      */

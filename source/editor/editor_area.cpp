@@ -174,6 +174,7 @@ c_code_editor* c_editor_area::open_file(const QString& path)
         editor->zoom(m_zoom);
     }
     m_stack->addWidget(editor);
+    emit editor_created(editor);
 
     connect(editor, &c_code_editor::caret_moved, this,
             [this, editor](int line, int column)

@@ -41,6 +41,7 @@ struct problem_t
     int column = 0;    ///< 1-based column (0 if unknown).
     bool error = true; ///< True for errors, false for warnings.
     QString message;   ///< Diagnostic text.
+    bool analysis = false; ///< From a language server (kept separate from build output).
 };
 
 /**

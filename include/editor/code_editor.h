@@ -8,10 +8,41 @@
 
 #include <QPlainTextEdit>
 
+#include <vector>
+
+class QTimer;
+
 namespace ts_ide
 {
 
+/**
+ * @brief A diagnostic (error / warning) shown as a wavy underline, as reported by a language server.
+ */
+struct diagnostic_t
+{
+    int line = 0;         ///< 0-based start line.
+    int column = 0;       ///< 0-based start column (UTF-16 code units, as in LSP).
+    int end_line = 0;     ///< 0-based end line.
+    int end_column = 0;   ///< 0-based end column.
+    int severity = 1;     ///< 1 error, 2 warning, 3 information, 4 hint (LSP DiagnosticSeverity).
+    QString message;      ///< Text.
+    QString source;       ///< Producer ("clang", "pyright" …).
+};
+
+/**
+ * @brief A text replacement (LSP TextEdit).
+ */
+struct text_edit_t
+{
+    int line = 0;         ///< 0-based start line.
+    int column = 0;       ///< 0-based start column.
+    int end_line = 0;     ///< 0-based end line.
+    int end_column = 0;   ///< 0-based end column.
+    QString text;         ///< Replacement text.
+};
+
 class c_syntax_highlighter;
+
 
 /**
  * @brief QPlainTextEdit specialisation that behaves like IntelliJ's editor component.
@@ -134,6 +165,59 @@ public:
      */
     void go_to(int line, int column);
 
+    /**
+     * @brief Shows diagnostics as wavy underlines (errors red, warnings yellow) with tooltips.
+     * @param diagnostics Diagnostics of this file.
+     */
+    void set_diagnostics(const std::vector<diagnostic_t>& diagnostics);
+
+    /** @return Diagnostics currently shown. */
+    const std::vector<diagnostic_t>& diagnostics() const;
+
+    /**
+     * @brief Returns the caret position in LSP coordinates.
+     * @param line   Receives the 0-based line.
+     * @param column Receives the 0-based UTF-16 column.
+     */
+    void caret_position(int& line, int& column) const;
+
+    /**
+     * @brief Converts an LSP position to a document position.
+     * @param line   0-based line.
+     * @param column 0-based column.
+     * @return Character position in the document (clamped).
+     */
+    int document_position(int line, int column) const;
+
+    /**
+     * @brief Applies text edits as one undo step (edits are applied from the end so ranges stay valid).
+     * @param edits Edits in LSP coordinates.
+     */
+    void apply_text_edits(std::vector<text_edit_t> edits);
+
+    /**
+     * @brief Returns the identifier under / before the caret.
+     * @param start Receives the document position where the word starts.
+     * @return Word (may be empty).
+     */
+    QString word_before_caret(int* start = nullptr) const;
+
+    /**
+     * @brief Returns the identifier at a document position.
+     * @param position Document position.
+     * @return Word (may be empty).
+     */
+    QString word_at(int position) const;
+
+    /** @brief Re-applies caret-line, diagnostic and other overlays. */
+    void refresh_overlays();
+
+    /**
+     * @brief Additional highlighted ranges (e.g. usages of the symbol under the caret).
+     * @param ranges Document positions (start, end).
+     */
+    void set_usage_highlights(const QList<QPair<int, int>>& ranges);
+
 signals:
     /**
      * @brief Emitted when the caret moves.
@@ -153,6 +237,27 @@ signals:
      * @param global_pos Global position (for the "Run / Edit" popup).
      */
     void run_marker_clicked(const QPoint& global_pos);
+
+    /**
+     * @brief The mouse rested over the text (quick documentation on hover).
+     * @param line       0-based line.
+     * @param column     0-based column.
+     * @param global_pos Mouse position.
+     */
+    void hover_requested(int line, int column, const QPoint& global_pos);
+
+    /**
+     * @brief Ctrl+click on the text (go to declaration).
+     * @param line   0-based line.
+     * @param column 0-based column.
+     */
+    void ctrl_clicked(int line, int column);
+
+    /**
+     * @brief Text was typed (drives automatic completion popup).
+     * @param text Typed characters.
+     */
+    void typed(const QString& text);
 
 protected:
     /**
@@ -179,6 +284,18 @@ protected:
      */
     void contextMenuEvent(QContextMenuEvent* event) override;
 
+    /**
+     * @brief Starts the hover timer / shows diagnostic tooltips.
+     * @param event Mouse event.
+     */
+    void mouseMoveEvent(QMouseEvent* event) override;
+
+    /**
+     * @brief Ctrl+click navigation.
+     * @param event Mouse event.
+     */
+    void mousePressEvent(QMouseEvent* event) override;
+
 private:
     /**
      * @brief Applies the caret-line highlight.
@@ -196,6 +313,10 @@ private:
     QString m_path;                                ///< File path.
     bool m_line_numbers = true;                    ///< Gutter numbers visible.
     int m_font_size = 13;                          ///< Current font pixel size.
+    std::vector<diagnostic_t> m_diagnostics;       ///< Diagnostics shown as underlines.
+    QList<QPair<int, int>> m_usages;               ///< Highlighted usages (document positions).
+    QTimer* m_hover_timer = nullptr;               ///< Delay before a hover request.
+    QPoint m_hover_pos;                            ///< Last mouse position (viewport).
 };
 
 } // namespace ts_ide

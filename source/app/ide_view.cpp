@@ -3,6 +3,9 @@
  * @brief Implementation of c_ide_view.
  */
 #include "app/ide_view.h"
+#include "views/usages_view.h"
+#include "lsp/lsp_manager.h"
+#include "lsp/code_insight.h"
 #include "core/icon_painter.h"
 #include "core/menu_factory.h"
 #include "editor/code_editor.h"
@@ -69,6 +72,8 @@ int bottom_index(e_tool_window tool)
         return 2;
     case e_tool_window::git:
         return 3;
+    case e_tool_window::find:
+        return 4;
     default:
         return -1;
     }
@@ -406,7 +411,22 @@ void c_ide_view::build_tool_windows()
     connect(pull, &QAbstractButton::clicked, m_git, &c_git_service::pull);
     connect(push, &QAbstractButton::clicked, m_git, &c_git_service::push);
 
-    for (c_tool_window* window : { m_run_window, m_terminal_window, m_problems_window, m_git_window })
+    // --- Find (usages / hierarchies) ---
+    m_find_window = new c_tool_window(tr("Find"), false, this);
+    m_usages = new c_usages_view(m_find_window);
+    m_find_window->set_content(m_usages);
+    c_flat_button* previous_result = m_find_window->add_left_action(e_icon::chevron_up, tr("Previous Occurrence (Ctrl+Alt+Up)"));
+    c_flat_button* next_result = m_find_window->add_left_action(e_icon::chevron_down, tr("Next Occurrence (Ctrl+Alt+Down)"));
+    c_flat_button* expand_results = m_find_window->add_left_action(e_icon::expand_all, tr("Expand All"));
+    c_flat_button* collapse_results = m_find_window->add_left_action(e_icon::collapse_all, tr("Collapse All"));
+    connect(previous_result, &QAbstractButton::clicked, this, [this]() { m_usages->step(false); });
+    connect(next_result, &QAbstractButton::clicked, this, [this]() { m_usages->step(true); });
+    connect(expand_results, &QAbstractButton::clicked, m_usages, &QTreeWidget::expandAll);
+    connect(collapse_results, &QAbstractButton::clicked, m_usages, &QTreeWidget::collapseAll);
+    connect(m_usages, &c_usages_view::location_activated, this,
+            [this](const QString& path, int line, int column) { open_file(path, line, column); });
+
+    for (c_tool_window* window : { m_run_window, m_terminal_window, m_problems_window, m_git_window, m_find_window })
     {
         connect(window, &c_tool_window::hide_requested, this,
                 [this]()
@@ -421,6 +441,7 @@ void c_ide_view::build_tool_windows()
     m_bottom->addWidget(m_terminal_window);
     m_bottom->addWidget(m_problems_window);
     m_bottom->addWidget(m_git_window);
+    m_bottom->addWidget(m_find_window);
 
     // --- Notifications ---
     m_notify_window = new c_tool_window(tr("Notifications"), false, this);
@@ -449,7 +470,63 @@ void c_ide_view::build_tool_windows()
                     menu->popup(pos);
                 }
             });
-    connect(m_editors, &c_editor_area::file_saved, this, [this](const QString&) { m_git->refresh(); });
+    connect(m_editors, &c_editor_area::file_saved, this,
+            [this](const QString& path)
+            {
+                m_git->refresh();
+                m_lsp->saved(path);
+            });
+
+    // --- Language servers / code insight ---
+    m_lsp = new c_lsp_manager(this);
+    m_insight = new c_code_insight(m_editors, m_lsp, this);
+    m_insight->set_callbacks([this](const QString& path, int line, int column) { open_file(path, line, column); },
+                             [this](const QString& text, bool error) { notify(text, error); },
+                             [this](const QString& title, const std::vector<location_t>& locations, bool hierarchy)
+                             {
+                                 m_usages->show_results(title, locations, m_root, hierarchy);
+                                 activate_tool(e_tool_window::find);
+                             });
+    connect(m_editors, &c_editor_area::editor_created, m_insight, &c_code_insight::attach);
+    connect(m_lsp, &c_lsp_manager::diagnostics_changed, this,
+            [this](const QString& path)
+            {
+                const std::vector<diagnostic_t> list = m_lsp->diagnostics(path);
+                for (c_code_editor* editor : m_editors->editors())
+                {
+                    if (editor->file_path() == path)
+                    {
+                        editor->set_diagnostics(list);
+                    }
+                }
+                std::vector<problem_t> problems;
+                for (const diagnostic_t& d : list)
+                {
+                    if (d.severity > 2)
+                    {
+                        continue;
+                    }
+                    problem_t p;
+                    p.file = path;
+                    p.line = d.line + 1;
+                    p.column = d.column + 1;
+                    p.error = d.severity == 1;
+                    p.message = d.message;
+                    problems.push_back(p);
+                }
+                m_problems->set_analysis_problems(path, problems);
+            });
+    connect(m_lsp, &c_lsp_manager::server_missing, this,
+            [this](const QString& server, const QString& hint)
+            {
+                notify(tr("%1 is not installed: code completion, navigation and error highlighting are unavailable for "
+                          "these files. Install with: %2")
+                           .arg(server, hint),
+                       true);
+            });
+    connect(m_lsp, &c_lsp_manager::log_message, this, [this](const QString& text, bool error) { notify(text, error); });
+    connect(m_lsp, &c_lsp_manager::progress, this,
+            [this](const QString& text) { m_status->show_message(text, text.isEmpty() ? 1 : 0); });
     connect(m_editors, &c_editor_area::run_marker_clicked, this,
             [this](const QString& path, const QPoint& pos)
             {
@@ -521,6 +598,7 @@ void c_ide_view::build_tool_strips()
                 menu.exec(more->mapToGlobal(QPoint(more->width(), 0)));
             });
     left->addStretch(1);
+    add_button(left, e_tool_window::find, e_icon::search, tr("Find (Alt+3)"));
     add_button(left, e_tool_window::run, e_icon::services, tr("Run (Alt+4)"));
     add_button(left, e_tool_window::terminal, e_icon::terminal, tr("Terminal (Alt+F12)"));
     add_button(left, e_tool_window::problems, e_icon::problems, tr("Problems (Alt+6)"));
@@ -556,6 +634,7 @@ void c_ide_view::open_project(const QString& root)
     m_tree->set_root(m_root);
     m_git->set_root(m_root);
     m_runner->set_root(m_root);
+    m_lsp->set_root(m_root);
     m_status->set_location(m_root, QString());
 
     while (m_terminal_tabs->count() > 0)
@@ -705,7 +784,7 @@ void c_ide_view::sync_strip_buttons()
     set(e_tool_window::commit, left && m_left_top->currentWidget() == m_commit_window);
     set(e_tool_window::structure, m_structure_window->isVisible());
     for (e_tool_window tool :
-         { e_tool_window::run, e_tool_window::terminal, e_tool_window::problems, e_tool_window::git })
+         { e_tool_window::run, e_tool_window::terminal, e_tool_window::problems, e_tool_window::git, e_tool_window::find })
     {
         set(tool, m_bottom->isVisible() && m_bottom->currentIndex() == bottom_index(tool));
     }
@@ -1639,6 +1718,15 @@ bool c_ide_view::handle_editor_action(const QString& id)
 
 bool c_ide_view::handle_action(const QString& id)
 {
+    if (m_insight->handle_action(id))
+    {
+        return true;
+    }
+    if (id == QLatin1String("view.find"))
+    {
+        activate_tool(e_tool_window::find, true);
+        return true;
+    }
     if (id.startsWith(QLatin1String("tree.")))
     {
         handle_tree_action(id);

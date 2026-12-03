@@ -46,7 +46,23 @@ void c_problems_view::add_problem(const problem_t& problem)
 
 void c_problems_view::clear_problems()
 {
-    m_problems.clear();
+    // Build / run output problems only; language server diagnostics stay until the server updates them.
+    m_problems.erase(std::remove_if(m_problems.begin(), m_problems.end(), [](const problem_t& p) { return !p.analysis; }),
+                     m_problems.end());
+    rebuild();
+    emit problems_changed();
+}
+
+void c_problems_view::set_analysis_problems(const QString& path, std::vector<problem_t> problems)
+{
+    m_problems.erase(std::remove_if(m_problems.begin(), m_problems.end(),
+                                    [&path](const problem_t& p) { return p.analysis && p.file == path; }),
+                     m_problems.end());
+    for (problem_t& problem : problems)
+    {
+        problem.analysis = true;
+        m_problems.push_back(problem);
+    }
     rebuild();
     emit problems_changed();
 }

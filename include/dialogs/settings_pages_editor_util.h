@@ -1,6 +1,6 @@
 /**
  * @file dialogs/settings_pages_editor_util.h
- * @brief Small layout helpers shared by the Editor settings pages (JetBrains form conventions).
+ * @brief Small layout helpers shared by the Editor settings pages (reference form conventions).
  */
 #pragma once
 
@@ -20,11 +20,11 @@ class QWidget;
 namespace ts_ide::ed
 {
 
-/** @brief Vertical page with JetBrains paddings; returns the page and its layout. */
+/** @brief Vertical page with reference paddings; returns the page and its layout. */
 QWidget* page(QVBoxLayout** layout);
 
 /** @brief Titled separator ("Mouse Control") with spacing above. */
-void section(QVBoxLayout* v, const QString& title);
+void section(QVBoxLayout*& v, const QString& title);
 
 /** @brief Checkbox row, optionally indented. */
 QCheckBox* check(QVBoxLayout* v, const QString& text, bool on, int indent = 0);

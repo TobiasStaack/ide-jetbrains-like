@@ -272,7 +272,7 @@ signals:
 
 public:
     /**
-     * @brief Shows a notification banner above the text (CLion's yellow "This file does not belong..." bar).
+     * @brief Shows a notification banner above the text (the reference yellow "This file does not belong..." bar).
      * @param text   Message (empty hides the banner).
      * @param action Link text on the right (e.g. "Fix..."); empty = none.
      */

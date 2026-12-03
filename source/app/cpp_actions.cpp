@@ -1,6 +1,6 @@
 /**
  * @file app/cpp_actions.cpp
- * @brief Implementation of the CLion-style C/C++ helper actions.
+ * @brief Implementation of the IDE-style C/C++ helper actions.
  */
 #include "app/cpp_actions.h"
 #include "dialogs/cpp_settings_pages.h"

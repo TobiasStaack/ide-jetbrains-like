@@ -1,6 +1,6 @@
 /**
  * @file dialogs/settings_dialog.cpp
- * @brief Implementation of ide_settings_t and c_settings_dialog (JetBrains "Settings" chrome).
+ * @brief Implementation of ide_settings_t and c_settings_dialog (reference "Settings" chrome).
  */
 #include "dialogs/settings_dialog.h"
 #include "dialogs/cpp_settings_pages.h"
@@ -29,6 +29,8 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QToolTip>
+#include <QCursor>
 #include <QRadioButton>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -67,7 +69,7 @@ QString project_key(const QString& root)
 }
 
 /**
- * @brief Paints JetBrains' small "project-level" icon (a window outline) into a rectangle.
+ * @brief Paints the reference small "project-level" icon (a window outline) into a rectangle.
  */
 void paint_project_icon(QPainter& p, const QRectF& r, const QColor& color)
 {
@@ -159,7 +161,7 @@ public:
     {
         const palette_t& pal = get_palette();
         p->save();
-        QFont font = ui_font(); // 13 px like JetBrains, regardless of the tree style sheet
+        QFont font = ui_font(); // 13 px like the reference, regardless of the tree style sheet
         if (!index.parent().isValid())
         {
             font.setWeight(QFont::Bold);
@@ -200,7 +202,7 @@ public:
 };
 
 /**
- * @brief Settings tree: full-width selection / hover rows and JetBrains chevrons.
+ * @brief Settings tree: full-width selection / hover rows and reference chevrons.
  */
 class c_settings_tree : public QTreeWidget
 {
@@ -317,7 +319,7 @@ QString tool_version(const QString& program, const QStringList& args)
 }
 
 /**
- * @brief Creates a page with a JetBrains form layout.
+ * @brief Creates a page with a reference form layout.
  */
 QWidget* make_form_page(QFormLayout*& form)
 {
@@ -507,79 +509,6 @@ void ide_settings_t::save(const QString& project_root) const
 namespace
 {
 
-/**
- * @brief JetBrains web help page for a settings page (the "?" button), most specific match first.
- * @param path Tree path of the current page.
- * @return CLion help URL.
- */
-QUrl help_url(const QStringList& path)
-{
-    static const std::vector<std::pair<const char*, const char*>> pages = {
-        { "Appearance", "settings-lookandfeel.html" },
-        { "Accessibility", "settings-accessibility.html" },
-        { "Menus and Toolbars", "settings-menus-and-toolbars.html" },
-        { "Data Sharing", "settings-usage-statistics.html" },
-        { "Date Formats", "settings-date-formats.html" },
-        { "HTTP Proxy", "settings-http-proxy.html" },
-        { "Language and Region", "settings-language-and-region.html" },
-        { "Passwords", "settings-passwords.html" },
-        { "Server Certificates", "settings-tools-server-certificates.html" },
-        { "Updates", "settings-updates.html" },
-        { "System Settings", "system-settings.html" },
-        { "File Colors", "settings-file-colors.html" },
-        { "Scopes", "settings-scopes.html" },
-        { "Notifications", "settings-notifications.html" },
-        { "Quick Lists", "settings-quick-lists.html" },
-        { "Required Plugins", "settings-required-plugins.html" },
-        { "Trusted Locations", "settings-trusted-locations.html" },
-        { "Path Variables", "settings-path-variables.html" },
-        { "Presentation Assistant", "settings-presentation-assistant.html" },
-        { "Appearance & Behavior", "settings-appearance-and-behavior.html" },
-        { "Keymap", "settings-keymap.html" },
-        { "Font", "settings-editor-font.html" },
-        { "Color Scheme", "settings-colors-and-fonts.html" },
-        { "Code Style", "settings-code-style.html" },
-        { "Inspections", "settings-inspections.html" },
-        { "File and Code Templates", "settings-file-and-code-templates.html" },
-        { "File Types", "settings-file-types.html" },
-        { "Inlay Hints", "inlay-hints.html" },
-        { "General", "settings-editor-general.html" },
-        { "Editor", "settings-editor.html" },
-        { "Plugins", "settings-plugins.html" },
-        { "Git", "settings-version-control-git.html" },
-        { "Commit", "settings-version-control-commit-dialog.html" },
-        { "Version Control", "settings-version-control.html" },
-        { "Toolchains", "how-to-create-toolchain-in-clion.html" },
-        { "CMake", "cmake-profile.html" },
-        { "Compilation Database", "compilation-database.html" },
-        { "Custom Build Targets", "custom-build-targets.html" },
-        { "Makefile", "makefiles-support.html" },
-        { "Debugger", "settings-debugger.html" },
-        { "Build, Execution, Deployment", "settings-build-execution-deployment.html" },
-        { "Clangd", "settings-languages-cpp-clangd.html" },
-        { "Clang-Tidy", "clang-tidy-checks-support.html" },
-        { "C/C++", "settings-languages-cpp.html" },
-        { "Languages & Frameworks", "settings-languages-and-frameworks.html" },
-        { "Terminal", "settings-tools-terminal.html" },
-        { "External Tools", "settings-tools-external-tools.html" },
-        { "Actions on Save", "actions-on-save.html" },
-        { "Tools", "settings-tools.html" },
-        { "Advanced Settings", "advanced-settings.html" },
-    };
-    const QString base = QStringLiteral("https://www.jetbrains.com/help/clion/");
-    for (auto it = path.crbegin(); it != path.crend(); ++it)
-    {
-        for (const auto& [title, page] : pages)
-        {
-            if (*it == QLatin1String(title))
-            {
-                return QUrl(base + QLatin1String(page));
-            }
-        }
-    }
-    return QUrl(base + QStringLiteral("settings-preferences-dialog.html"));
-}
-
 } // namespace
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -592,8 +521,8 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     setWindowTitle(tr("Settings"));
     setSizeGripEnabled(true);
     resize(980, 700);
-    setFont(ui_font()); // JetBrains: 13 px UI font everywhere in the dialog
-    // JetBrains form controls: 28 px combos / fields with a 4 px rounded #4E5157 border, 16 px check boxes.
+    setFont(ui_font()); // reference: 13 px UI font everywhere in the dialog
+    // reference form controls: 28 px combos / fields with a 4 px rounded #4E5157 border, 16 px check boxes.
     setStyleSheet(QStringLiteral("QDialog { background: %1; }"
                                  "QDialog QComboBox, QDialog QSpinBox { min-height: 20px; border: 1px solid #4E5157;"
                                  " border-radius: 4px; padding: 3px 8px; }"
@@ -745,7 +674,7 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
         tool_words << QString::fromLatin1(t.language) << QString::fromLatin1(t.tool);
     }
 
-    // --- Registration (JetBrains order) ---
+    // --- Registration (reference order) ---
     const QString core_group = QStringLiteral("core");
     auto core = [this, core_group](bool project_level = false, QStringList keywords = {})
     {
@@ -786,7 +715,7 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     }
     m_cpp = new c_cpp_settings_pages(project_root, this);
     connect(m_cpp, &c_cpp_settings_pages::open_page, this, &c_settings_dialog::select_page);
-    // C/C++ pages register themselves in CLion's order; CMake and Build Tools are slotted in at their positions.
+    // C/C++ pages register themselves in the reference order; CMake and Build Tools are slotted in at their positions.
     m_cpp->register_build_pages(this, [this, bed]() {
     {
         settings_page_options_t o;
@@ -799,17 +728,21 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
         o.apply_group = QStringLiteral("cmake");
         register_page(bed + QStringLiteral("|") + tr("CMake"), m_cmake, o);
     }
-    }, [&, bed]() {
-        register_page(bed + QStringLiteral("|") + tr("Build Tools"), build_page, core(true, { tr("build command") }));
-    });
+    }, nullptr);
+    // the reference Build Tools page replaces the old "Build command" form (build_override keeps its stored value).
+    build_page->setParent(this);
+    build_page->hide();
     {
         settings_page_options_t o;
-        o.keywords = tool_words;
-        o.description = tr("Configure languages, frameworks and their tools.");
-        register_page(lf, toolchains, o);
+        o.description = tr("Configure the settings related to specific frameworks and technologies used in your "
+                           "project");
+        register_page(lf, nullptr, o);
     }
+    delete toolchains;
     m_cpp->register_language_pages(this);
+    settings_pages::register_ai_pages(this);
     settings_pages::register_tools_pages(this, project_root);
+    settings_pages::register_backup_page(this);
     settings_pages::register_advanced_page(this);
 
     for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
@@ -898,12 +831,8 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     connect(help, &QToolButton::clicked, this,
             [this]()
             {
-                QStringList path;
-                for (QTreeWidgetItem* p = m_tree->currentItem(); p; p = p->parent())
-                {
-                    path.prepend(p->text(0));
-                }
-                QDesktopServices::openUrl(help_url(path));
+                // No online help yet: show the page's description instead.
+                QToolTip::showText(QCursor::pos(), tr("No help is available for this page yet."), this);
             });
     buttons->addStretch(1);
     auto* ok = new QPushButton(tr("OK"), bottom);
@@ -1005,7 +934,7 @@ void c_settings_dialog::register_page(const QString& path, QWidget* page, const 
     record.item = item;
     if (page)
     {
-        // Pages scroll vertically like JetBrains' configurables.
+        // Pages scroll vertically like the reference' configurables.
         auto* scroll = new QScrollArea(m_pages);
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setWidgetResizable(true);
@@ -1015,6 +944,7 @@ void c_settings_dialog::register_page(const QString& path, QWidget* page, const 
         scroll->setWidget(page);
         scroll->viewport()->setAutoFillBackground(false);
         page->setAutoFillBackground(false);
+        settings_ui::normalize_metrics(page);
         m_pages->addWidget(scroll);
         record.widget = page;
     }
@@ -1230,15 +1160,14 @@ QWidget* c_settings_dialog::group_page(QTreeWidgetItem* item)
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(4);
     const page_t* record = page_of(item);
-    QString description = record ? record->options.description : QString();
-    if (description.isEmpty())
+    const QString description = record ? record->options.description : QString();
+    if (!description.isEmpty()) // reference shows no text on groups without a description (e.g. C/C++)
     {
-        description = tr("Configure %1 settings.").arg(item->text(0));
+        auto* text = new QLabel(description, page);
+        text->setWordWrap(true);
+        v->addWidget(text);
+        v->addSpacing(6);
     }
-    auto* text = new QLabel(description, page);
-    text->setWordWrap(true);
-    v->addWidget(text);
-    v->addSpacing(6);
     for (int i = 0; i < item->childCount(); ++i)
     {
         QTreeWidgetItem* child = item->child(i);
@@ -1368,7 +1297,7 @@ void c_settings_dialog::highlight_page(QWidget* page, const QString& text)
         if (hit)
         {
             w->setProperty("ts_search_orig_style", w->styleSheet());
-            // Labels get the match background; option controls also get JetBrains' orange "spotlight" outline.
+            // Labels get the match background; option controls also get the reference orange "spotlight" outline.
             const bool control = qobject_cast<QAbstractButton*>(w) || qobject_cast<QGroupBox*>(w);
             w->setStyleSheet(w->styleSheet() + QLatin1Char(';') + style +
                              (control ? QStringLiteral("border: 1px solid #C77D3A; border-radius: 4px; padding: 1px 3px;")
@@ -1413,7 +1342,7 @@ void c_settings_dialog::filter_page_rows(QWidget* page, const QString& text)
             w->show();
         }
     };
-    // Restore everything first; filter only when the page itself contains a match (like JetBrains).
+    // Restore everything first; filter only when the page itself contains a match (like the reference).
     for (QWidget* w : page->findChildren<QWidget*>())
     {
         set_filtered(w, false);

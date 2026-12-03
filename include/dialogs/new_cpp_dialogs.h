@@ -1,6 +1,6 @@
 /**
  * @file dialogs/new_cpp_dialogs.h
- * @brief CLion's "Create New C++ Class" / "New C/C++ Source File" / "New C/C++ Header File" dialogs,
+ * @brief the reference "Create New C++ Class" / "New C/C++ Source File" / "New C/C++ Header File" dialogs,
  *        plus the CMakeLists.txt helpers they use for "Add to targets".
  */
 #pragma once
@@ -38,7 +38,7 @@ std::vector<cmake_declared_target_t> cmake_declared_targets(const QString& proje
 
 /**
  * @brief Appends source files to the argument list of a target's add_executable()/add_library() call,
- *        paths relative to the declaring CMakeLists.txt (what CLion does for "Add to targets").
+ *        paths relative to the declaring CMakeLists.txt (what reference does for "Add to targets").
  * @param target Target.
  * @param files  Absolute file paths.
  * @return True if the CMakeLists.txt was changed.
@@ -56,7 +56,7 @@ enum class e_new_cpp_kind
 };
 
 /**
- * @brief The C/C++ "New" dialogs of CLion (one class, layout per kind).
+ * @brief The C/C++ "New" dialogs of reference (one class, layout per kind).
  *
  * After accept() the files are created by create_files(), which also writes the CMake target changes.
  */

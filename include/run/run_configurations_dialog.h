@@ -133,7 +133,7 @@ private:
     QLabel* m_preview = nullptr;              ///< Command-line preview.
     QWidget* m_arguments_row = nullptr;       ///< Arguments + macro / expand buttons.
     QWidget* m_env_row = nullptr;             ///< Environment + dialog button.
-    QWidget* m_native_box = nullptr;          ///< CLion's checkbox block for native applications.
+    QWidget* m_native_box = nullptr;          ///< TS IDE's checkbox block for native applications.
     QCheckBox* m_redirect = nullptr;          ///< Redirect input from.
     QLineEdit* m_input_file = nullptr;        ///< Redirect input file.
     QCheckBox* m_admin = nullptr;             ///< Run with Administrator privileges.

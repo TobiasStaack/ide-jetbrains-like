@@ -1,11 +1,12 @@
 /**
  * @file dialogs/settings_pages_editor.h
  * @brief Settings › Editor group (General, Appearance, Editor Tabs, Code Completion, Smart Keys, Font,
- *        Color Scheme, Code Style, Inspections, File and Code Templates, File Types, Inlay Hints) like CLion.
+ *        Color Scheme, Code Style, Inspections, File and Code Templates, File Types, Inlay Hints) like the reference.
  */
 #pragma once
 
 #include "editor/editor_options.h"
+#include "dialogs/settings_preview.h"
 
 #include <QMap>
 #include <QObject>
@@ -22,6 +23,7 @@ class QPlainTextEdit;
 class QRadioButton;
 class QSpinBox;
 class QTabWidget;
+class QTreeWidget;
 class QWidget;
 
 namespace ts_ide
@@ -63,11 +65,21 @@ private:
     QWidget* build_general();
     QWidget* build_appearance();
     QWidget* build_tabs();
-    QWidget* build_completion();
-    QWidget* build_smart_keys();
     QWidget* build_font();
     QWidget* build_color_scheme();
     QWidget* build_color_child(const QString& name);
+    QWidget* color_scheme_row();
+    QWidget* style_option_tab(const QString& title, const QString& spec);
+    QWidget* build_spec_page(const QString& path);
+    QWidget* build_postfix();
+    QWidget* build_scheme_font(bool console);
+    QWidget* build_copyright_formatting(const QString& lang);
+    QWidget* build_intentions();
+    QWidget* build_live_templates_cpp();
+    QWidget* build_live_templates_other();
+    QWidget* build_textmate();
+    static QStringList color_scheme_children();
+    static QString spec_for(const QString& path);
     QWidget* build_code_style();
     QWidget* build_cpp_style();
     QWidget* build_inspections();
@@ -78,8 +90,17 @@ private:
     /** @brief Remembers a widget's value under a QSettings key for stored-only options. */
     void bind(QWidget* widget, const QString& key);
 
-    /** @brief Refreshes the C/C++ code style preview. */
+    /** @brief Re-renders every C/C++ code style preview from the current (unapplied) options. */
     void update_style_preview();
+
+    /** @brief Collects the current code style options from the editors. */
+    preview::cpp_style_t current_cpp_style() const;
+
+    /** @brief Registers a code style option editor so changes refresh the previews. */
+    void track_style(QWidget* editor, const QString& key);
+
+    /** @brief Publishes the Font page values to the preview hub. */
+    void publish_font();
 
     QString m_root;                ///< Project directory.
     editor_options_t m_options;    ///< Values loaded at construction.
@@ -90,7 +111,10 @@ private:
     QDoubleSpinBox* m_font_size = nullptr;
     QDoubleSpinBox* m_line_height = nullptr;
     QCheckBox* m_ligatures = nullptr;
-    QPlainTextEdit* m_font_preview = nullptr;
+    QComboBox* m_font_main_weight = nullptr;
+    QComboBox* m_font_bold_weight = nullptr;
+    QComboBox* m_font_fallback = nullptr;
+    preview::c_code_preview* m_font_preview = nullptr;
 
     // General
     QCheckBox* m_ctrl_wheel = nullptr;
@@ -127,7 +151,9 @@ private:
     QSpinBox* m_indent_size = nullptr;
     QSpinBox* m_tab_width = nullptr;
     QRadioButton* m_engine_clangformat = nullptr;
-    QPlainTextEdit* m_style_preview = nullptr;
+    QList<preview::c_code_preview*> m_style_previews; ///< Every Code Style › C/C++ preview.
+    QMap<QString, QWidget*> m_style_widgets;          ///< Code style option editors by key.
+    QTreeWidget* m_naming_table = nullptr;           ///< Code Style › C/C++ › Naming rules.
 
     // Templates
     QMap<QString, QString> m_templates; ///< Edited template texts.

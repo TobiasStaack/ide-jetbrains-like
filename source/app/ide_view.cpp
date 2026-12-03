@@ -457,7 +457,7 @@ void c_ide_view::build_tool_windows()
     m_bottom->addWidget(m_git_window);
     m_bottom->addWidget(m_find_window);
 
-    // --- CMake (one console per profile, like CLion) ---
+    // --- CMake (one console per profile, like the reference) ---
     m_cmake_window = new c_tool_window(tr("CMake"), false, this);
     auto* cmake_view = new c_cmake_tool_window(m_cmake, m_cmake_window);
     connect(cmake_view, &c_cmake_tool_window::settings_requested, this,
@@ -982,7 +982,7 @@ void c_ide_view::show_vcs_menu(const QPoint& global_pos)
         return;
     }
 
-    // Order as in CLion's branch widget popup.
+    // Order as in the reference' branch widget popup.
     menu->addAction(c_icon_painter::make_icon(e_icon::update), tr("Update Project...\tCtrl+T"), m_git,
                     &c_git_service::pull);
     menu->addAction(c_icon_painter::make_icon(e_icon::check), tr("Commit...\tCtrl+K"), this,
@@ -1309,7 +1309,7 @@ bool c_ide_view::run_cmake_configuration(const run_configuration_t& c)
                     notify(tr("'%1': before-launch configuration '%2' is missing or recursive").arg(current.name, name), true);
                     return false;
                 }
-                // Other configurations are started separately (CLion waits for them; we start them first).
+                // Other configurations are started separately (reference waits for them; we start them first).
                 run_configuration(name);
             }
         }
@@ -1361,7 +1361,7 @@ bool c_ide_view::run_cmake_configuration(const run_configuration_t& c)
 #ifdef _WIN32
         if (admin || external)
         {
-            // Elevated / external console runs cannot be captured in the Run window, like in CLion.
+            // Elevated / external console runs cannot be captured in the Run window, like in reference.
             QStringList quoted;
             for (const QString& a : arguments)
             {
@@ -1764,7 +1764,7 @@ void c_ide_view::show_tree_menu(const QPoint& global_pos)
     {
         return;
     }
-    // The popup depends on what was clicked, like CLion's project view.
+    // The popup depends on what was clicked, like the reference' project view.
     project_menu_context_t context;
     context.path = m_tree->selected_path().isEmpty() ? m_root : m_tree->selected_path();
     const QFileInfo info(context.path);
@@ -1799,7 +1799,7 @@ void c_ide_view::show_tree_menu(const QPoint& global_pos)
 }
 
 /**
- * @brief Runs "git diff --no-index" on two files and shows the result (CLion's "Compare With...").
+ * @brief Runs "git diff --no-index" on two files and shows the result (the reference "Compare With...").
  */
 static void compare_files(QWidget* parent, const QString& left, const QString& right, const QString& title)
 {
@@ -2006,7 +2006,7 @@ void c_ide_view::handle_tree_action(const QString& id)
     }
     if (id == QLatin1String("tree.copy_path"))
     {
-        // CLion's "Copy Path/Reference..." popup.
+        // the reference "Copy Path/Reference..." popup.
         QMenu popup(this);
         const QString rel = QDir(m_root).relativeFilePath(path);
         const QList<QPair<QString, QString>> choices = {

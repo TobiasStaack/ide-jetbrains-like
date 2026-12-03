@@ -1,6 +1,6 @@
 /**
  * @file views/project_menu.cpp
- * @brief Implementation of project_tree_menu(), transcribed from CLion 2026.3's project view popup.
+ * @brief Implementation of project_tree_menu(), transcribed from reference 2026.3's project view popup.
  */
 #include "views/project_menu.h"
 

@@ -9,11 +9,28 @@
 #include <QImage>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QSvgRenderer>
+#include <QtMath>
 #include <QtMath>
 
 namespace ts_ide
 {
+
+/**
+ * @brief Device pixel ratio icons are rasterised at: at least 2x, and the highest ratio of any screen
+ *        (e.g. 2.5 at 250 %), so cached icons stay crisp on every monitor.
+ */
+static qreal icon_render_dpr()
+{
+    qreal dpr = 2.0;
+    for (const QScreen* screen : QGuiApplication::screens())
+    {
+        dpr = qMax(dpr, screen->devicePixelRatio());
+    }
+    return qCeil(dpr * 2.0) / 2.0;
+}
 
 /**
  * @brief Draws a small file sheet with a folded corner (base of most file icons).
@@ -358,7 +375,7 @@ QIcon c_icon_painter::file_icon(const QString& file_name, int size)
     {
         return *it;
     }
-    constexpr qreal dpr = 2.0;
+    const qreal dpr = icon_render_dpr();
     QPixmap pixmap(qRound(size * dpr), qRound(size * dpr));
     pixmap.setDevicePixelRatio(dpr);
     pixmap.fill(Qt::transparent);
@@ -728,7 +745,7 @@ void c_icon_painter::draw(QPainter& painter, const QRectF& rect, e_icon icon, co
 
 QIcon c_icon_painter::make_icon(e_icon icon, const QColor& color, int size)
 {
-    constexpr qreal dpr = 2.0;
+    const qreal dpr = icon_render_dpr();
     QPixmap pixmap(qRound(size * dpr), qRound(size * dpr));
     pixmap.setDevicePixelRatio(dpr);
     pixmap.fill(Qt::transparent);

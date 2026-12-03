@@ -30,25 +30,45 @@ namespace ts_ide
 namespace ed
 {
 
-/** @brief Vertical page with JetBrains paddings. */
+/** @brief Vertical page with reference paddings. */
 QWidget* page(QVBoxLayout** layout)
 {
     auto* w = new QWidget();
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(16, 8, 16, 16);
     v->setSpacing(6);
+    v->setAlignment(Qt::AlignTop); // rows stay at the top; sections nest their rows (see section())
+    v->setProperty("ts_root", QVariant::fromValue<QObject*>(v));
     *layout = v;
     return w;
 }
 
-/** @brief Section title ("Mouse Control") with a horizontal line. */
-void section(QVBoxLayout* v, const QString& title)
+/**
+ * @brief Section title ("Mouse Control") with a horizontal line.
+ *
+ * reference indents the rows of a titled section by one level; the rows that follow go into an indented
+ * sub-layout, so @p v is switched to it.
+ */
+void section(QVBoxLayout*& v, const QString& title)
 {
-    if (v->count() > 0)
+    auto* root = qobject_cast<QVBoxLayout*>(v->property("ts_root").value<QObject*>());
+    if (!root)
     {
-        v->addSpacing(8);
+        if (v->count() > 0)
+        {
+            v->addSpacing(8);
+        }
+        v->addWidget(settings_ui::titled_separator(title));
+        return;
     }
-    v->addWidget(settings_ui::titled_separator(title));
+    const int at = root->count();
+    root->insertWidget(at, settings_ui::titled_separator(title));
+    auto* inner = new QVBoxLayout();
+    inner->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
+    inner->setSpacing(root->spacing());
+    inner->setProperty("ts_root", QVariant::fromValue<QObject*>(root));
+    root->insertLayout(at + 1, inner);
+    v = inner;
 }
 
 /** @brief Checkbox row, optionally indented. */
@@ -187,6 +207,8 @@ QWidget* description_page(const QString& text)
 c_editor_settings_pages::c_editor_settings_pages(const QString& project_root, QObject* parent)
     : QObject(parent), m_root(project_root), m_options(editor_options_t::load())
 {
+    // A new Settings dialog starts from the saved font/scheme, not from a cancelled dialog's edits.
+    preview::c_preview_hub::instance().reset_from_saved();
 }
 
 void c_editor_settings_pages::bind(QWidget* widget, const QString& key)
@@ -307,14 +329,11 @@ QWidget* c_editor_settings_pages::build_general()
     bind(hjump, QStringLiteral("horizontal_scroll_jump"));
 
     section(v, tr("Caret Movement"));
-    auto* words = combo({ tr("Jump to the current word boundaries"), tr("Jump to the word start"),
-                          tr("Jump to the word end") },
-                        {});
+    // TODO: only the selected value is visible in the captures.
+    auto* words = combo({ tr("Jump to the current word boundaries  TS IDE default") }, {});
     row(v, tr("When moving by words:"), words);
     bind(words, QStringLiteral("caret_words"));
-    auto* breaks = combo({ tr("Jump to the next/previous line boundaries"), tr("Skip line breaks"),
-                           tr("Stop at line breaks") },
-                         {});
+    auto* breaks = combo({ tr("Jump to the next/previous line boundaries  TS IDE default") }, {});
     row(v, tr("Upon line break:"), breaks);
     bind(breaks, QStringLiteral("caret_line_break"));
 
@@ -336,9 +355,7 @@ QWidget* c_editor_settings_pages::build_general()
         h->addStretch();
         v->addLayout(h);
         bind(rich, QStringLiteral("rich_copy"));
-        auto* scheme = combo({ tr("Active scheme"), QStringLiteral("Islands Dark"), QStringLiteral("Darcula"),
-                               QStringLiteral("Light") },
-                             {});
+        auto* scheme = combo({ tr("Active scheme") }, {}); // TODO: other entries not captured
         row(v, tr("Color scheme for copied fragment:"), scheme, {}, settings_ui::k_checkbox_indent);
         bind(scheme, QStringLiteral("rich_copy_scheme"));
         ed::depends(rich, { scheme });
@@ -393,7 +410,7 @@ QWidget* c_editor_settings_pages::build_appearance()
     bind(check(v, tr("Use full line height caret"), false), QStringLiteral("full_height_caret"));
     {
         auto* smooth = new QCheckBox(tr("Use smooth caret movement"));
-        auto* mode = combo({ tr("Snappy"), tr("Gradual") }, {});
+        auto* mode = combo({ tr("Snappy") }, {}); // TODO: other modes not captured
         auto* h = new QHBoxLayout();
         h->addWidget(smooth);
         h->addWidget(mode);
@@ -410,7 +427,7 @@ QWidget* c_editor_settings_pages::build_appearance()
     m_line_numbers = new QCheckBox(tr("Show line numbers:"));
     m_line_numbers->setChecked(m_options.line_numbers);
     {
-        auto* mode = combo({ tr("Absolute"), tr("Relative"), tr("Hybrid") }, {});
+        auto* mode = combo({ tr("Absolute") }, {}); // TODO: other modes not captured
         auto* h = new QHBoxLayout();
         h->addWidget(m_line_numbers);
         h->addWidget(mode);
@@ -438,7 +455,7 @@ QWidget* c_editor_settings_pages::build_appearance()
     bind(check(v, tr("Highlight occurrences of selected text"), true), QStringLiteral("highlight_selection"));
     m_whitespace = check(v, tr("Show whitespaces"), m_options.show_whitespaces);
     {
-        auto* h = new QHBoxLayout();
+        auto* h = new QVBoxLayout();
         h->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
         QList<QWidget*> kids;
         for (const QString& kind : { tr("Leading"), tr("Inner"), tr("Trailing"), tr("Selection") })
@@ -449,7 +466,6 @@ QWidget* c_editor_settings_pages::build_appearance()
             bind(c, QStringLiteral("whitespace_") + kind.toLower());
             kids << c;
         }
-        h->addStretch();
         v->addLayout(h);
         depends(m_whitespace, kids);
     }
@@ -473,15 +489,8 @@ QWidget* c_editor_settings_pages::build_appearance()
         opacity->setSingleStep(0.1);
         opacity->setValue(0.1);
         opacity->setFixedWidth(56);
-        auto* h = new QHBoxLayout();
-        h->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
-        h->addWidget(new QLabel(tr("Levels to highlight:")));
-        h->addWidget(levels);
-        h->addSpacing(12);
-        h->addWidget(new QLabel(tr("Opacity:")));
-        h->addWidget(opacity);
-        h->addStretch();
-        v->addLayout(h);
+        row(v, tr("Levels to highlight:"), levels, {}, settings_ui::k_checkbox_indent);
+        row(v, tr("Opacity:"), opacity, {}, settings_ui::k_checkbox_indent);
         bind(levels, QStringLiteral("tag_tree_levels"));
         bind(opacity, QStringLiteral("tag_tree_opacity"));
         depends(tags, { levels, opacity });
@@ -529,7 +538,7 @@ QWidget* c_editor_settings_pages::build_tabs()
     bind(check(v, tr("Show directory for non-unique file names"), true), QStringLiteral("tabs_unique_dir"));
     m_tab_modified = check(v, tr("Mark modified"), m_options.tab_mark_modified);
     bind(check(v, tr("Show full path on mouse hover"), true), QStringLiteral("tabs_full_path_hover"));
-    auto* close = combo({ tr("Right"), tr("Left"), tr("None") }, {});
+    auto* close = combo({ tr("Right") }, {}); // TODO: other positions not captured
     row(v, tr("Close button position:"), close);
     bind(close, QStringLiteral("tabs_close_position"));
 
@@ -549,111 +558,18 @@ QWidget* c_editor_settings_pages::build_tabs()
     m_tab_limit = spin(1, 200, m_options.tab_limit);
     row(v, tr("Tab limit:"), m_tab_limit);
     const auto exceed = radios(v, tr("When tabs exceed the limit:"), { tr("Close unchanged"), tr("Close unused") }, 1,
-                               true);
+                               false);
     bind(exceed[0], QStringLiteral("tabs_close_unchanged"));
     const auto activate = radios(v, tr("When the current tab is closed, activate:"),
                                  { tr("The tab on the left"), tr("The tab on the right"), tr("Most recently opened tab") },
                                  0, false);
     bind(activate[1], QStringLiteral("tabs_activate_right"));
     bind(activate[2], QStringLiteral("tabs_activate_recent"));
-    v->addStretch();
-    return w;
-}
 
-QWidget* c_editor_settings_pages::build_completion()
-{
-    using namespace ed;
-    QVBoxLayout* v = nullptr;
-    QWidget* w = page(&v);
-    auto* desc = new QLabel(tr("Provides code suggestions while typing, displayed either in a popup or inline in the editor"));
-    desc->setWordWrap(true);
-    v->addWidget(desc);
-
-    section(v, tr("Code Completion"));
-    {
-        auto* match = new QCheckBox(tr("Match case:"));
-        match->setChecked(true);
-        auto* first = combo({ tr("First letter only"), tr("All letters") }, {});
-        auto* h = new QHBoxLayout();
-        h->addWidget(match);
-        h->addWidget(first);
-        h->addStretch();
-        v->addLayout(h);
-        bind(match, QStringLiteral("completion_match_case"));
-        bind(first, QStringLiteral("completion_match_case_mode"));
-        depends(match, { first });
-    }
-    auto* auto_insert = check(v, tr("Automatically insert single suggestions for:"), false);
-    bind(auto_insert, QStringLiteral("completion_auto_insert"));
-    bind(check(v, tr("Sort suggestions alphabetically"), false), QStringLiteral("completion_sort"));
-    bind(check(v, tr("Show suggestions as you type"), true), QStringLiteral("completion_as_you_type"));
-    bind(check(v, tr("Insert selected suggestion by pressing space, dot, or other context-dependent keys"), false),
-         QStringLiteral("completion_insert_by_keys"));
-    bind(check(v, tr("Show the documentation popup in"), true), QStringLiteral("completion_doc_popup"));
-    {
-        auto* ms = spin(0, 5000, 1000);
-        row(v, {}, ms, tr("ms"), settings_ui::k_checkbox_indent);
-        bind(ms, QStringLiteral("completion_doc_delay"));
-    }
-
-    section(v, tr("Parameter Info"));
-    {
-        auto* show = new QCheckBox(tr("Show parameter name hints on completion"));
-        show->setChecked(true);
-        v->addWidget(show);
-        bind(show, QStringLiteral("completion_param_hints"));
-        auto* popup = new QCheckBox(tr("Show the parameter info popup in"));
-        popup->setChecked(true);
-        auto* ms = spin(0, 5000, 1000);
-        auto* h = new QHBoxLayout();
-        h->addWidget(popup);
-        h->addWidget(ms);
-        h->addWidget(new QLabel(tr("ms")));
-        h->addStretch();
-        v->addLayout(h);
-        bind(popup, QStringLiteral("completion_param_popup"));
-        bind(ms, QStringLiteral("completion_param_delay"));
-        bind(check(v, tr("Show full method signatures"), false), QStringLiteral("completion_full_signatures"));
-    }
-
-    section(v, tr("Inline Completion"));
-    bind(check(v, tr("Enable local Full Line completion suggestions"), true), QStringLiteral("completion_full_line"));
-    v->addStretch();
-    return w;
-}
-
-QWidget* c_editor_settings_pages::build_smart_keys()
-{
-    using namespace ed;
-    QVBoxLayout* v = nullptr;
-    QWidget* w = page(&v);
-    bind(check(v, tr("Home moves caret to first non-whitespace character"), true), QStringLiteral("smart_home"));
-    bind(check(v, tr("End on blank line moves caret to indent position"), true), QStringLiteral("smart_end"));
-    bind(check(v, tr("Insert paired brackets (), [], {}, <>"), true), QStringLiteral("smart_brackets"));
-    bind(check(v, tr("Insert pair quote"), true), QStringLiteral("smart_quotes"));
-    bind(check(v, tr("Use \"CamelHumps\" words"), false), QStringLiteral("smart_camel"));
-    bind(check(v, tr("Honor \"CamelHumps\" words settings when selecting on double click"), false),
-         QStringLiteral("smart_camel_dblclick"));
-    bind(check(v, tr("Surround selection on typing quote or brace"), true), QStringLiteral("smart_surround"));
-    bind(check(v, tr("Jump outside closing bracket/quote with Tab when typing"), false), QStringLiteral("smart_tab_out"));
-    {
-        auto* reformat = combo({ tr("Indent each line"), tr("Reformat block"), tr("None") }, {});
-        row(v, tr("Reformat on paste:"), reformat);
-        bind(reformat, QStringLiteral("smart_reformat_paste"));
-    }
-
-    section(v, tr("Enter"));
-    bind(check(v, tr("Smart indent"), true), QStringLiteral("smart_indent"));
-    bind(check(v, tr("Insert pair '}'"), true), QStringLiteral("smart_pair_brace"));
-    bind(check(v, tr("Insert documentation comment stub"), true), QStringLiteral("smart_doc_stub"));
-
-    section(v, tr("Backspace"));
-    {
-        auto* unindent = combo({ tr("To nearest indent position"), tr("To proper indent position"), tr("Disabled") },
-                               tr("To proper indent position"));
-        row(v, tr("Unindent:"), unindent);
-        bind(unindent, QStringLiteral("smart_unindent"));
-    }
+    section(v, tr("Database"));
+    bind(check(v, tr("Always show qualified names for database objects in tab titles"), false),
+         QStringLiteral("tabs_db_qualified"));
+    bind(check(v, tr("Shorten datasource and object names in tab titles"), true), QStringLiteral("tabs_db_shorten"));
     v->addStretch();
     return w;
 }
@@ -737,6 +653,7 @@ QWidget* c_editor_settings_pages::build_font()
     auto* typo = new QWidget();
     auto* tv = new QVBoxLayout(typo);
     tv->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
+    // TODO: the expanded "Typography Settings" section was not captured; these fields drive the live preview.
     auto* main_weight = combo({ tr("Regular"), tr("Light"), tr("Medium"), tr("Thin"), tr("ExtraLight") }, {});
     row(tv, tr("Main weight:"), main_weight);
     auto* bold_weight = combo({ tr("Bold"), tr("SemiBold"), tr("ExtraBold") }, {});
@@ -746,6 +663,9 @@ QWidget* c_editor_settings_pages::build_font()
     bind(main_weight, QStringLiteral("font_main_weight"));
     bind(bold_weight, QStringLiteral("font_bold_weight"));
     bind(fallback, QStringLiteral("font_fallback"));
+    m_font_main_weight = main_weight;
+    m_font_bold_weight = bold_weight;
+    m_font_fallback = fallback;
     typo->setVisible(false);
     connect(toggle, &QToolButton::toggled, typo, [toggle, typo](bool on) {
         typo->setVisible(on);
@@ -764,10 +684,9 @@ QWidget* c_editor_settings_pages::build_font()
     auto* right = new QWidget();
     auto* rv = new QVBoxLayout(right);
     rv->setContentsMargins(0, 0, 0, 0);
-    m_font_preview = new QPlainTextEdit();
-    m_font_preview->setFrameShape(QFrame::NoFrame);
+    m_font_preview = new preview::c_code_preview(preview::e_preview_language::text);
     m_font_preview->setPlainText(tr(
-        "CLion is an Integrated Development Environment (IDE) designed\n"
+        "TS IDE is an Integrated Development Environment (IDE) designed\n"
         "to maximize productivity. It provides clever code completion,\n"
         "static code analysis, and refactorings, and lets\n"
         "you focus on the bright side of software development,\n"
@@ -787,18 +706,35 @@ QWidget* c_editor_settings_pages::build_font()
     rv->addWidget(hint);
     outer->addWidget(right, 1);
 
-    auto refresh = [this]() {
-        editor_options_t o = m_options;
-        o.font_family = m_font_family->currentText();
-        o.font_size = m_font_size->value();
-        o.ligatures = m_ligatures->isChecked();
-        m_font_preview->setFont(o.font());
-    };
-    connect(m_font_family, &QComboBox::currentTextChanged, this, refresh);
-    connect(m_font_size, &QDoubleSpinBox::valueChanged, this, refresh);
-    connect(m_ligatures, &QCheckBox::toggled, this, refresh);
-    refresh();
+    m_font_preview->set_bold_section(true);
+    // Every control updates the preview immediately (reference shows the unapplied font).
+    connect(m_font_family, &QComboBox::currentTextChanged, this, [this]() { publish_font(); });
+    connect(m_font_size, &QDoubleSpinBox::valueChanged, this, [this]() { publish_font(); });
+    connect(m_line_height, &QDoubleSpinBox::valueChanged, this, [this]() { publish_font(); });
+    connect(m_ligatures, &QCheckBox::toggled, this, [this]() { publish_font(); });
+    for (QComboBox* c : { m_font_main_weight, m_font_bold_weight, m_font_fallback })
+    {
+        connect(c, &QComboBox::currentTextChanged, this, [this]() { publish_font(); });
+    }
+    publish_font();
     return w;
+}
+
+void c_editor_settings_pages::publish_font()
+{
+    if (!m_font_family)
+    {
+        return;
+    }
+    preview::font_t f;
+    f.family = m_font_family->currentText();
+    f.size = m_font_size->value();
+    f.line_height = m_line_height->value();
+    f.ligatures = m_ligatures->isChecked();
+    f.main_weight = preview::weight_from_name(m_font_main_weight->currentText());
+    f.bold_weight = preview::weight_from_name(m_font_bold_weight->currentText());
+    f.fallback = m_font_fallback->currentIndex() > 0 ? m_font_fallback->currentText() : QString();
+    preview::c_preview_hub::instance().set_font(f);
 }
 
 int c_editor_settings_pages::font_size() const
@@ -813,6 +749,7 @@ bool c_editor_settings_pages::line_numbers() const
 
 void c_editor_settings_pages::apply()
 {
+    preview::c_preview_hub::instance().save_scheme();
     editor_options_t o = m_options;
     if (m_font_family)
     {
@@ -896,77 +833,6 @@ void c_editor_settings_pages::apply()
         }
     }
     file_templates::save(m_templates);
-}
-
-void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
-{
-    const QString e = tr("Editor");
-    const QString g = e + QStringLiteral("|") + tr("General");
-    auto opts = [this](bool project, QStringList words = {}) {
-        settings_page_options_t o;
-        o.project_level = project;
-        o.keywords = words;
-        o.apply = [this]() { apply(); };
-        o.apply_group = QStringLiteral("editor");
-        return o;
-    };
-    // The "Editor" group page is generated by the dialog from its children; give it CLion's description.
-    dialog->register_page(e, nullptr,
-                          { false, {},
-                            tr("Personalize source code appearance by changing fonts, highlighting styles, indents, etc. "
-                               "Customize the Editor from line numbers, caret placement and tabs to source code "
-                               "inspections, setting up templates and file encodings.") });
-    dialog->register_page(g, build_general(), opts(false, { tr("soft wrap"), tr("trailing spaces"), tr("scroll") }));
-    dialog->register_page(g + QStringLiteral("|") + tr("Appearance"), build_appearance(),
-                          opts(false, { tr("line numbers"), tr("whitespace"), tr("caret"), tr("indent guides") }));
-    dialog->register_page(g + QStringLiteral("|") + tr("Code Completion"), build_completion(),
-                          opts(false, { tr("completion"), tr("parameter info") }));
-    dialog->register_page(g + QStringLiteral("|") + tr("Editor Tabs"), build_tabs(),
-                          opts(false, { tr("tabs"), tr("tab limit"), tr("placement") }));
-    dialog->register_page(g + QStringLiteral("|") + tr("Smart Keys"), build_smart_keys(),
-                          opts(false, { tr("brackets"), tr("quotes"), tr("enter"), tr("backspace") }));
-    dialog->register_page(e + QStringLiteral("|") + tr("Font"), build_font(),
-                          opts(false, { tr("size"), tr("ligatures"), tr("line height") }));
-
-    const QString cs = e + QStringLiteral("|") + tr("Color Scheme");
-    dialog->register_page(cs, build_color_scheme(), opts(false, { tr("theme"), tr("colors") }));
-    for (const QString& child : { tr("General"), tr("Language Defaults"), tr("Console Colors"), QStringLiteral("C/C++"),
-                                  QStringLiteral("CMake") })
-    {
-        dialog->register_page(cs + QStringLiteral("|") + child, build_color_child(child), opts(false));
-    }
-
-    const QString style = e + QStringLiteral("|") + tr("Code Style");
-    dialog->register_page(style, build_code_style(), opts(true, { tr("hard wrap"), tr("line separator") }));
-    dialog->register_page(style + QStringLiteral("|") + QStringLiteral("C/C++"), build_cpp_style(),
-                          opts(true, { tr("indent"), tr("tabs"), tr("clang-format"), tr("braces") }));
-
-    dialog->register_page(e + QStringLiteral("|") + tr("Inspections"), build_inspections(), opts(true));
-
-    settings_page_options_t templ = opts(true, { tr("template"), tr("file header") });
-    templ.fingerprint = [this]() {
-        QString f;
-        for (auto it = m_templates.begin(); it != m_templates.end(); ++it)
-        {
-            f += it.key() + QLatin1Char('\x1f') + it.value() + QLatin1Char('\x1e');
-        }
-        return f;
-    };
-    templ.revert = [this]() {
-        for (auto it = m_templates.begin(); it != m_templates.end(); ++it)
-        {
-            it.value() = file_templates::text(it.key());
-        }
-        if (m_reload_templates)
-        {
-            m_reload_templates();
-        }
-    };
-    dialog->register_page(e + QStringLiteral("|") + tr("File and Code Templates"), build_templates(), templ);
-    dialog->register_page(e + QStringLiteral("|") + tr("File Types"), build_file_types(),
-                          opts(false, { tr("patterns"), tr("ignored files") }));
-    dialog->register_page(e + QStringLiteral("|") + tr("Inlay Hints"), build_inlay_hints(),
-                          opts(true, { tr("parameter names"), tr("types") }));
 }
 
 } // namespace ts_ide

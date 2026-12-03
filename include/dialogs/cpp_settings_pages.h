@@ -1,6 +1,6 @@
 /**
  * @file dialogs/cpp_settings_pages.h
- * @brief CLion-style settings pages: Languages & Frameworks › C/C++ (Clangd, Clang-Tidy) and
+ * @brief IDE-style settings pages: Languages & Frameworks › C/C++ (Clangd, Clang-Tidy) and
  *        Build, Execution, Deployment › Compilation Database, Custom Build Targets, Makefile, Debugger.
  */
 #pragma once
@@ -48,7 +48,7 @@ struct cpp_codegen_t
     bool snake_case_accessors = false; ///< get_value / set_value instead of getValue / setValue.
 
     /**
-     * @brief Reads the stored values (defaults like CLion).
+     * @brief Reads the stored values (defaults like the reference).
      * @return Settings.
      */
     static cpp_codegen_t load();
@@ -131,10 +131,10 @@ public:
 
     /**
      * @brief Registers all Build, Execution, Deployment and Languages & Frameworks › C/C++ pages owned by this
-     *        object, in CLion's order.
+     *        object, in the reference order.
      * @param dialog             Settings dialog.
      * @param after_toolchains   Registers the pages that sit between Toolchains and Compilation Database (CMake).
-     * @param register_build_tools Registers "Build Tools" at its CLion position.
+     * @param register_build_tools Registers "Build Tools" at its reference position.
      */
     void register_build_pages(c_settings_dialog* dialog, const std::function<void()>& after_toolchains,
                               const std::function<void()>& register_build_tools);

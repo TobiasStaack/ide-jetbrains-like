@@ -1,7 +1,7 @@
 /**
  * @file cmake/cmake_service.h
  * @brief Project-level CMake state (profiles, toolchains, configure runs, File API targets) and the CMake actions
- *        of CLion's Build / Tools → CMake menus.
+ *        of the reference Build / Tools → CMake menus.
  */
 #pragma once
 

@@ -1,13 +1,14 @@
 /**
  * @file dialogs/cpp_settings_pages_ext.cpp
- * @brief CLion pages of c_cpp_settings_pages that are mostly stored settings: C/C++ General, Code Generation,
+ * @brief reference pages of c_cpp_settings_pages that are mostly stored settings: C/C++ General, Code Generation,
  *        Order of #includes, Toolchains › Custom Compiler, Meson, Coverage, Deployment, Dynamic Analysis Tools,
- *        Embedded Development, Run Targets — plus the bound-control helpers and the page registration in CLion's
+ *        Embedded Development, Run Targets — plus the bound-control helpers and the page registration in the reference
  *        order.
  */
 #include "dialogs/cpp_settings_pages.h"
 #include "dialogs/settings_dialog.h"
 #include "dialogs/settings_icons.h"
+#include "dialogs/settings_pages_misc.h"
 #include "dialogs/settings_ui.h"
 
 #include "core/theme.h"
@@ -47,7 +48,7 @@ QSettings store()
     return QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
 }
 
-/** @brief Page widget with CLion's top-aligned column layout. */
+/** @brief Page widget with the reference top-aligned column layout. */
 QWidget* page(QVBoxLayout*& layout)
 {
     auto* w = new QWidget();
@@ -66,7 +67,7 @@ QFormLayout* form(QVBoxLayout* parent, int indent = 0)
     return f;
 }
 
-/** @brief "Nothing configured" state centred in a page (CLion's empty list text). */
+/** @brief "Nothing configured" state centred in a page (the reference empty list text). */
 QWidget* empty_state(const QString& text, QWidget* parent)
 {
     auto* label = new QLabel(text, parent);
@@ -84,13 +85,15 @@ QJsonArray default_include_rules()
                              { QStringLiteral("pattern"), QString::fromLatin1(pattern) },
                              { QStringLiteral("description"), QString::fromLatin1(description) } };
     };
-    return QJsonArray { row("pch", "", "Precompiled header for the corresponding project"),
+    return QJsonArray { row("pch", "", "Precompiled header for the corresponding project (if available)"),
                         row("blank", "", ""),
                         row("main", "", "Main header for the current file"),
                         row("blank", "", ""),
                         row("regex", "^<.*", "#include <header>"),
                         row("blank", "", ""),
-                        row("regex", "^\".*", "#include \"header\"") };
+                        row("regex", "^\".*", "#include \"header\""),
+                        row("blank", "", ""),
+                        row("other", "", "Headers that do not match any pattern") };
 }
 
 } // namespace
@@ -175,9 +178,9 @@ void c_cpp_settings_pages::build_language_pages()
         {
             v->addWidget(new QLabel(label, m_codegen));
             auto* row = new QWidget(m_codegen);
-            auto* h = new QHBoxLayout(row);
+            auto* h = new QVBoxLayout(row);
             h->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
-            h->setSpacing(16);
+            h->setSpacing(4);
             for (QRadioButton* r : bound_radios(row, texts, key, 0))
             {
                 h->addWidget(r);
@@ -235,19 +238,13 @@ void c_cpp_settings_pages::build_language_pages()
         connect(mode[1], &QRadioButton::toggled, defaults, &QWidget::setEnabled);
         v->addWidget(defaults);
         v->addSpacing(10);
-        v->addWidget(settings_ui::titled_separator(tr("Header guards and accessors"), m_codegen));
-        v->addWidget(bound_check(m_codegen, tr("Use #pragma once instead of #ifndef header guards"),
-                                 QStringLiteral("cpp/style/pragma_once"), false));
-        QFormLayout* g = form(v);
-        g->addRow(tr("Header guard pattern:"),
-                  bound_line(m_codegen, QStringLiteral("cpp/style/guard_pattern"),
-                             QStringLiteral("${PROJECT_NAME}_${FILE_NAME}_${EXT}")));
-        g->addRow(tr("Getter prefix:"), bound_line(m_codegen, QStringLiteral("cpp/style/getter_prefix"),
-                                                   QStringLiteral("get")));
-        g->addRow(tr("Setter prefix:"), bound_line(m_codegen, QStringLiteral("cpp/style/setter_prefix"),
-                                                   QStringLiteral("set")));
-        v->addWidget(bound_check(m_codegen, tr("Use snake_case for generated getters and setters (get_value)"),
-                                 QStringLiteral("cpp/style/snake_case_accessors"), false));
+        // reference has no header guard / accessor naming options here (cpp_codegen_t keeps reading the old keys with
+        // their defaults); the section below is the reference "Other options" (capture 255).
+        v->addWidget(settings_ui::titled_separator(tr("Other options"), m_codegen));
+        v->addWidget(bound_check(m_codegen, tr("Declare converting constructors 'explicit'"),
+                                 QStringLiteral("cpp/codegen/explicit_converting"), true));
+        v->addWidget(bound_check(m_codegen, tr("Keep default arguments when generating an overriding function"),
+                                 QStringLiteral("cpp/codegen/keep_default_args"), false));
         v->addStretch(1);
     }
 
@@ -269,12 +266,17 @@ void c_cpp_settings_pages::build_language_pages()
         bar->setSpacing(0);
         QToolButton* add_pattern = settings_icons::tool_button(m_includes, QStringLiteral("add"), tr("Add pattern"));
         QToolButton* add_blank =
-            settings_icons::tool_button(m_includes, QStringLiteral("add_file"), tr("Add blank line"));
+            settings_icons::tool_button(m_includes, QStringLiteral("add"), tr("Add blank line"));
         QToolButton* remove = settings_icons::tool_button(m_includes, QStringLiteral("remove"), tr("Remove"));
         QToolButton* up = settings_icons::tool_button(m_includes, QStringLiteral("move_up"), tr("Move Up"));
         QToolButton* down = settings_icons::tool_button(m_includes, QStringLiteral("move_down"), tr("Move Down"));
         for (QToolButton* b : { add_pattern, add_blank, remove, up, down })
         {
+            // reference shows icon + text buttons here ("+ Add pattern  + Add blank line  — Remove  ↑ Move Up …").
+            b->setText(b->toolTip());
+            b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            b->setMinimumSize(0, 22);
+            b->setMaximumSize(QWIDGETSIZE_MAX, 22);
             bar->addWidget(b);
         }
         bar->addStretch(1);
@@ -317,9 +319,10 @@ void c_cpp_settings_pages::build_language_pages()
                 [this]()
                 {
                     QTreeWidgetItem* item = m_include_rules->currentItem();
-                    // Built-in rows (precompiled / main header) stay, like CLion.
-                    if (item && item->data(0, Qt::UserRole).toString() != QLatin1String("pch") &&
-                        item->data(0, Qt::UserRole).toString() != QLatin1String("main"))
+                    // Built-in rows (precompiled / main header) stay, like the reference.
+                    const QString kind = item ? item->data(0, Qt::UserRole).toString() : QString();
+                    if (item && kind != QLatin1String("pch") && kind != QLatin1String("main") &&
+                        kind != QLatin1String("other"))
                     {
                         delete item;
                     }
@@ -361,9 +364,11 @@ void c_cpp_settings_pages::build_language_pages()
 
         v->addSpacing(10);
         v->addWidget(settings_ui::titled_separator(tr("Main source file suffix"), m_includes));
-        auto* explain = new QLabel(tr("A header is considered the main header of a source file when their names match "
-                                      "after the suffix below is removed from the source file name (e.g. foo_test.cpp "
-                                      "→ foo.h)."),
+        auto* explain = new QLabel(tr("Specify a regular expression of suffixes that are allowed in the "
+                                      "file-to-main-include mapping.\nA partial match is done, so that \"\" means "
+                                      "\"arbitrary suffix\", and \"$\" means \"no suffix\".\nFor example, if "
+                                      "configured to \"(_test)?$\", then a header a.h would be seen as the \"main\" "
+                                      "include in both a.cc and a_test.cc."),
                                    m_includes);
         explain->setWordWrap(true);
         v->addWidget(explain);
@@ -398,10 +403,15 @@ void c_cpp_settings_pages::load_include_rules()
             item->setFlags(item->flags() | Qt::ItemIsEditable);
             continue;
         }
-        // Built-in rows are shown in grey italics like CLion.
-        item->setText(0, kind == QLatin1String("pch")    ? tr("Precompiled header")
-                         : kind == QLatin1String("main") ? tr("Header for the current file")
-                                                         : tr("Blank line"));
+        // Built-in rows are shown in grey italics like the reference.
+        item->setText(0, kind == QLatin1String("pch")     ? tr("Precompiled header")
+                         : kind == QLatin1String("main")  ? tr("Header for the current file")
+                         : kind == QLatin1String("other") ? tr("Other headers")
+                                                          : tr("Blank line"));
+        QFont df = item->font(1);
+        df.setItalic(kind != QLatin1String("blank"));
+        item->setFont(1, df);
+        item->setForeground(1, get_palette().text_muted);
         QFont f = item->font(0);
         f.setItalic(true);
         item->setFont(0, f);
@@ -426,193 +436,12 @@ QString c_cpp_settings_pages::includes_fingerprint() const
 
 void c_cpp_settings_pages::build_extra_build_pages()
 {
-    // --- Toolchains › Custom Compiler ---
-    {
-        QVBoxLayout* v = nullptr;
-        m_custom_compiler = page(v);
-        QCheckBox* use = bound_check(m_custom_compiler, tr("Use custom compiler"),
-                                     QStringLiteral("toolchains/custom_compiler"), false);
-        v->addWidget(use);
-        auto* row = new QWidget(m_custom_compiler);
-        auto* f = settings_ui::form_layout();
-        row->setLayout(f);
-        f->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
-        QLineEdit* file = nullptr;
-        QWidget* field = settings_ui::browse_field(&file, tr("Custom Compiler Configuration"), false, row);
-        file->setText(store().value(QStringLiteral("toolchains/custom_compiler_file")).toString());
-        m_savers.push_back([file](QSettings& s)
-                           { s.setValue(QStringLiteral("toolchains/custom_compiler_file"), file->text().trimmed()); });
-        f->addRow(tr("Custom compiler config file:"), field);
-        row->setEnabled(use->isChecked());
-        connect(use, &QCheckBox::toggled, row, &QWidget::setEnabled);
-        v->addWidget(row);
-        v->addWidget(settings_ui::comment_label(
-            tr("A YAML file that describes compilers unknown to the IDE (predefined macros, include paths, flags)."),
-            m_custom_compiler, settings_ui::k_checkbox_indent));
-        v->addStretch(1);
-    }
-
-    // --- Meson ---
-    {
-        QVBoxLayout* v = nullptr;
-        m_meson = page(v);
-        const bool has = !m_root.isEmpty() && QFileInfo::exists(QDir(m_root).filePath(QStringLiteral("meson.build")));
-        v->addStretch(1);
-        v->addWidget(empty_state(has ? tr("Meson project detected") : tr("No Meson project detected"), m_meson));
-        v->addStretch(2);
-    }
-
-    // --- Coverage ---
-    {
-        QVBoxLayout* v = nullptr;
-        m_coverage = page(v);
-        v->addWidget(new QLabel(tr("When new coverage is gathered:"), m_coverage));
-        auto* radios = new QWidget(m_coverage);
-        auto* rv = new QVBoxLayout(radios);
-        rv->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
-        for (QRadioButton* r : bound_radios(radios,
-                                            { tr("Show options before applying coverage to the editor"),
-                                              tr("Do not apply collected coverage"),
-                                              tr("Replace active suites with the new one"),
-                                              tr("Add to active suites") },
-                                            QStringLiteral("coverage/when_gathered"), 0))
-        {
-            rv->addWidget(r);
-        }
-        v->addWidget(radios);
-        v->addWidget(bound_check(m_coverage, tr("Activate Coverage View"), QStringLiteral("coverage/activate_view"),
-                                 true));
-        v->addSpacing(10);
-        v->addWidget(settings_ui::titled_separator(tr("C/C++"), m_coverage));
-        QFormLayout* f = form(v);
-        auto tool = [this, f](const QString& label, const QString& key, const QString& placeholder)
-        {
-            QLineEdit* edit = nullptr;
-            QWidget* field = settings_ui::browse_field(&edit, label, false, m_coverage);
-            edit->setText(store().value(key).toString());
-            edit->setPlaceholderText(placeholder);
-            m_savers.push_back([edit, key](QSettings& s) { s.setValue(key, edit->text().trimmed()); });
-            f->addRow(label, field);
-        };
-        tool(tr("gcov:"), QStringLiteral("coverage/gcov"), tr("Detected from the toolchain"));
-        tool(tr("llvm-cov:"), QStringLiteral("coverage/llvm_cov"), tr("Detected from the toolchain"));
-        tool(tr("llvm-profdata:"), QStringLiteral("coverage/llvm_profdata"), tr("Detected from the toolchain"));
-        v->addWidget(bound_check(m_coverage, tr("Use branch coverage"), QStringLiteral("coverage/branch"), false));
-        v->addStretch(1);
-    }
-
-    // --- Deployment ---
-    {
-        QVBoxLayout* v = nullptr;
-        m_deployment = page(v);
-        auto* bar = new QHBoxLayout();
-        bar->setSpacing(0);
-        QToolButton* add = settings_icons::tool_button(m_deployment, QStringLiteral("add"), tr("Add (Alt+Insert)"));
-        add->setEnabled(false);
-        bar->addWidget(add);
-        bar->addStretch(1);
-        v->addLayout(bar);
-        v->addStretch(1);
-        v->addWidget(empty_state(tr("Please add a web server to configure"), m_deployment));
-        v->addStretch(2);
-    }
-
-    // --- Dynamic Analysis Tools (+ Valgrind, Sanitizers, Profiler) ---
-    {
-        QVBoxLayout* v = nullptr;
-        m_dynamic = page(v);
-        v->addWidget(bound_check(m_dynamic, tr("Show results in the editor gutter"),
-                                 QStringLiteral("analysis/gutter"), true));
-        v->addStretch(1);
-
-        m_valgrind = page(v);
-        QFormLayout* f = form(v);
-        {
-            QLineEdit* exe = nullptr;
-            QWidget* field = settings_ui::browse_field(&exe, tr("Valgrind Executable"), false, m_valgrind);
-            exe->setText(store().value(QStringLiteral("analysis/valgrind")).toString());
-            exe->setPlaceholderText(tr("Not found"));
-            m_savers.push_back([exe](QSettings& s) { s.setValue(QStringLiteral("analysis/valgrind"), exe->text().trimmed()); });
-            f->addRow(tr("Valgrind executable:"), field);
-        }
-        v->addWidget(settings_ui::titled_separator(tr("Memcheck"), m_valgrind));
-        QFormLayout* mf = form(v);
-        mf->addRow(tr("Analysis options:"),
-                   bound_line(m_valgrind, QStringLiteral("analysis/memcheck_options"),
-                              QStringLiteral("--leak-check=full --leak-resolution=med --track-origins=yes --vgdb=no")));
-        mf->addRow(tr("Suppression files:"), bound_line(m_valgrind, QStringLiteral("analysis/suppressions"), {}));
-        v->addStretch(1);
-
-        m_sanitizers = page(v);
-        v->addWidget(bound_check(m_sanitizers, tr("Use visual representation for Sanitizer's output"),
-                                 QStringLiteral("analysis/sanitizer_visual"), true));
-        QFormLayout* sf = form(v);
-        sf->addRow(tr("AddressSanitizer:"),
-                   bound_line(m_sanitizers, QStringLiteral("analysis/asan"), QStringLiteral("detect_leaks=0")));
-        sf->addRow(tr("LeakSanitizer:"), bound_line(m_sanitizers, QStringLiteral("analysis/lsan"), {}));
-        sf->addRow(tr("ThreadSanitizer:"), bound_line(m_sanitizers, QStringLiteral("analysis/tsan"), {}));
-        sf->addRow(tr("MemorySanitizer:"), bound_line(m_sanitizers, QStringLiteral("analysis/msan"), {}));
-        sf->addRow(tr("UndefinedBehaviorSanitizer:"), bound_line(m_sanitizers, QStringLiteral("analysis/ubsan"), {}));
-        v->addWidget(settings_ui::comment_label(
-            tr("The options are passed in the corresponding *SAN_OPTIONS environment variables."), m_sanitizers));
-        v->addStretch(1);
-
-        m_profiler = page(v);
-        QFormLayout* pf = form(v);
-        auto* freq = bound_line(m_profiler, QStringLiteral("analysis/profiler_frequency"), QStringLiteral("1000"));
-        pf->addRow(tr("Sampling frequency (Hz):"), freq);
-        pf->addRow(tr("Maximum stack depth:"),
-                   bound_line(m_profiler, QStringLiteral("analysis/profiler_depth"), QStringLiteral("128")));
-        pf->addRow(tr("Profiler:"), bound_combo(m_profiler,
-                                                { tr("Windows Performance Recorder"), QStringLiteral("perf"),
-                                                  QStringLiteral("DTrace") },
-                                                QStringLiteral("analysis/profiler"),
-#ifdef Q_OS_WIN
-                                                tr("Windows Performance Recorder")
-#else
-                                                QStringLiteral("perf")
-#endif
-                                                    ));
-        v->addStretch(1);
-    }
-
-    // --- Embedded Development ---
-    {
-        QVBoxLayout* v = nullptr;
-        m_embedded = page(v);
-        QFormLayout* f = form(v);
-        auto path_row = [this, f](const QString& label, const QString& key)
-        {
-            QLineEdit* edit = nullptr;
-            QWidget* field = settings_ui::browse_field(&edit, label, true, m_embedded);
-            edit->setText(store().value(key).toString());
-            m_savers.push_back([edit, key](QSettings& s) { s.setValue(key, edit->text().trimmed()); });
-            f->addRow(label, field);
-        };
-        path_row(tr("OpenOCD Location:"), QStringLiteral("embedded/openocd"));
-        path_row(tr("STM32CubeMX Location:"), QStringLiteral("embedded/cubemx"));
-        v->addStretch(1);
-    }
-
-    // --- Run Targets ---
-    {
-        QVBoxLayout* v = nullptr;
-        m_run_targets = page(v);
-        auto* bar = new QHBoxLayout();
-        bar->setSpacing(0);
-        QToolButton* add = settings_icons::tool_button(m_run_targets, QStringLiteral("add"), tr("Add (Alt+Insert)"));
-        add->setEnabled(false);
-        bar->addWidget(add);
-        bar->addStretch(1);
-        v->addLayout(bar);
-        v->addStretch(1);
-        v->addWidget(empty_state(tr("No targets configured"), m_run_targets));
-        v->addStretch(2);
-    }
+    // The other Build, Execution, Deployment pages are transcribed from the reference captures in
+    // dialogs/settings_pages_misc.cpp and registered from register_build_pages().
 }
 
 // -------------------------------------------------------------------------------------------------------------
-// Registration (CLion's tree order)
+// Registration (the reference tree order)
 
 void c_cpp_settings_pages::register_build_pages(c_settings_dialog* dialog, const std::function<void()>& after_toolchains,
                                                 const std::function<void()>& register_build_tools)
@@ -627,14 +456,14 @@ void c_cpp_settings_pages::register_build_pages(c_settings_dialog* dialog, const
         o.apply = [this]() { save(); };
         return o;
     };
-    dialog->register_page(bed + tr("Toolchains") + QStringLiteral("|") + tr("Custom Compiler"), m_custom_compiler,
-                          opts(true, { QStringLiteral("yaml") }));
+    extra_pages::custom_compiler(dialog, m_root);
     if (after_toolchains)
     {
         after_toolchains();
     }
+    extra_pages::cmake_children(dialog);
     dialog->register_page(bed + tr("Compilation Database"), m_compdb, opts(true, { QStringLiteral("compile_commands.json") }));
-    dialog->register_page(bed + tr("Meson"), m_meson, opts(true));
+    extra_pages::meson(dialog, m_root);
     {
         settings_page_options_t o = opts(true);
         o.fingerprint = [this]() { return custom_targets_fingerprint(); };
@@ -646,21 +475,8 @@ void c_cpp_settings_pages::register_build_pages(c_settings_dialog* dialog, const
     {
         register_build_tools();
     }
-    dialog->register_page(bed + tr("Coverage"), m_coverage, opts(true, { QStringLiteral("gcov"), QStringLiteral("llvm-cov") }));
-    dialog->register_page(bed + tr("Debugger"), m_debugger, opts(false, { QStringLiteral("breakpoint") }));
-    dialog->register_page(bed + tr("Debugger") + QStringLiteral("|") + tr("Data Views"), m_data_views, opts(false));
-    dialog->register_page(bed + tr("Debugger") + QStringLiteral("|") + tr("Stepping"), m_stepping, opts(false));
-    dialog->register_page(bed + tr("Debugger") + QStringLiteral("|") + tr("Symbol Servers"), m_symbols, opts(false));
-    dialog->register_page(bed + tr("Deployment"), m_deployment, opts(true, { QStringLiteral("SFTP"), QStringLiteral("FTP") }));
-    dialog->register_page(bed + tr("Dynamic Analysis Tools"), m_dynamic, opts(false));
-    dialog->register_page(bed + tr("Dynamic Analysis Tools") + QStringLiteral("|") + tr("Profiler"), m_profiler,
-                          opts(false, { QStringLiteral("perf") }));
-    dialog->register_page(bed + tr("Dynamic Analysis Tools") + QStringLiteral("|") + tr("Sanitizers"), m_sanitizers,
-                          opts(false, { QStringLiteral("ASAN"), QStringLiteral("UBSAN") }));
-    dialog->register_page(bed + tr("Dynamic Analysis Tools") + QStringLiteral("|") + tr("Valgrind"), m_valgrind,
-                          opts(false, { QStringLiteral("memcheck") }));
-    dialog->register_page(bed + tr("Embedded Development"), m_embedded, opts(false, { QStringLiteral("OpenOCD") }));
-    dialog->register_page(bed + tr("Run Targets"), m_run_targets, opts(true, { QStringLiteral("WSL"), QStringLiteral("SSH") }));
+    extra_pages::after_makefile(dialog);
+    extra_pages::after_build_tools(dialog);
 }
 
 void c_cpp_settings_pages::register_language_pages(c_settings_dialog* dialog)
@@ -689,6 +505,7 @@ void c_cpp_settings_pages::register_language_pages(c_settings_dialog* dialog)
         o.revert = [this]() { load_include_rules(); };
         dialog->register_page(cpp + QStringLiteral("|") + tr("Order of #includes"), m_includes, o);
     }
+    extra_pages::languages(dialog);
 }
 
 // -------------------------------------------------------------------------------------------------------------

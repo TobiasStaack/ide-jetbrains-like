@@ -82,7 +82,7 @@ QString default_location()
         return configured;
     }
     const QString git = QDir::home().filePath(QStringLiteral("git"));
-    return QFileInfo(git).isDir() ? git : QDir::home().filePath(QStringLiteral("CLionProjects"));
+    return QFileInfo(git).isDir() ? git : QDir::home().filePath(QStringLiteral("TSIdeProjects"));
 }
 
 /**
@@ -116,7 +116,7 @@ QString standard_number(const QString& standard, const QString& fallback)
     return digits.isEmpty() ? fallback : digits;
 }
 
-/// main.cpp CLion writes when "Add onboarding tips" is checked (shortcuts of this IDE).
+/// main.cpp reference writes when "Add onboarding tips" is checked (shortcuts of this IDE).
 const char* const k_cpp_main_tips = R"(#include <iostream>
 
 // TIP To <b>Run</b> code, press Shift+F10 or click the ▶ icon in the gutter.
@@ -132,7 +132,6 @@ int main() {
     }
 
     return 0;
-    // TIP See CLion help at <a href="https://www.jetbrains.com/help/clion/">jetbrains.com/help/clion</a>.
 }
 )";
 
@@ -173,7 +172,7 @@ bool c_new_project_dialog::create_project(const QString& directory, const QStrin
     switch (kind)
     {
     case e_project_template::cpp_cmake:
-        // Same files CLion's "C++ Executable" template writes.
+        // Same files the reference "C++ Executable" template writes.
         ok &= write_file(directory, QStringLiteral("CMakeLists.txt"),
                          QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1)\n\n"
                                         "set(CMAKE_CXX_STANDARD %2)\n\nadd_executable(%1 main.cpp)\n")
@@ -328,7 +327,7 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
     setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(pal.window_bg.name()));
 
     auto* root = new QHBoxLayout(this);
-    // Left: template list with group headers, as in CLion.
+    // Left: template list with group headers, as in the reference.
     m_templates = new QListWidget(this);
     m_templates->setFixedWidth(240);
     m_templates->setFrameShape(QFrame::NoFrame);

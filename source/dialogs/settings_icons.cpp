@@ -18,7 +18,7 @@ namespace ts_ide::settings_icons
 {
 
 /**
- * @brief Renders an SVG resource with the stock JetBrains grey replaced by @p color.
+ * @brief Renders an SVG resource with the stock reference grey replaced by @p color.
  */
 static QPixmap render(const QString& name, int size, const QColor& color, qreal dpr)
 {
@@ -49,7 +49,7 @@ QIcon icon(const QString& name, int size)
         return *it;
     }
     QIcon result;
-    for (qreal dpr : { 1.0, 2.0 })
+    for (qreal dpr : { 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0 }) // every common Windows scale factor
     {
         result.addPixmap(render(name, size, p.icon, dpr), QIcon::Normal);
         result.addPixmap(render(name, size, p.text_disabled, dpr), QIcon::Disabled);
@@ -65,7 +65,7 @@ QToolButton* tool_button(QWidget* parent, const QString& name, const QString& ti
     button->setIconSize(QSize(16, 16));
     button->setToolTip(tip);
     button->setAutoRaise(true);
-    button->setFixedSize(26, 24);
+    button->setFixedSize(26, 26);
     return button;
 }
 
@@ -114,7 +114,7 @@ void apply_glyph_icon(QToolButton* button)
 
 void set_status(QLabel* label, bool ok, const QString& text)
 {
-    // Coloured JetBrains status glyph (green check / red cross) followed by the text, on one rich-text line.
+    // Coloured reference status glyph (green check / red cross) followed by the text, on one rich-text line.
     label->setTextFormat(Qt::RichText);
     label->setText(QStringLiteral("<img src=\":/icons/%1.svg\" width=\"12\" height=\"12\" "
                                   "style=\"vertical-align:middle\">&nbsp;%2")

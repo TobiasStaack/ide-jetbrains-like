@@ -1,6 +1,6 @@
 /**
  * @file dialogs/settings_icons.h
- * @brief JetBrains-style SVG icons and icon buttons for settings pages (list toolbars, field buttons, status lines).
+ * @brief IDE-style SVG icons and icon buttons for settings pages (list toolbars, field buttons, status lines).
  */
 #pragma once
 
@@ -26,7 +26,7 @@ QIcon icon(const QString& name, int size = 16);
  * @brief Flat 22 px toolbar button showing an SVG icon (list toolbars: + − copy ↑ ↓).
  * @param parent Parent widget.
  * @param name   Icon resource name.
- * @param tip    Tooltip (shortcut in parentheses like JetBrains: "Add (Alt+Insert)").
+ * @param tip    Tooltip (shortcut in parentheses like the reference: "Add (Alt+Insert)").
  * @return Button.
  */
 QToolButton* tool_button(QWidget* parent, const QString& name, const QString& tip);

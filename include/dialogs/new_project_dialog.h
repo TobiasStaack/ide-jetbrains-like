@@ -34,13 +34,13 @@ enum class e_project_template
 };
 
 /**
- * @brief Options of the C/C++ templates (CLion's "Language standard", "Library type", "Add onboarding tips").
+ * @brief Options of the C/C++ templates (the reference "Language standard", "Library type", "Add onboarding tips").
  */
 struct project_options_t
 {
     QString standard;           ///< "C++20", "C17" ... (empty = template default).
     bool shared_library = false; ///< Library type: shared instead of static.
-    bool onboarding_tips = true; ///< Write CLion-style TIP comments into main.
+    bool onboarding_tips = true; ///< Write TS IDE-style TIP comments into main.
 };
 
 /**
@@ -83,8 +83,8 @@ private:
     void update_options();
 
     QListWidget* m_templates = nullptr; ///< Template list (with group headers).
-    QLineEdit* m_name = nullptr;        ///< Unused (CLion derives the name from the location); kept hidden.
-    QLineEdit* m_location = nullptr;    ///< Full project directory ("…/CLionProjects/untitled").
+    QLineEdit* m_name = nullptr;        ///< Unused (TS IDE derives the name from the location); kept hidden.
+    QLineEdit* m_location = nullptr;    ///< Full project directory ("…/TSIdeProjects/untitled").
     QComboBox* m_standard = nullptr;    ///< Language standard.
     QComboBox* m_library_type = nullptr; ///< static / shared.
     QCheckBox* m_tips = nullptr;        ///< Add onboarding tips.

@@ -311,7 +311,7 @@ private:
      */
     bool handle_editor_action(const QString& id);
     /**
-     * @brief CLion C/C++ editor actions (Switch Header/Source, Generate popup, Document, Show Assembly ...).
+     * @brief reference C/C++ editor actions (Switch Header/Source, Generate popup, Document, Show Assembly ...).
      * @param id     Action id.
      * @param editor Current editor.
      * @return True if handled.

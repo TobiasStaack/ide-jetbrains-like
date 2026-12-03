@@ -2,6 +2,7 @@
  * @file dialogs/settings_pages_tools.cpp
  * @brief Settings › Tools: group page, Actions on Save, External Tools and Terminal.
  */
+#include "dialogs/settings_pages_misc.h"
 #include "settings_pages_binder.h"
 #include "dialogs/settings_pages_extra.h"
 #include "dialogs/settings_dialog.h"
@@ -90,37 +91,65 @@ QWidget* make_actions_on_save_page(const binder_ptr& b)
     tree->setRootIsDecorated(false);
     tree->setStyleSheet(QStringLiteral("QTreeWidget { border: 1px solid %1; }").arg(pal.separator.name()));
 
-    auto add = [&](const QString& text, const QString& key, const QString& comment, bool enabled)
+    // Rows as in the reference (capture 320): check box (or plain text for integrations that are off), grey comment below,
+    // option links on the right, "Any save" in the second column.
+    auto add = [&](const QString& text, const QString& key, const QString& comment, const QString& links,
+                   bool has_box)
     {
         auto* item = new QTreeWidgetItem(tree);
         auto* cell = new QWidget(tree);
         auto* h = new QHBoxLayout(cell);
-        h->setContentsMargins(4, 2, 4, 2);
-        auto* box = new QCheckBox(text, cell);
-        box->setEnabled(enabled);
-        if (!key.isEmpty())
+        h->setContentsMargins(4, 4, 8, 4);
+        auto* col = new QVBoxLayout();
+        col->setSpacing(1);
+        if (has_box)
         {
-            b->check(box, key, false);
+            auto* box = new QCheckBox(text, cell);
+            box->setEnabled(!key.isEmpty());
+            if (!key.isEmpty())
+            {
+                b->check(box, key, false);
+            }
+            col->addWidget(box);
         }
-        h->addWidget(box);
+        else
+        {
+            auto* label = new QLabel(text, cell);
+            label->setContentsMargins(settings_ui::k_checkbox_indent - 4, 0, 0, 0);
+            col->addWidget(label);
+        }
         if (!comment.isEmpty())
         {
-            auto* c = new QLabel(comment, cell);
-            c->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
-            h->addWidget(c);
+            QLabel* c = settings_ui::comment_label(comment, cell, settings_ui::k_checkbox_indent - 4);
+            col->addWidget(c);
         }
+        h->addLayout(col);
         h->addStretch(1);
+        if (!links.isEmpty())
+        {
+            auto* l = new QLabel(links, cell);
+            l->setStyleSheet(QStringLiteral("color: %1;").arg(pal.link.name()));
+            h->addWidget(l);
+        }
         tree->setItemWidget(item, 0, cell);
-        item->setText(1, enabled ? QObject::tr("Any save") : QString());
+        item->setText(1, QObject::tr("Any save"));
         item->setForeground(1, pal.text_muted);
-        item->setSizeHint(0, QSize(0, 28));
+        item->setSizeHint(0, QSize(0, comment.isEmpty() ? 32 : 40));
     };
-    add(QObject::tr("Reformat code"), QStringLiteral("on_save/reformat"), QObject::tr("All file types · Whole file"), true);
-    add(QObject::tr("Optimize imports"), QStringLiteral("on_save/optimize_imports"), QObject::tr("All file types"), false);
-    add(QObject::tr("Rearrange code"), QString(), QString(), false);
-    add(QObject::tr("Run code cleanup"), QString(), QObject::tr("Applies fixes from the code cleanup inspections"), false);
-    add(QObject::tr("Upload to default server"), QString(), QObject::tr("Default server is not configured"), false);
-    add(QObject::tr("Update copyright notice"), QString(), QObject::tr("No copyright is configured"), false);
+    add(QObject::tr("Reformat code"), QStringLiteral("on_save/reformat"), QString(),
+        QObject::tr("All file types ▾    Whole file ▾"), true);
+    add(QObject::tr("Optimize imports"), QStringLiteral("on_save/optimize_imports"), QString(),
+        QObject::tr("All file types ▾"), true);
+    add(QObject::tr("Rearrange code"), QStringLiteral("on_save/rearrange"), QString(), QString(), true);
+    add(QObject::tr("Run code cleanup"), QStringLiteral("on_save/cleanup"),
+        QObject::tr("Applies fixes from the code cleanup inspections"), QObject::tr("Project Profile ▾"), true);
+    add(QObject::tr("Run stylelint --fix"), QString(), QObject::tr("Stylelint integration disabled"), QString(), false);
+    add(QObject::tr("Run eslint --fix"), QString(), QObject::tr("ESLint integration disabled"), QString(), false);
+    add(QObject::tr("Run Prettier"), QString(), QObject::tr("Prettier integration disabled"), QString(), false);
+    add(QObject::tr("Upload to default server"), QStringLiteral("on_save/upload"),
+        QObject::tr("Default server is not configured"), QString(), true);
+    add(QObject::tr("Update copyright notice"), QString(), QObject::tr("No copyright is configured"),
+        QObject::tr("Configure..."), false);
     v->addWidget(tree, 1);
     auto* autosave = new QLabel(QStringLiteral("<a href='x' style='color:%1;text-decoration:none'>%2</a>")
                                     .arg(pal.link.name(), QObject::tr("Configure autosave options...")),
@@ -162,7 +191,7 @@ bool edit_tool(external_tool_t& tool, QWidget* parent, bool create)
                       settings_ui::browse_field(&directory, QObject::tr("Working Directory"), true, &dialog));
     directory->setText(tool.working_directory);
     v->addLayout(tool_form);
-    // Macro insertion like JetBrains' "Insert Macro..." buttons.
+    // Macro insertion like the reference' "Insert Macro..." buttons.
     auto* macros = new QToolButton(&dialog);
     macros->setText(QObject::tr("Insert Macro..."));
     macros->setPopupMode(QToolButton::InstantPopup);
@@ -548,6 +577,7 @@ void register_tools_pages(c_settings_dialog* dialog, const QString& project_root
     group.description = QObject::tr("Configure integration with third-party applications, specify the SSH Terminal "
                                     "connection settings, manage server certificates and tasks, configure diagrams "
                                     "layout, etc.");
+    group.project_level = true;
     dialog->register_page(tools, nullptr, group);
 
     auto save_binder = std::make_shared<c_settings_binder>();
@@ -558,9 +588,13 @@ void register_tools_pages(c_settings_dialog* dialog, const QString& project_root
     dialog->register_page(tools + QStringLiteral("|") + QObject::tr("Actions on Save"),
                           make_actions_on_save_page(save_binder), save_options);
 
+    extra_pages::tools_before_external(dialog);
+
     settings_page_options_t ext_options;
     QWidget* ext = make_external_tools_page(ext_options);
     dialog->register_page(tools + QStringLiteral("|") + QObject::tr("External Tools"), ext, ext_options);
+
+    extra_pages::tools_before_terminal(dialog);
 
     auto term_binder = std::make_shared<c_settings_binder>();
     settings_page_options_t term_options;
@@ -570,6 +604,7 @@ void register_tools_pages(c_settings_dialog* dialog, const QString& project_root
     bind_options(term_options, term_binder);
     dialog->register_page(tools + QStringLiteral("|") + QObject::tr("Terminal"), make_terminal_page(term_binder, project_root),
                           term_options);
+    extra_pages::tools_after_terminal(dialog);
 }
 
 } // namespace ts_ide::settings_pages

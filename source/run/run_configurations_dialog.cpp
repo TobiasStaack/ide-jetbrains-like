@@ -276,7 +276,7 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     m_form->addRow(tr("Configurations:"), m_compound);
     page->addLayout(m_form);
 
-    // CLion's option block for native applications.
+    // the reference option block for native applications.
     m_native_box = new QWidget(m_form_page);
     auto* native = new QVBoxLayout(m_native_box);
     native->setContentsMargins(0, 6, 0, 0);
@@ -293,8 +293,7 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     native->addWidget(m_admin);
     native->addWidget(m_external);
     native->addWidget(m_emulate);
-    auto* limitations = new QLabel(QStringLiteral("<a href=\"https://www.jetbrains.com/help/clion/run-debug-configuration.html\" "
-                                                  "style=\"color:%1; text-decoration:none;\">%2 ↗</a>")
+    auto* limitations = new QLabel(QStringLiteral("%2 ↗")
                                        .arg(pal.link.name(), tr("Limitations")),
                                    m_native_box);
     limitations->setOpenExternalLinks(true);
@@ -867,7 +866,7 @@ void c_run_configurations_dialog::store_form()
         scratch.set_configurations(m_items);
         command = scratch.command_line(c, m_root, QStringLiteral("<build project>"), error);
     }
-    // CLion's validation line under the form.
+    // the reference validation line under the form.
     if (m_templates)
     {
         m_error->clear();

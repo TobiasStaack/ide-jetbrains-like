@@ -71,8 +71,8 @@ QString run_capture(const QString& program, const QStringList& arguments, int ti
     return QString::fromLocal8Bit(process.readAllStandardOutput() + process.readAllStandardError());
 }
 
-/** @brief CLion's own bundled tools (when CLion is installed), used like CLion's "Bundled" entries. */
-QString clion_directory()
+/** @brief the reference IDE's own bundled tools (when reference IDE is installed), used like the reference IDE's "Bundled" entries. */
+QString bundled_tools_directory()
 {
 #ifdef _WIN32
     const QStringList roots = { qEnvironmentVariable("LOCALAPPDATA") + QStringLiteral("/Programs/CLion"),
@@ -84,11 +84,11 @@ QString clion_directory()
             return root;
         }
     }
-    QDir jetbrains(qEnvironmentVariable("ProgramFiles") + QStringLiteral("/JetBrains"));
-    const QStringList entries = jetbrains.entryList({ QStringLiteral("CLion*") }, QDir::Dirs, QDir::Name);
+    QDir vendor(qEnvironmentVariable("ProgramFiles") + QStringLiteral("/JetBrains"));
+    const QStringList entries = vendor.entryList({ QStringLiteral("CLion*") }, QDir::Dirs, QDir::Name);
     if (!entries.isEmpty())
     {
-        return jetbrains.filePath(entries.last());
+        return vendor.filePath(entries.last());
     }
 #endif
     return {};
@@ -293,10 +293,10 @@ static QString find_mingw()
     {
         candidates << QFileInfo(gxx).dir().absolutePath() + QStringLiteral("/..");
     }
-    const QString clion = clion_directory();
-    if (!clion.isEmpty())
+    const QString bundled = bundled_tools_directory();
+    if (!bundled.isEmpty())
     {
-        candidates << clion + QStringLiteral("/bin/mingw");
+        candidates << bundled + QStringLiteral("/bin/mingw");
     }
     candidates << QStringLiteral("C:/msys64/ucrt64") << QStringLiteral("C:/msys64/mingw64")
                << QStringLiteral("C:/mingw64") << QStringLiteral("C:/MinGW");
@@ -343,7 +343,7 @@ std::vector<toolchain_t> c_toolchains::detect()
 {
     std::vector<toolchain_t> list;
 #ifdef _WIN32
-    // CLion's order: MinGW is the default when available, then Visual Studio.
+    // the reference IDE's order: MinGW is the default when available, then Visual Studio.
     if (!find_mingw().isEmpty())
     {
         list.push_back(create(e_toolchain_kind::mingw));
@@ -382,14 +382,14 @@ QString c_toolchains::cmake_program(const toolchain_t& t)
         return t.cmake;
     }
     QStringList candidates;
-    const QString clion = clion_directory();
+    const QString bundled = bundled_tools_directory();
     if (t.kind == e_toolchain_kind::visual_studio && !t.toolset.isEmpty())
     {
         candidates << vs_cmake_dir(t.toolset) + QStringLiteral("/CMake/bin/cmake.exe");
     }
-    if (!clion.isEmpty())
+    if (!bundled.isEmpty())
     {
-        candidates << clion + QStringLiteral("/bin/cmake/win/x64/bin/cmake.exe");
+        candidates << bundled + QStringLiteral("/bin/cmake/win/x64/bin/cmake.exe");
     }
     candidates << QStandardPaths::findExecutable(QStringLiteral("cmake"));
 #ifdef _WIN32
@@ -410,10 +410,10 @@ QString c_toolchains::build_tool(const toolchain_t& t)
     {
         candidates << vs_cmake_dir(t.toolset) + QStringLiteral("/Ninja/ninja.exe");
     }
-    const QString clion = clion_directory();
-    if (!clion.isEmpty())
+    const QString bundled = bundled_tools_directory();
+    if (!bundled.isEmpty())
     {
-        candidates << clion + QStringLiteral("/bin/ninja/win/x64/ninja.exe");
+        candidates << bundled + QStringLiteral("/bin/ninja/win/x64/ninja.exe");
     }
     candidates << QStandardPaths::findExecutable(QStringLiteral("ninja"));
     if (t.kind == e_toolchain_kind::mingw && !t.toolset.isEmpty())
@@ -836,7 +836,7 @@ QString c_cmake::default_generator(const toolchain_t& toolchain)
 
 QStringList c_cmake::generators()
 {
-    // CLion's "Supported generators" section.
+    // the reference IDE's "Supported generators" section.
     return { QStringLiteral("Ninja"),
              QStringLiteral("Ninja Multi-Config"),
              QStringLiteral("Unix Makefiles"),

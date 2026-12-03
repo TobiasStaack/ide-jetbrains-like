@@ -1,6 +1,6 @@
 /**
  * @file cmake/cmake_model.h
- * @brief CLion's CMake project model: toolchains (global), CMake profiles (per project), the CMake File API
+ * @brief the reference CMake project model: toolchains (global), CMake profiles (per project), the CMake File API
  *        and the command lines derived from them.
  */
 #pragma once
@@ -18,7 +18,7 @@ namespace ts_ide
 inline constexpr const char* k_let_cmake_decide = "<let cmake decide>";
 
 /**
- * @brief Kind of a toolchain, as in CLion's "+" menu of Settings → Toolchains.
+ * @brief Kind of a toolchain, as in the reference' "+" menu of Settings → Toolchains.
  */
 enum class e_toolchain_kind
 {
@@ -34,7 +34,7 @@ enum class e_toolchain_kind
 /**
  * @brief One toolchain (Settings → Build, Execution, Deployment → Toolchains).
  *
- * Empty tool fields mean "detect automatically" (CLion's grey "Detected: ..." placeholder).
+ * Empty tool fields mean "detect automatically" (the reference grey "Detected: ..." placeholder).
  */
 struct toolchain_t
 {
@@ -61,7 +61,7 @@ struct toolchain_t
     static QString kind_icon(e_toolchain_kind kind);
     /** @return True when the kind is implemented (others are listed but disabled). */
     static bool kind_supported(e_toolchain_kind kind);
-    /** @return Kinds in CLion's "+" menu order. */
+    /** @return Kinds in the reference "+" menu order. */
     static std::vector<e_toolchain_kind> all_kinds();
 };
 

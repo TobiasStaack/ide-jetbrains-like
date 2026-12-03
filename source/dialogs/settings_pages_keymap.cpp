@@ -478,6 +478,8 @@ void register_keymap_page(c_settings_dialog* dialog)
             add_entries(vcs, menu_top.entries);
         }
     }
+    // TODO: only "Editor Actions" and "Main Menu" were visible in the reference capture; the root folders below follow the
+    // reference keymap structure but were not verified.
     add_folder(nullptr, QObject::tr("External Build Systems"));
     add_folder(nullptr, QObject::tr("Macros"));
     add_folder(nullptr, QObject::tr("Quick Lists"));
@@ -714,7 +716,6 @@ void register_keymap_page(c_settings_dialog* dialog)
     settings_page_options_t o;
     o.keywords = state->names.values();
     o.keywords << QObject::tr("shortcut") << QObject::tr("keyboard") << QObject::tr("hotkey");
-    o.description = QObject::tr("Configure keyboard shortcuts.");
     auto serialize = [state, combo]()
     {
         QStringList parts { combo->currentText() };

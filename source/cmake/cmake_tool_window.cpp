@@ -275,7 +275,7 @@ void c_cmake_tool_window::append(const QString& profile, const QString& text, bo
     const palette_t& pal = get_palette();
     const QColor red(0xf7, 0x54, 0x64);
     const QColor yellow(0xd6, 0xae, 0x58);
-    // Colour per line like CLion: "CMake Error ..." blocks red, warnings yellow, rest normal.
+    // Colour per line like the reference: "CMake Error ..." blocks red, warnings yellow, rest normal.
     static thread_local QHash<c_console_view*, QColor> block_color;
     const QStringList lines = text.split(QLatin1Char('\n'));
     for (int i = 0; i < lines.size(); ++i)
@@ -301,7 +301,7 @@ void c_cmake_tool_window::append(const QString& profile, const QString& text, bo
         c->append_text(line, color);
         if (line.startsWith(QLatin1String("CMake Error")))
         {
-            // Profile badge like CLion's grey "Debug" chip.
+            // Profile badge like the reference' grey "Debug" chip.
             c->append_text(QStringLiteral("  ") + profile, pal.text_muted);
         }
         if (i + 1 < lines.size())

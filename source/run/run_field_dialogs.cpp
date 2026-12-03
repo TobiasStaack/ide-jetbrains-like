@@ -64,7 +64,7 @@ void open_expanded(QLineEdit* edit, const QString& title)
     dialog.resize(560, 260);
     auto* v = new QVBoxLayout(&dialog);
     auto* text = new QPlainTextEdit(&dialog);
-    // One argument per line, like CLion's expanded editor.
+    // One argument per line, like the reference' expanded editor.
     text->setPlainText(edit->text());
     v->addWidget(text);
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);

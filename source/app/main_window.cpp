@@ -472,7 +472,7 @@ private:
 
 void c_main_window::show_project_menu(const QPoint& global_pos)
 {
-    // Same structure as IntelliJ/CLion's project widget popup.
+    // Same structure as IntelliJ/the reference project widget popup.
     QMenu* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addAction(c_icon_painter::make_icon(e_icon::plus), tr("New Project..."), this,

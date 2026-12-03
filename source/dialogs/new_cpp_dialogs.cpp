@@ -63,11 +63,11 @@ void collect_cmake_files(const QString& directory, QStringList& out, int depth =
 }
 
 /**
- * @brief Include guard name like CLion: <PROJECT>_<FILE>_<EXT>.
+ * @brief Include guard name like the reference: <PROJECT>_<FILE>_<EXT>.
  */
 QString include_guard(const QString& project_root, const QString& file)
 {
-    // Settings > C/C++ > Code Generation > Header guard pattern (CLion default ${PROJECT_NAME}_${FILE_NAME}_${EXT}).
+    // Settings > C/C++ > Code Generation > Header guard pattern (reference default ${PROJECT_NAME}_${FILE_NAME}_${EXT}).
     QString guard = cpp_codegen_t::load().guard_pattern;
     if (guard.trimmed().isEmpty())
     {
@@ -272,7 +272,7 @@ c_new_cpp_dialog::c_new_cpp_dialog(e_new_cpp_kind kind, const QString& directory
     {
         auto* item = new QListWidgetItem(target.name, m_target_list);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-        // CLion pre-selects the target whose CMakeLists.txt is closest above the directory.
+        // reference pre-selects the target whose CMakeLists.txt is closest above the directory.
         const QString dir = QFileInfo(target.cmake_file).absolutePath();
         const bool near = directory == dir || directory.startsWith(dir + QLatin1Char('/'));
         item->setCheckState(near && m_targets.size() == 1 ? Qt::Checked : Qt::Unchecked);
@@ -346,7 +346,7 @@ QStringList c_new_cpp_dialog::planned_files() const
     {
         return files;
     }
-    // A typed extension wins over the combo, like in CLion.
+    // A typed extension wins over the combo, like in reference.
     const bool has_ext = !QFileInfo(name).suffix().isEmpty();
     files << dir.filePath(has_ext ? name : name + type);
     if (m_kind == e_new_cpp_kind::source_file && m_with_header->isChecked())

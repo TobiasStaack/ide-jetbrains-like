@@ -1,6 +1,6 @@
 /**
  * @file dialogs/settings_dialog.h
- * @brief IDE settings: persisted values and the JetBrains-style "Settings" dialog.
+ * @brief IDE settings: persisted values and the IDE-style "Settings" dialog.
  */
 #pragma once
 
@@ -73,7 +73,7 @@ struct settings_page_options_t
 };
 
 /**
- * @brief Modal settings dialog with a searchable category tree, like IntelliJ / CLion.
+ * @brief Modal settings dialog with a searchable category tree, like IntelliJ / reference.
  *
  * Pages are registered by path ("Build, Execution, Deployment|CMake"); missing parents become group nodes that
  * show a description and links to their children. Modified pages are drawn in the link colour, the header offers

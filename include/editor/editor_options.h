@@ -20,7 +20,7 @@ struct editor_options_t
 {
     // Font
     QString font_family = QStringLiteral("JetBrains Mono"); ///< Editor font family.
-    double font_size = 13.0;                               ///< Size in points as shown by CLion (px here).
+    double font_size = 13.0;                               ///< Size in points as shown by TS IDE (px here).
     double line_height = 1.2;                              ///< Line height factor.
     bool ligatures = false;                                ///< Enable ligatures.
 

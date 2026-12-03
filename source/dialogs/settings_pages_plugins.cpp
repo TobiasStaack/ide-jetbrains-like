@@ -1,6 +1,6 @@
 /**
  * @file dialogs/settings_pages_plugins.cpp
- * @brief Settings › Plugins: Marketplace / Installed tabs, plugin list with toggles and a detail pane.
+ * @brief Settings › Plugins (reference 2026.3 layout): search, "Bundled" / "Suggested" list with toggles and a detail pane.
  *
  * "Plugins" are the IDE's bundled modules: the core components (always on) and one language server integration
  * per language, which can be switched off (c_lsp_manager then does not start it).
@@ -294,16 +294,9 @@ void register_plugins_page(c_settings_dialog* dialog)
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
 
-    // Header: Marketplace | Installed tabs · search · gear.
+    // Header: search · gear (reference 2026.3 has no Marketplace / Installed tabs any more).
     auto* header = new QHBoxLayout();
     header->setContentsMargins(0, 0, 0, 8);
-    auto* tabs = new QTabBar(page);
-    tabs->addTab(QObject::tr("Marketplace"));
-    tabs->addTab(QObject::tr("Installed"));
-    tabs->setCurrentIndex(1);
-    tabs->setDrawBase(false);
-    tabs->setExpanding(false);
-    header->addWidget(tabs);
     auto* search = new QLineEdit(page);
     search->setPlaceholderText(QObject::tr("Search all plugins"));
     search->setClearButtonEnabled(true);
@@ -364,6 +357,8 @@ void register_plugins_page(c_settings_dialog* dialog)
     auto* detail_tabs = new QTabBar(details);
     detail_tabs->addTab(QObject::tr("Overview"));
     detail_tabs->addTab(QObject::tr("What's New"));
+    detail_tabs->addTab(QObject::tr("Reviews"));
+    detail_tabs->setTabEnabled(2, false);
     detail_tabs->addTab(QObject::tr("Additional Info"));
     detail_tabs->setDrawBase(false);
     detail_tabs->setExpanding(false);
@@ -395,7 +390,8 @@ void register_plugins_page(c_settings_dialog* dialog)
         right->setCurrentIndex(1);
         const plugin_t& p = state->plugins[static_cast<size_t>(idx)];
         name->setText(p.name);
-        vendor->setText(p.vendor);
+        vendor->setText(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
+                            .arg(pal.link.name(), QObject::tr("Plugin homepage ↗")));
         version->setText(p.version);
         const bool on = !state->disabled.contains(p.key);
         if (!p.installed)
@@ -413,7 +409,7 @@ void register_plugins_page(c_settings_dialog* dialog)
         case 1:
             browser->setHtml(QObject::tr("<p>No change notes for this version.</p>"));
             break;
-        case 2:
+        case 3:
             browser->setHtml(QStringLiteral("<p><b>%1</b> %2</p><p><b>%3</b> %4</p>")
                                  .arg(QObject::tr("Vendor:"), p.vendor.toHtmlEscaped(), QObject::tr("Status:"),
                                       p.installed ? (on ? QObject::tr("Enabled") : QObject::tr("Disabled"))
@@ -430,7 +426,6 @@ void register_plugins_page(c_settings_dialog* dialog)
         const int keep = current_index();
         list->clear();
         const QString text = search->text().trimmed();
-        const bool marketplace = tabs->currentIndex() == 0;
         auto matches = [&](const plugin_t& p)
         { return text.isEmpty() || p.name.contains(text, Qt::CaseInsensitive) || p.key.contains(text, Qt::CaseInsensitive); };
         auto add_section = [&](const QString& title, const std::vector<int>& indices)
@@ -453,7 +448,7 @@ void register_plugins_page(c_settings_dialog* dialog)
                 }
             }
         };
-        std::vector<int> bundled, servers, suggested;
+        std::vector<int> bundled, suggested;
         for (size_t i = 0; i < state->plugins.size(); ++i)
         {
             const plugin_t& p = state->plugins[i];
@@ -461,31 +456,10 @@ void register_plugins_page(c_settings_dialog* dialog)
             {
                 continue;
             }
-            if (marketplace)
-            {
-                if (!p.installed)
-                {
-                    suggested.push_back(static_cast<int>(i));
-                }
-            }
-            else if (!p.toggleable)
-            {
-                bundled.push_back(static_cast<int>(i));
-            }
-            else if (p.installed)
-            {
-                servers.push_back(static_cast<int>(i));
-            }
+            (p.installed ? bundled : suggested).push_back(static_cast<int>(i));
         }
-        if (marketplace)
-        {
-            add_section(QObject::tr("Suggested"), suggested);
-        }
-        else
-        {
-            add_section(QObject::tr("Bundled"), bundled);
-            add_section(QObject::tr("Language Servers"), servers);
-        }
+        add_section(QObject::tr("Bundled"), bundled);
+        add_section(QObject::tr("Suggested"), suggested);
         if (!list->currentItem())
         {
             for (int i = 0; i < list->count(); ++i)
@@ -544,7 +518,6 @@ void register_plugins_page(c_settings_dialog* dialog)
     QObject::connect(list, &QListWidget::currentRowChanged, page, [=]() { show_details(); });
     QObject::connect(detail_tabs, &QTabBar::currentChanged, page, [=]() { show_details(); });
     QObject::connect(search, &QLineEdit::textChanged, page, [=]() { populate(); });
-    QObject::connect(tabs, &QTabBar::currentChanged, page, [=]() { populate(); });
     QObject::connect(disable_all, &QAction::triggered, page,
                      [=]()
                      {
@@ -568,7 +541,6 @@ void register_plugins_page(c_settings_dialog* dialog)
     populate();
 
     settings_page_options_t o;
-    o.description = QObject::tr("Manage bundled plugins and language server integrations.");
     for (const plugin_t& p : state->plugins)
     {
         o.keywords << p.name;

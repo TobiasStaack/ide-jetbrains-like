@@ -437,7 +437,7 @@ e_dir_mark c_project_view::own_mark(const QString& path) const
     {
         return *it;
     }
-    // CLion excludes its build directories automatically.
+    // reference excludes its build directories automatically.
     const QFileInfo info(path);
     if (info.absolutePath() == m_root && info.fileName().startsWith(QLatin1String("cmake-build-")))
     {
@@ -532,7 +532,7 @@ void c_project_view::apply_vcs_color(QTreeWidgetItem* item) const
     }
     else if (!path.isEmpty() && mark_of(path) == e_dir_mark::excluded)
     {
-        color = QColor(0xd6, 0x9a, 0x6b); // excluded roots, like CLion's cmake-build-* directories
+        color = QColor(0xd6, 0x9a, 0x6b); // excluded roots, like the reference' cmake-build-* directories
     }
     else if (std::any_of(m_ignored.begin(), m_ignored.end(), [&path](const QString& ignored)
                          { return path == ignored || path.startsWith(ignored + QLatin1Char('/')); }))

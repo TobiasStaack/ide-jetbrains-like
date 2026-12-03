@@ -2,7 +2,7 @@
  * @file dialogs/settings_pages_appearance.h
  * @brief "Appearance & Behavior" settings pages (Appearance, Accessibility, Menus and Toolbars, System Settings
  *        with its children, File Colors, Scopes, Notifications, Quick Lists, Required Plugins, Trusted Locations,
- *        Path Variables, Presentation Assistant) laid out like CLion.
+ *        Path Variables, Presentation Assistant) laid out like the reference.
  */
 #pragma once
 
@@ -25,7 +25,7 @@ struct settings_page_options_t;
 /**
  * @brief Reads an IDE option stored by the settings pages (QSettings "ts-ide").
  * @param key      Key such as "system/confirm_exit".
- * @param fallback Default value (the CLion default).
+ * @param fallback Default value (the reference default).
  * @return Stored value or @p fallback.
  */
 QVariant ide_option(const QString& key, const QVariant& fallback = {});

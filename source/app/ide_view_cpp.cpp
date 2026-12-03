@@ -1,6 +1,6 @@
 /**
  * @file app/ide_view_cpp.cpp
- * @brief c_ide_view: CLion C/C++ editor actions and the "does not belong to any project target" banner.
+ * @brief c_ide_view: reference C/C++ editor actions and the "does not belong to any project target" banner.
  */
 #include "app/cpp_actions.h"
 #include "app/ide_view.h"
@@ -129,7 +129,7 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
     }
     else if (id == QLatin1String("navigate.file_path"))
     {
-        // CLion's "File Path" popup: every parent directory; choosing one opens it in the file manager.
+        // the reference "File Path" popup: every parent directory; choosing one opens it in the file manager.
         QMenu* menu = new QMenu(this);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         QFileInfo info(editor->file_path());
@@ -227,7 +227,7 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
     }
     else if (id == QLatin1String("code.generate_popup"))
     {
-        // CLion's "Generate" popup (Alt+Insert) for C++.
+        // the reference "Generate" popup (Alt+Insert) for C++.
         const bool in_class = !cpp_enclosing_class(editor).isEmpty();
         QMenu* menu = new QMenu(this);
         menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -332,7 +332,7 @@ void c_ide_view::update_target_banner(c_code_editor* editor)
         editor->set_banner(QString());
         return;
     }
-    // Only sources inside the project tree, and only when a compile database exists (as CLion after a reload).
+    // Only sources inside the project tree, and only when a compile database exists (as reference after a reload).
     if (QDir(m_root).relativeFilePath(path).startsWith(QLatin1String("..")))
     {
         editor->set_banner(QString());

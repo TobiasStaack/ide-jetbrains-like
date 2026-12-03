@@ -206,7 +206,7 @@ void c_cmake_service::reload_settings()
     }
     else if (is_cmake_project())
     {
-        // Profile options may have changed: reconfigure like CLion does after Apply.
+        // Profile options may have changed: reconfigure like the reference does after Apply.
         reload_project();
     }
 }

@@ -1,6 +1,6 @@
 /**
  * @file app/cpp_actions.h
- * @brief CLion-style C/C++ editor actions that work on plain text and the CMake build tree:
+ * @brief IDE-style C/C++ editor actions that work on plain text and the CMake build tree:
  *        Switch Header/Source, Generate popup, Document, Show Assembly, target membership.
  */
 #pragma once
@@ -17,7 +17,7 @@ namespace ts_ide
 class c_code_editor;
 
 /**
- * @brief Kinds offered by CLion's "Generate" (Alt+Insert) popup.
+ * @brief Kinds offered by the reference "Generate" (Alt+Insert) popup.
  */
 enum class e_cpp_generate
 {

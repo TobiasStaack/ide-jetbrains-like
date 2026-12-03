@@ -1,6 +1,6 @@
 /**
  * @file views/project_menu.h
- * @brief Builds the project tree context menu like CLion's (depends on what was right-clicked).
+ * @brief Builds the project tree context menu like the reference' (depends on what was right-clicked).
  */
 #pragma once
 
@@ -35,7 +35,7 @@ struct project_menu_context_t
     bool cmake_project = false; ///< The project has a top-level CMakeLists.txt.
     bool runnable_file = false; ///< "Run File" applies (script / single-file program).
     bool has_editor = false;    ///< A file is open in the editor (Compare File with Editor).
-    QString run_target;         ///< Target of the run configuration CLion would offer ("Run 'x'").
+    QString run_target;         ///< Target of the run configuration TS IDE would offer ("Run 'x'").
     e_dir_mark mark = e_dir_mark::none; ///< Current mark of the path.
 };
 

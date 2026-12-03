@@ -88,7 +88,7 @@ QWidget* with_browse(QWidget* parent, QWidget* field, bool directory, const std:
     return row;
 }
 
-/** @brief CLion's status line under Toolset / CMake: green check + "Version: x" or red cross + "Not found". */
+/** @brief the reference status line under Toolset / CMake: green check + "Version: x" or red cross + "Not found". */
 void show_version(QLabel* label, const QString& version)
 {
     if (version.isEmpty())
@@ -762,7 +762,7 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
             [this]()
             {
                 store_form();
-                // CLion creates the next standard profile: Debug → Release → RelWithDebInfo → MinSizeRel.
+                // reference creates the next standard profile: Debug → Release → RelWithDebInfo → MinSizeRel.
                 static const QStringList standard = { QStringLiteral("Debug"), QStringLiteral("Release"),
                                                       QStringLiteral("RelWithDebInfo"), QStringLiteral("MinSizeRel") };
                 QStringList taken;
@@ -1050,7 +1050,7 @@ void c_cmake_profiles_page::refresh_placeholders()
     m_generator->setCurrentIndex(gi < 0 ? 0 : gi);
     m_loading = was_loading;
 
-    // CMake options placeholder: the effective command line, like CLion's greyed text.
+    // CMake options placeholder: the effective command line, like the reference' greyed text.
     cmake_profile_t shown = p;
     shown.options.clear();
     QStringList args = c_cmake::configure_arguments(shown, tc, m_root);

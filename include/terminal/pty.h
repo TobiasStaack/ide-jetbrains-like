@@ -1,6 +1,6 @@
 /**
  * @file terminal/pty.h
- * @brief Pseudo terminal running the user's login shell (like JetBrains' JediTerm / pty4j).
+ * @brief Pseudo terminal running the user's login shell (like the reference' JediTerm / pty4j).
  */
 #pragma once
 

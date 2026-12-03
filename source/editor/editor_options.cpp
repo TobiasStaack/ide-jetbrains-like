@@ -463,7 +463,7 @@ QString render_text(const QString& text, const QMap<QString, QString>& variables
         vars.insert(QStringLiteral("HEADER_COMMENTS"), QStringLiteral("true"));
     }
     QString out = render_impl(text, vars, 0);
-    // Velocity leaves blank lines where directives were; collapse runs of 3+ newlines like CLion's output.
+    // Velocity leaves blank lines where directives were; collapse runs of 3+ newlines like the reference' output.
     static const QRegularExpression blank(QStringLiteral("\n{3,}"));
     out.replace(blank, QStringLiteral("\n\n"));
     while (out.startsWith(QLatin1Char('\n')))

@@ -1,6 +1,6 @@
 /**
  * @file run/run_field_dialogs.h
- * @brief Helper dialogs used by CLion-style form fields: "Environment Variables", "Macros" and the
+ * @brief Helper dialogs used by IDE-style form fields: "Environment Variables", "Macros" and the
  *        expanded multi-line editor.
  */
 #pragma once
@@ -78,7 +78,7 @@ QString expand_macros(const QString& text);
 QWidget* attach_expand_button(QLineEdit* edit, const QString& title);
 
 /**
- * @brief Wraps a line edit with "+" (insert macro) and expand buttons, like CLion's argument fields.
+ * @brief Wraps a line edit with "+" (insert macro) and expand buttons, like the reference' argument fields.
  * @param edit  Field.
  * @param title Editor title.
  * @return Row widget.

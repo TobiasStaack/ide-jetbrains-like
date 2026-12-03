@@ -1,6 +1,6 @@
 /**
  * @file cmake/cmake_settings_pages.h
- * @brief Settings pages "Build, Execution, Deployment → Toolchains" and "→ CMake", modelled on CLion.
+ * @brief Settings pages "Build, Execution, Deployment → Toolchains" and "→ CMake", modelled on reference.
  */
 #pragma once
 
@@ -21,7 +21,7 @@ namespace ts_ide
 {
 
 /**
- * @brief Small list toolbar (+ − copy ↑ ↓) used above CLion's master lists.
+ * @brief Small list toolbar (+ − copy ↑ ↓) used above the reference master lists.
  */
 struct list_toolbar_t
 {
@@ -103,7 +103,7 @@ private:
 };
 
 /**
- * @brief "CMake" page: reload option and profile list with CLion's profile form.
+ * @brief "CMake" page: reload option and profile list with the reference profile form.
  */
 class c_cmake_profiles_page : public QWidget
 {

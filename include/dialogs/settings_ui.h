@@ -1,6 +1,6 @@
 /**
  * @file dialogs/settings_ui.h
- * @brief Building blocks for settings pages in the JetBrains look (titled separators, grey comments,
+ * @brief Building blocks for settings pages in the reference look (titled separators, grey comments,
  *        browse / expandable fields, form spacing).
  */
 #pragma once
@@ -16,14 +16,14 @@ class QWidget;
 namespace ts_ide::settings_ui
 {
 
-/** @brief Height of one form row in JetBrains settings pages (logical px). */
+/** @brief Height of one form row in reference settings pages (logical px). */
 constexpr int k_row_height = 30;
 
 /** @brief Left indent of a comment below a check box (indicator + gap). */
 constexpr int k_checkbox_indent = 24;
 
 /**
- * @brief Creates a form layout with the JetBrains spacing (label column left aligned, 30 px rows).
+ * @brief Creates a form layout with the reference spacing (label column left aligned, 30 px rows).
  * @return New, unparented layout.
  */
 QFormLayout* form_layout();
@@ -75,5 +75,12 @@ QWidget* browse_field(QLineEdit** out, const QString& dialog_title, bool directo
  * @return Container widget.
  */
 QWidget* expandable_field(QLineEdit** out, const QString& dialog_title, QWidget* parent = nullptr);
+
+/**
+ * @brief Applies reference spacing metrics to a settings page: page margins, 8 px between form rows,
+ *        12 px label gap, at least 4 px between stacked options. Explicitly larger values are kept.
+ * @param page Page root widget.
+ */
+void normalize_metrics(QWidget* page);
 
 } // namespace ts_ide::settings_ui

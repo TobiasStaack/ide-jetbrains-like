@@ -42,7 +42,7 @@ namespace ts_ide
 namespace
 {
 
-/** CLion's default "Clang Errors and Warnings" flags. */
+/** the reference default "Clang Errors and Warnings" flags. */
 const char* const k_default_flags = "-Wno-unused-variable,-Wno-infinite-recursion,-Wno-array-bounds,"
                                     "-Wno-return-stack-address";
 
@@ -165,7 +165,7 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
     QSettings s = store();
     const QString cpp_path = tr("Languages & Frameworks") + QStringLiteral("|") + tr("C/C++") + QStringLiteral("|");
 
-    // --- Languages & Frameworks › C/C++ (CLion: only the list of child links, no description) ---
+    // --- Languages & Frameworks › C/C++ (reference: only the list of child links, no description) ---
     {
         QVBoxLayout* v = nullptr;
         m_cpp = make_page(v);
@@ -208,12 +208,12 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         connect(m_show_diagnostics, &QCheckBox::toggled, flags, &QWidget::setEnabled);
         v->addWidget(flags);
         v->addSpacing(10);
-        v->addWidget(section(m_clangd, tr("Clang-Tidy and CLion Inspections")));
+        v->addWidget(section(m_clangd, tr("Clang-Tidy and TS IDE Inspections")));
         auto* tidy_row = new QWidget(m_clangd);
         auto* th = new QHBoxLayout(tidy_row);
         th->setContentsMargins(0, 0, 0, 0);
         th->setSpacing(4);
-        m_tidy_via_clangd = new QCheckBox(tr("Use clang-tidy via clangd (also enables some CLion builtin inspections)"),
+        m_tidy_via_clangd = new QCheckBox(tr("Use clang-tidy via clangd (also enables some TS IDE builtin inspections)"),
                                           tidy_row);
         m_tidy_via_clangd->setChecked(s.value(QStringLiteral("cpp/clangd_tidy"), true).toBool());
         th->addWidget(m_tidy_via_clangd);
@@ -253,7 +253,7 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
                                                            : tr("Built-in Clang-Tidy version: %1").arg(version)));
     }
 
-    // --- Build › Compilation Database / Makefile (empty states like CLion) ---
+    // --- Build › Compilation Database / Makefile (empty states like the reference) ---
     const bool has_compdb = project_has(project_root, { QStringLiteral("compile_commands.json") }) &&
                             !QFileInfo::exists(QDir(project_root).filePath(QStringLiteral("CMakeLists.txt")));
     m_compdb = has_compdb ? empty_state_page(tr("Compilation Database project detected"),
@@ -442,83 +442,6 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         refresh();
     }
 
-    // --- Build › Debugger and sub pages ---
-    {
-        QVBoxLayout* v = nullptr;
-        m_debugger = make_page(v);
-        QCheckBox* show_window = bound_check(m_debugger, tr("Show debug window on breakpoint"),
-                                             QStringLiteral("debugger/show_window"), true);
-        v->addWidget(show_window);
-        QCheckBox* focus_app = bound_check(m_debugger, tr("Focus application on breakpoint"),
-                                           QStringLiteral("debugger/focus_app"), true);
-        focus_app->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
-        focus_app->setEnabled(show_window->isChecked());
-        connect(show_window, &QCheckBox::toggled, focus_app, &QWidget::setEnabled);
-        v->addWidget(focus_app);
-        v->addWidget(bound_check(m_debugger, tr("Hide debug window on process termination"),
-                                 QStringLiteral("debugger/hide_on_exit"), false));
-        v->addWidget(bound_check(m_debugger, tr("Scroll execution point to center"),
-                                 QStringLiteral("debugger/scroll_center"), false));
-        v->addWidget(bound_check(m_debugger, tr("Click line number to perform run to cursor"),
-                                 QStringLiteral("debugger/run_to_cursor"), true));
-        auto* remove_row = new QWidget(m_debugger);
-        auto* rh = new QHBoxLayout(remove_row);
-        rh->setContentsMargins(0, 0, 0, 0);
-        rh->addWidget(new QLabel(tr("Remove breakpoint:"), remove_row));
-        for (QRadioButton* r : bound_radios(remove_row,
-                                            { tr("Click with left mouse button"),
-                                              tr("Drag to the editor or click with middle mouse button") },
-                                            QStringLiteral("debugger/remove_breakpoint"), 0))
-        {
-            rh->addWidget(r);
-        }
-        rh->addStretch(1);
-        v->addWidget(remove_row);
-        v->addWidget(bound_check(m_debugger, tr("Confirm removal of conditional or logging breakpoints"),
-                                 QStringLiteral("debugger/confirm_remove"), false));
-        v->addSpacing(10);
-        v->addWidget(section(m_debugger, tr("Native Languages")));
-        v->addWidget(bound_check(m_debugger, tr("Pause all native processes on breakpoint hit"),
-                                 QStringLiteral("debugger/pause_all"), false));
-        v->addStretch(1);
-
-        m_data_views = make_page(v);
-        v->addWidget(section(m_data_views, tr("C/C++")));
-        m_inline_values = new QCheckBox(tr("Show values inline"), m_data_views);
-        m_inline_values->setChecked(s.value(QStringLiteral("debugger/inline_values"), true).toBool());
-        m_stl_renderers = new QCheckBox(tr("Enable GDB pretty printers / LLDB data formatters"), m_data_views);
-        m_stl_renderers->setChecked(s.value(QStringLiteral("debugger/renderers"), true).toBool());
-        m_hex_values = new QCheckBox(tr("Show integers as hex values"), m_data_views);
-        m_hex_values->setChecked(s.value(QStringLiteral("debugger/hex"), false).toBool());
-        v->addWidget(m_inline_values);
-        v->addWidget(m_stl_renderers);
-        v->addWidget(m_hex_values);
-        v->addStretch(1);
-
-        m_stepping = make_page(v);
-        v->addWidget(section(m_stepping, tr("C/C++")));
-        m_step_skip_lib = new QCheckBox(tr("Do not step into library sources"), m_stepping);
-        m_step_skip_lib->setChecked(s.value(QStringLiteral("debugger/skip_lib"), true).toBool());
-        m_step_skip_ctors = new QCheckBox(tr("Do not step into simple getters and constructors"), m_stepping);
-        m_step_skip_ctors->setChecked(s.value(QStringLiteral("debugger/skip_ctors"), false).toBool());
-        v->addWidget(m_step_skip_lib);
-        v->addWidget(m_step_skip_ctors);
-        v->addStretch(1);
-
-        m_symbols = make_page(v);
-        auto* sform = new QFormLayout();
-        sform->setVerticalSpacing(10);
-        m_symbol_servers = new QLineEdit(s.value(QStringLiteral("debugger/symbol_servers")).toString(), m_symbols);
-        m_symbol_servers->setPlaceholderText(QStringLiteral("https://msdl.microsoft.com/download/symbols"));
-        sform->addRow(tr("Symbol servers:"), m_symbol_servers);
-        m_symbol_cache = new QLineEdit(s.value(QStringLiteral("debugger/symbol_cache")).toString(), m_symbols);
-        m_symbol_cache->setPlaceholderText(QDir::toNativeSeparators(QDir::homePath() + QStringLiteral("/.symbols")));
-        sform->addRow(tr("Cache directory:"), m_symbol_cache);
-        v->addLayout(sform);
-        v->addWidget(muted(m_symbols, tr("Separate several servers with ';'. Used by the LLDB debugger on Windows.")));
-        v->addStretch(1);
-    }
-
     build_language_pages();
     build_extra_build_pages();
 }
@@ -609,13 +532,6 @@ void c_cpp_settings_pages::save() const
                                    { QStringLiteral("clean"), t.clean } });
     }
     s.setValue(QStringLiteral("cpp/custom_targets"), QJsonDocument(array).toJson(QJsonDocument::Compact));
-    s.setValue(QStringLiteral("debugger/inline_values"), m_inline_values->isChecked());
-    s.setValue(QStringLiteral("debugger/renderers"), m_stl_renderers->isChecked());
-    s.setValue(QStringLiteral("debugger/hex"), m_hex_values->isChecked());
-    s.setValue(QStringLiteral("debugger/skip_lib"), m_step_skip_lib->isChecked());
-    s.setValue(QStringLiteral("debugger/skip_ctors"), m_step_skip_ctors->isChecked());
-    s.setValue(QStringLiteral("debugger/symbol_servers"), m_symbol_servers->text().trimmed());
-    s.setValue(QStringLiteral("debugger/symbol_cache"), m_symbol_cache->text().trimmed());
     for (const auto& saver : m_savers)
     {
         saver(s);

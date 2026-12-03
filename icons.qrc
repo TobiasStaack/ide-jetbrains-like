@@ -8,6 +8,7 @@
         <file alias="build@20.svg">icons/build@20.svg</file>
         <file alias="changes.svg">icons/changes.svg</file>
         <file alias="checkmark.svg">icons/checkmark.svg</file>
+        <file alias="radio_dot.svg">icons/radio_dot.svg</file>
         <file alias="chevron_down.svg">icons/chevron_down.svg</file>
         <file alias="chevron_left.svg">icons/chevron_left.svg</file>
         <file alias="chevron_right.svg">icons/chevron_right.svg</file>

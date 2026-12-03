@@ -126,7 +126,7 @@ bool c_pty::start(const QStringList& command, const QString& directory, int colu
         // Child: environment as in IntelliJ's terminal, then exec an interactive login shell.
         ::setenv("TERM", "xterm-256color", 1);
         ::setenv("COLORTERM", "truecolor", 1);
-        ::setenv("TERMINAL_EMULATOR", "JetBrains-JediTerm", 1);
+        ::setenv("TERMINAL_EMULATOR", "TS-IDE", 1);
         ::setenv("TERM_PROGRAM", "ts-ide", 1);
         for (const auto& [key, value] : extra_env)
         {

@@ -155,7 +155,7 @@ bool c_pty::start(const QStringList& command, const QString& directory, int colu
 
     // Inherited environment plus the terminal identification IntelliJ sets.
     qputenv("TERM_PROGRAM", "ts-ide");
-    qputenv("TERMINAL_EMULATOR", "JetBrains-JediTerm");
+    qputenv("TERMINAL_EMULATOR", "TS-IDE");
     qputenv("COLORTERM", "truecolor");
     // Settings › Tools › Terminal › Environment variables ("KEY=value;KEY2=value2").
     for (const QString& pair : terminal::environment().split(QLatin1Char(';'), Qt::SkipEmptyParts))

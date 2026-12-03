@@ -17,6 +17,8 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QToolButton>
+#include <QAbstractScrollArea>
+#include <QBoxLayout>
 #include <QVBoxLayout>
 
 namespace ts_ide::settings_ui
@@ -30,7 +32,7 @@ QFormLayout* form_layout()
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setRowWrapPolicy(QFormLayout::DontWrapRows);
     form->setHorizontalSpacing(12);
-    form->setVerticalSpacing(6);
+    form->setVerticalSpacing(8); // reference: 8 px between rows
     return form;
 }
 
@@ -39,14 +41,14 @@ QWidget* titled_separator(const QString& title, QWidget* parent)
     auto* widget = new QWidget(parent);
     widget->setProperty("ts_section", true); // search filtering hides empty sections
     auto* row = new QHBoxLayout(widget);
-    row->setContentsMargins(0, 10, 0, 4);
+    row->setContentsMargins(0, 20, 0, 8); // reference titled separator
     row->setSpacing(8);
     auto* label = new QLabel(title, widget);
     row->addWidget(label);
     auto* line = new QFrame(widget);
     line->setFrameShape(QFrame::NoFrame);
     line->setFixedHeight(1);
-    line->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().separator.name()));
+    line->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().menu_border.name()));
     row->addWidget(line, 1, Qt::AlignVCenter);
     return widget;
 }
@@ -71,7 +73,7 @@ QWidget* checkbox_with_comment(const QString& text, const QString& comment, QChe
     auto* widget = new QWidget(parent);
     auto* column = new QVBoxLayout(widget);
     column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(1);
+    column->setSpacing(4); // 4 px between control and its comment
     auto* box = new QCheckBox(text, widget);
     column->addWidget(box);
     column->addWidget(comment_label(comment, widget, k_checkbox_indent));
@@ -161,6 +163,54 @@ QWidget* expandable_field(QLineEdit** out, const QString& dialog_title, QWidget*
         *out = edit;
     }
     return widget;
+}
+
+static void normalize_layout(QLayout* layout, bool top)
+{
+    if (!layout)
+    {
+        return;
+    }
+    if (auto* form = qobject_cast<QFormLayout*>(layout))
+    {
+        form->setVerticalSpacing(qMax(8, form->verticalSpacing()));
+        form->setHorizontalSpacing(qMax(12, form->horizontalSpacing()));
+        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    }
+    else if (auto* box = qobject_cast<QBoxLayout*>(layout))
+    {
+        if (box->spacing() >= 0 && box->spacing() < 4 && box->direction() == QBoxLayout::TopToBottom)
+        {
+            box->setSpacing(4);
+        }
+    }
+    if (top)
+    {
+        // The page already sits inside the dialog's 16 px content margin; keep only bottom/right air.
+        const QMargins m = layout->contentsMargins();
+        layout->setContentsMargins(qMin(m.left(), 0), qMin(m.top(), 4), qMax(m.right(), 8), qMax(m.bottom(), 16));
+    }
+    for (int i = 0; i < layout->count(); ++i)
+    {
+        normalize_layout(layout->itemAt(i)->layout(), false);
+    }
+}
+
+void normalize_metrics(QWidget* page)
+{
+    if (!page)
+    {
+        return;
+    }
+    normalize_layout(page->layout(), true);
+    for (QWidget* child : page->findChildren<QWidget*>())
+    {
+        // Nested containers (sections, rows) – margins stay as designed, only spacing is normalised.
+        if (child->layout() && !qobject_cast<QAbstractScrollArea*>(child->parentWidget()))
+        {
+            normalize_layout(child->layout(), false);
+        }
+    }
 }
 
 } // namespace ts_ide::settings_ui

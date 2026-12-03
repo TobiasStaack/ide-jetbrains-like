@@ -1,6 +1,6 @@
 /**
  * @file cmake/cmake_tool_window.h
- * @brief Content of CLion's "CMake" tool window: one console tab per profile with the configure output.
+ * @brief Content of the reference "CMake" tool window: one console tab per profile with the configure output.
  */
 #pragma once
 
@@ -18,7 +18,7 @@ class c_console_view;
 class c_tool_window;
 
 /**
- * @brief Per-profile configure consoles plus the left toolbar and gear menu of CLion's CMake tool window.
+ * @brief Per-profile configure consoles plus the left toolbar and gear menu of the reference CMake tool window.
  */
 class c_cmake_tool_window : public QWidget
 {
@@ -45,7 +45,7 @@ private:
     void rebuild_tabs();
     /** @brief Console of a profile (created on demand). */
     c_console_view* console(const QString& profile);
-    /** @brief Appends text with CLion's colouring (errors red). */
+    /** @brief Appends text with the reference colouring (errors red). */
     void append(const QString& profile, const QString& text, bool error);
     /** @brief Moves the cursor to the next / previous "CMake Error" / "CMake Warning" message. */
     void step_message(bool forward);

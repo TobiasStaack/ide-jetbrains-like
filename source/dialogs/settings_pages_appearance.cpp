@@ -3,16 +3,21 @@
  * @brief Implementation of the "Appearance & Behavior" settings pages.
  */
 #include "dialogs/settings_pages_appearance.h"
+#include "dialogs/settings_preview.h"
 
 #include "core/menu_model.h"
 #include "core/theme.h"
 #include "dialogs/settings_dialog.h"
 #include "dialogs/settings_ui.h"
+#include "settings_pages_builder.h"
 
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
+#include <QFormLayout>
+#include <QFrame>
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QHBoxLayout>
@@ -24,6 +29,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -35,7 +41,7 @@ namespace ts_ide
 namespace
 {
 
-constexpr int k_indent = 24; ///< Indent of nested options / section contents (JetBrains: 24 px).
+constexpr int k_indent = 24; ///< Indent of nested options / section contents (reference: 24 px).
 
 QSettings& store()
 {
@@ -107,7 +113,7 @@ QVariant bound_value(QWidget* widget)
     return {};
 }
 
-/** @brief Page with a vertical layout (JetBrains spacing). */
+/** @brief Page with a vertical layout (reference spacing). */
 QWidget* new_page(QVBoxLayout*& layout)
 {
     auto* page = new QWidget();
@@ -272,6 +278,14 @@ QWidget* list_toolbar(QWidget* page, const QStringList& glyphs, const QStringLis
     return bar;
 }
 
+/** @brief Grey label. */
+QLabel* muted_label(const QString& text, QWidget* parent)
+{
+    auto* l = new QLabel(text, parent);
+    l->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+    return l;
+}
+
 QStringList font_families()
 {
     QStringList families = QFontDatabase::families();
@@ -365,9 +379,26 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
         h->addStretch(1);
         v->addWidget(row);
 
-        QComboBox* scheme = combo_row(v, page, tr("Editor color scheme:"), { tr("Islands Dark  (Theme default)") },
+        QStringList schemes = preview::scheme_t::names();
+        schemes[0] = tr("Islands Dark  (Theme default)");
+        QComboBox* scheme = combo_row(v, page, tr("Editor color scheme:"), schemes,
                                       QStringLiteral("appearance/editor_scheme"), QString(), k_indent);
-        Q_UNUSED(scheme);
+        // Same live scheme as Editor › Color Scheme: both combos and every preview follow each other.
+        connect(scheme, &QComboBox::currentTextChanged, scheme,
+                [](const QString& text) { preview::c_preview_hub::instance().set_scheme_name(text); });
+        const auto sync_scheme = [scheme]() {
+            const QString name = preview::c_preview_hub::instance().scheme().name;
+            for (int i = 0; i < scheme->count(); ++i)
+            {
+                if (scheme->itemText(i).startsWith(name) && scheme->currentIndex() != i)
+                {
+                    const QSignalBlocker block(scheme);
+                    scheme->setCurrentIndex(i);
+                }
+            }
+        };
+        connect(&preview::c_preview_hub::instance(), &preview::c_preview_hub::scheme_changed, scheme, sync_scheme);
+        sync_scheme();
         check(v, page, tr("Different tool window background"), QStringLiteral("appearance/tool_window_bg"), false,
               k_indent, tr("Use lighter color in the dark theme and darker color in the light theme as a background"));
         v->addSpacing(8);
@@ -422,9 +453,10 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
         check(left, columns, tr("Use project colors in main toolbar"), QStringLiteral("appearance/project_colors"),
               true, 0, tr("Distinguish projects with different toolbar colors at a glance."));
         check(left, columns, tr("Keep popups open for toggle items"), QStringLiteral("appearance/keep_popups"), true);
-        left->addWidget(m_status_bar);
+        // "Show status bar" is not on the reference Appearance page (View | Appearance); the check box stays hidden so the
+        // core setting keeps its value.
         m_status_bar->setParent(columns);
-        m_status_bar->setProperty("ts_setting_row", true);
+        m_status_bar->hide();
         combo_row(left, columns, tr("Main menu:"),
                   { tr("Merge with Main Toolbar"), tr("Show Under Main Toolbar"), tr("Hamburger Menu") },
                   QStringLiteral("appearance/main_menu"), tr("Merge with Main Toolbar"));
@@ -473,38 +505,98 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
             l->addWidget(m_tool_strips);
             m_tool_strips->setParent(tw);
             m_tool_strips->setProperty("ts_setting_row", true);
-            check(l, tw, tr("Show tool window names"), QStringLiteral("appearance/tool_window_names"), false);
-            check(l, tw, tr("Side-by-side layout on the left"), QStringLiteral("appearance/side_left"), false);
-            check(l, tw, tr("Side-by-side layout on the right"), QStringLiteral("appearance/side_right"), false);
-            check(l, tw, tr("Widescreen tool window layout"), QStringLiteral("appearance/widescreen"), false, 0, {},
-                  tr("Maximize the height of vertical tool windows by limiting the width of horizontal tool windows"));
+            QCheckBox* names = check(l, tw, tr("Show tool window names"), QStringLiteral("appearance/tool_window_names"), false);
+            QCheckBox* side_left =
+                check(l, tw, tr("Side-by-side layout on the left"), QStringLiteral("appearance/side_left"), false);
+            QCheckBox* side_right =
+                check(l, tw, tr("Side-by-side layout on the right"), QStringLiteral("appearance/side_right"), false);
+            QCheckBox* widescreen =
+                check(l, tw, tr("Widescreen tool window layout"), QStringLiteral("appearance/widescreen"), false, 0, {},
+                      tr("Maximize the height of vertical tool windows by limiting the width of horizontal tool windows"));
             check(l, tw, tr("Remember size for each tool window"), QStringLiteral("appearance/remember_size"), false);
             l->addStretch(1);
             th->addLayout(l, 1);
             // Live preview of the tool window layout (simplified schematic).
             auto* preview = new QLabel(tw);
             preview->setFixedSize(315, 165);
-            const auto draw_preview = [preview, this]()
+            // Schematic of the main window: stripes, left/right/bottom tool windows and the editor, redrawn on
+            // every toggle so it always shows the current (unapplied) choice, like the reference.
+            const auto draw_preview = [preview, this, names, side_left, side_right, widescreen]()
             {
                 const palette_t& pal = get_palette();
-                QPixmap pm(preview->size() * preview->devicePixelRatioF());
+                const QSize size = preview->size();
+                QPixmap pm(size * preview->devicePixelRatioF());
                 pm.setDevicePixelRatio(preview->devicePixelRatioF());
-                pm.fill(pal.island_bg);
+                pm.fill(pal.window_bg);
                 QPainter p(&pm);
-                p.setPen(pal.separator.lighter(140));
-                p.drawRect(QRect(0, 0, 314, 164));
+                p.setRenderHint(QPainter::Antialiasing);
                 const bool strips = m_tool_strips->isChecked();
-                const int strip = strips ? 14 : 0;
-                p.fillRect(QRect(1, 1, strip, 163), pal.window_bg);
-                p.fillRect(QRect(300 - strip + 14, 1, strip, 163), pal.window_bg);
-                p.fillRect(QRect(1 + strip + 4, 5, 80, 110), pal.window_bg.lighter(120));
-                p.fillRect(QRect(1 + strip + 90, 5, 300 - 2 * strip - 90, 110), pal.window_bg.lighter(110));
-                p.fillRect(QRect(1 + strip + 4, 120, 306 - 2 * strip, 40), pal.window_bg.lighter(120));
+                const bool labels = names->isChecked();
+                const int stripe = strips ? (labels ? 26 : 16) : 0;
+                const QRectF area(stripe + 4, 4, size.width() - 2 * stripe - 8, size.height() - 8);
+                const QColor tool = pal.island_bg.lighter(135);
+                const QColor editor = pal.island_bg;
+                auto island = [&p](const QRectF& r, const QColor& c) {
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(c);
+                    p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 4, 4);
+                };
+                if (strips)
+                {
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(pal.icon.darker(170));
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        p.drawRoundedRect(QRectF(5, 10 + i * 18, stripe - 10, 10), 2, 2);
+                        p.drawRoundedRect(QRectF(size.width() - stripe + 5, 10 + i * 18, stripe - 10, 10), 2, 2);
+                    }
+                }
+                const qreal side_w = area.width() * 0.26;
+                const qreal bottom_h = area.height() * 0.32;
+                const bool wide = widescreen->isChecked();
+                // Left column (one or two tool windows side by side).
+                const qreal left_h = wide ? area.height() : area.height() - bottom_h - 4;
+                if (side_left->isChecked())
+                {
+                    island(QRectF(area.left(), area.top(), side_w / 2 - 2, left_h), tool);
+                    island(QRectF(area.left() + side_w / 2 + 2, area.top(), side_w / 2 - 2, left_h), tool);
+                }
+                else
+                {
+                    island(QRectF(area.left(), area.top(), side_w, left_h), tool);
+                }
+                const qreal right_x = area.right() - side_w;
+                if (side_right->isChecked())
+                {
+                    island(QRectF(right_x, area.top(), side_w / 2 - 2, left_h), tool);
+                    island(QRectF(right_x + side_w / 2 + 2, area.top(), side_w / 2 - 2, left_h), tool);
+                }
+                const qreal editor_right = side_right->isChecked() ? right_x - 4 : area.right();
+                const qreal editor_left = area.left() + side_w + 4;
+                island(QRectF(editor_left, area.top(), editor_right - editor_left, area.height() - bottom_h - 4), editor);
+                const qreal bottom_left = wide ? editor_left : area.left();
+                const qreal bottom_right = wide ? editor_right : area.right();
+                island(QRectF(bottom_left, area.bottom() - bottom_h, bottom_right - bottom_left, bottom_h), tool);
+                if (labels && strips)
+                {
+                    p.setPen(pal.text_muted);
+                    QFont f = p.font();
+                    f.setPixelSize(7);
+                    p.setFont(f);
+                    p.save();
+                    p.translate(stripe / 2.0 + 3, 80);
+                    p.rotate(-90);
+                    p.drawText(QPointF(0, 0), tr("Project"));
+                    p.restore();
+                }
                 p.end();
                 preview->setPixmap(pm);
             };
             draw_preview();
-            connect(m_tool_strips, &QCheckBox::toggled, preview, draw_preview);
+            for (QCheckBox* box : { m_tool_strips, names, side_left, side_right, widescreen })
+            {
+                connect(box, &QCheckBox::toggled, preview, draw_preview);
+            }
             th->addWidget(preview, 0, Qt::AlignTop);
             v->addWidget(tw);
         }
@@ -541,14 +633,82 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
 
     // ---------------------------------------------------------------- Accessibility
     {
-        QWidget* page = new_page(v);
-        check(v, page, tr("Support screen readers"), QStringLiteral("accessibility/screen_readers"), false, 0,
-              tr("Requires restart"));
-        check(v, page, tr("Use contrast scrollbars"), QStringLiteral("accessibility/contrast_scrollbars"), false);
-        check(v, page, tr("Adjust colors for red-green vision deficiency"), QStringLiteral("accessibility/color_blind"),
-              false, 0, tr("Requires restart. For protanopia and deuteranopia."));
-        v->addStretch(1);
-        add(tr("Accessibility"), page, false, { tr("screen reader"), tr("contrast") });
+        using settings_pages::c_page_builder;
+        c_page_builder p(std::make_shared<settings_pages::c_settings_binder>());
+        p.layout()->setSpacing(6);
+        p.section(tr("Vision"));
+        {
+            auto* zoom = new QComboBox(p.page());
+            zoom->setEditable(true);
+            // TODO: zoom items besides the captured "100%" were not captured.
+            zoom->addItem(QStringLiteral("100%"));
+            p.binder()->combo(zoom, QStringLiteral("accessibility/zoom"), QStringLiteral("100%"));
+            auto* hint = new QLabel(tr("Change with Alt+Shift+= or Alt+Shift+Minus. Set to 100% with Alt+Shift+0"), p.page());
+            hint->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+            p.line(tr("Zoom:"), { zoom, hint }, 1);
+        }
+        p.check(tr("Use contrast scrollbars"), QStringLiteral("accessibility/contrast_scrollbars"), false, 1);
+        p.check(tr("Adjust colors for red-green vision deficiency"), QStringLiteral("accessibility/color_blind"), false, 1,
+                tr("Requires restart. For protanopia and deuteranopia."),
+                {});
+        p.section(tr("Screen Reader Mode"));
+        {
+            auto* restart = new QLabel(tr("Requires restart"), p.page());
+            restart->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+            QCheckBox* readers = p.check(tr("Support screen readers"), QStringLiteral("accessibility/screen_readers"), false,
+                                         1, tr("Disables tooltips on mouse hover. Enables sound signals."), { restart });
+            QCheckBox* announce = p.check(tr("Announce notifications with screen reader"),
+                                          QStringLiteral("accessibility/announce"), true, 2);
+            // TODO: other announcement modes were not captured.
+            QComboBox* mode = p.combo(tr("Announcement mode:"), { tr("After the current output finishes") },
+                                      QStringLiteral("accessibility/announce_mode"), 2);
+            const auto sync = [readers, announce, mode]()
+            {
+                announce->setEnabled(readers->isChecked());
+                mode->parentWidget()->setEnabled(readers->isChecked());
+            };
+            sync();
+            connect(readers, &QCheckBox::toggled, p.page(), sync);
+        }
+        p.section(tr("Sound Signals"));
+        {
+            const struct
+            {
+                const char* group;
+                std::vector<const char*> items;
+            } groups[] = {
+                { "Events", { "Breakpoint hit", "Test results" } },
+                { "Status bar progress", {} },
+                { "Code highlighting", { "Error on current line", "Error under caret", "Warning on current line",
+                                         "Warning under caret" } },
+                { "Diff view", { "Line added", "Line removed above", "Line changed", "Conflict" } },
+                { "Editor gutter", { "Breakpoint on current line", "Line added", "Line removed above", "Line changed" } },
+                { "Editor code folding", { "Folded code on current line", "Folded code under caret" } },
+            };
+            const auto speaker = [&p]()
+            {
+                auto* l = new QLabel(QStringLiteral("🔊"), p.page());
+                l->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+                l->setToolTip(tr("Play"));
+                return l;
+            };
+            for (const auto& g : groups)
+            {
+                const QString base = QStringLiteral("accessibility/sound/") + QString::fromLatin1(g.group);
+                if (g.items.empty())
+                {
+                    p.check(tr(g.group), base, false, 1, {}, { speaker() });
+                    continue;
+                }
+                p.check(tr(g.group), base, false, 1);
+                for (const char* item : g.items)
+                {
+                    p.check(tr(item), base + QLatin1Char('/') + QString::fromLatin1(item), false, 2, {}, { speaker() });
+                }
+            }
+        }
+        dialog.register_page(path(tr("Accessibility")), p.finish(),
+                             settings_pages::builder_options(p, false, { tr("screen reader"), tr("contrast") }));
     }
 
     // ---------------------------------------------------------------- Menus and Toolbars
@@ -561,15 +721,8 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
         auto* add_button = new QPushButton(tr("Add..."), bar);
         add_button->setEnabled(false);
         bh->addWidget(add_button);
-        bh->addWidget(list_toolbar(bar, { QStringLiteral("✎"), QStringLiteral("↑"), QStringLiteral("↓"),
-                                          QStringLiteral("🗑"), QStringLiteral("↺") },
-                                   { tr("Edit Action Icon..."), tr("Move Up"), tr("Move Down"), tr("Remove"),
-                                     tr("Restore All Defaults") }));
+        // TODO: the remaining toolbar icons of this page were not captured.
         bh->addStretch(1);
-        auto* filter = new QLineEdit(bar);
-        filter->setFixedWidth(220);
-        filter->setClearButtonEnabled(true);
-        bh->addWidget(filter);
         v->addWidget(bar);
         QTreeWidget* tree = table(page, { QString() });
         tree->setHeaderHidden(true);
@@ -592,35 +745,18 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
             title.remove(QLatin1Char('&'));
             fill(new QTreeWidgetItem(main_menu, { title }), top.entries);
         }
-        for (const QString& group : { tr("Main Toolbar"), tr("Editor Popup Menu"), tr("Editor Gutter Popup Menu"),
-                                      tr("Editor Tab Popup Menu"), tr("Project View Popup Menu"),
-                                      tr("Navigation Bar Toolbar"), tr("Run Tool Window Header Toolbar"),
-                                      tr("VCS Local Changes Toolbar"), tr("VCS Log Changes Browser Toolbar") })
+        // Groups exactly as listed by reference 2026.3; their contents were not captured (TODO).
+        for (const char* group :
+             { "Main Toolbar", "Editor Popup Menu", "Editor Gutter Popup Menu", "Editor Tab Popup Menu",
+               "Project View Popup Menu", "Scope View Popup Menu", "Navigation Bar Popup Menu", "Navigation Bar Toolbar",
+               "Debug Header More Popup", "Debug Header Toolbar", "Debug Watches Toolbar", "Explain Plan",
+               "File History Toolbar", "Floating Code Toolbar", "Floating Code Toolbar Web", "Manage Columns Popup",
+               "Markdown Editor Floating Toolbar", "Quick Actions Popup Toolbar", "Run Tool Window Header More Popup",
+               "Run Tool Window Header Toolbar", "SQL Floating Toolbar", "VCS Local Changes Toolbar",
+               "VCS Log Changes Browser Toolbar", "VCS Log Toolbar", "VCS Operations Popup" })
         {
-            new QTreeWidgetItem(tree, { group });
+            new QTreeWidgetItem(tree, { tr(group) });
         }
-        connect(filter, &QLineEdit::textChanged, tree,
-                [tree](const QString& text)
-                {
-                    std::function<bool(QTreeWidgetItem*)> visit = [&](QTreeWidgetItem* item) -> bool
-                    {
-                        bool any = text.isEmpty() || item->text(0).contains(text, Qt::CaseInsensitive);
-                        for (int i = 0; i < item->childCount(); ++i)
-                        {
-                            any |= visit(item->child(i));
-                        }
-                        item->setHidden(!any);
-                        if (!text.isEmpty() && any)
-                        {
-                            item->setExpanded(true);
-                        }
-                        return any;
-                    };
-                    for (int i = 0; i < tree->topLevelItemCount(); ++i)
-                    {
-                        visit(tree->topLevelItem(i));
-                    }
-                });
         v->addWidget(tree, 1);
         add(tr("Menus and Toolbars"), page, false, { tr("menu"), tr("toolbar"), tr("customize") });
     }
@@ -688,190 +824,300 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
               true, 2 * k_indent);
         v->addSpacing(8);
         v->addWidget(settings_ui::comment_label(
-            tr("Autosave cannot be disabled completely. <a href=\"https://www.jetbrains.com/help/clion/"
-               "saving-and-reverting-changes.html\" style=\"color:%1; text-decoration:none;\">How it works</a>")
+            tr("Autosave cannot be disabled completely. How it works")
                 .arg(get_palette().link.name()),
             page, k_indent));
         v->addStretch(1);
         add(tr("System Settings"), page, true, { tr("autosave"), tr("exit"), tr("reopen"), tr("bin") });
 
-        const QString sys = tr("System Settings") + QLatin1Char('|');
+        const QString sys = path(tr("System Settings")) + QLatin1Char('|');
+        using settings_pages::c_page_builder;
+        const auto new_builder = []() { return c_page_builder(std::make_shared<settings_pages::c_settings_binder>()); };
+        const auto muted = [](const QString& text, QWidget* parent)
+        {
+            auto* l = new QLabel(text, parent);
+            l->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+            return l;
+        };
+
         // Data Sharing
         {
-            QWidget* p = new_page(v);
-            check(v, p, tr("Send usage statistics"), QStringLiteral("system/usage_statistics"), false, 0,
-                  tr("Help improve the IDE by sending anonymous usage statistics."));
-            v->addStretch(1);
-            add(sys + tr("Data Sharing"), p, false);
+            c_page_builder p = new_builder();
+            p.comment(tr("Help shape the future of TS IDE products. By sharing your data and usage statistics, you "
+                         "allow us to better understand how you use our tools and how we can improve them. Learn more "
+                         "here ↗ ."));
+            p.section(tr("Applied to All Installed TS IDE Products"));
+            p.check(tr("Send error reports to TS IDE automatically"), QStringLiteral("system/send_error_reports"), true,
+                    1,
+                    tr("These reports may include stack traces, error messages with sensitive data masked where possible, "
+                       "and system information.<br><br>I acknowledge that TS IDE may process my personal data "
+                       "(if contained in the error reports), and may engage third parties in such processing. More details "
+                       "about the processing are in TS IDE Privacy Notice."));
+            p.check(tr("Send anonymous usage statistics"), QStringLiteral("system/usage_statistics"), false, 1,
+                    tr("This information includes, but is not limited to, anonymous data about your feature and plugin "
+                       "usage, hardware and software configuration, file type statistics, and the number of files per "
+                       "project.<br><br>No personal data or sensitive information, such as source code or file names, is "
+                       "shared with us. Learn more here ↗ ."));
+            p.section(tr("Applied Only to Current IDE"));
+            p.check(tr("Send detailed code-related data"), QStringLiteral("system/send_code_data"), false, 1,
+                    tr("This includes an expanded range of IDE data with associated code snippets, such as AI feature "
+                       "usage, run configurations, and terminal commands. This data will be used for product improvement "
+                       "and model training purposes. Find more details here ↗ ."));
+            dialog.register_page(sys + tr("Data Sharing"), p.finish(), settings_pages::builder_options(p, false));
         }
         // Date Formats
         {
-            QWidget* p = new_page(v);
-            QCheckBox* override_box = check(v, p, tr("Override system date and time format"),
-                                            QStringLiteral("system/date_override"), false);
-            QComboBox* fmt = combo_row(v, p, tr("Date format:"),
-                                       { QStringLiteral("dd/MM/yyyy"), QStringLiteral("MM/dd/yyyy"),
-                                         QStringLiteral("yyyy-MM-dd"), QStringLiteral("dd.MM.yyyy") },
-                                       QStringLiteral("system/date_format"), QStringLiteral("dd.MM.yyyy"), k_indent, true);
-            QCheckBox* h24 = check(v, p, tr("Use 24-hour time"), QStringLiteral("system/time_24h"), true, k_indent);
-            const auto sync = [override_box, fmt, h24]()
+            c_page_builder p = new_builder();
+            QCheckBox* override_box = p.check(tr("Override system date and time format"),
+                                              QStringLiteral("system/date_override"), false);
+            QLineEdit* fmt = p.field(tr("Date format:"), QStringLiteral("system/date_format"), QString(), 1, {}, 176);
+            fmt->setPlaceholderText(QStringLiteral("dd MMM yyyy"));
+            QCheckBox* h24 = p.check(tr("Use 24-hour time"), QStringLiteral("system/time_24h"), true, 1);
+            QLabel* sample = p.comment(QStringLiteral("31 Dec 2100 23:59"), 1);
+            const auto sync = [override_box, fmt, h24, sample]()
             {
-                fmt->setEnabled(override_box->isChecked());
+                fmt->parentWidget()->setEnabled(override_box->isChecked());
                 h24->setEnabled(override_box->isChecked());
+                sample->setEnabled(override_box->isChecked());
             };
             sync();
-            connect(override_box, &QCheckBox::toggled, p, sync);
-            check(v, p, tr("Use pretty formatting"), QStringLiteral("system/date_pretty"), true, 0,
-                  tr("Show 'Today' and 'Yesterday' instead of a date"));
-            v->addStretch(1);
-            add(sys + tr("Date Formats"), p, false);
+            connect(override_box, &QCheckBox::toggled, p.page(), sync);
+            p.check(tr("Use pretty formatting"), QStringLiteral("system/date_pretty"), true, 0,
+                    tr("Replace numeric date with <i>Today</i>, <i>Yesterday</i>, and <i>10 minutes ago</i>"));
+            dialog.register_page(sys + tr("Date Formats"), p.finish(), settings_pages::builder_options(p, false));
         }
         // HTTP Proxy
         {
-            QWidget* p = new_page(v);
-            for (const QString& choice : { tr("No proxy"), tr("Auto-detect proxy settings"),
-                                           tr("Manual proxy configuration") })
+            c_page_builder p = new_builder();
+            std::vector<QRadioButton*> modes = { new QRadioButton(tr("No proxy"), p.page()),
+                                                 new QRadioButton(tr("Auto-detect proxy settings"), p.page()),
+                                                 new QRadioButton(tr("Manual proxy configuration"), p.page()) };
+            p.binder()->radios(modes, QStringLiteral("system/proxy_mode"), 1);
+            p.line(QString(), { modes[0] });
+            QWidget* auto_row = p.line(QString(), { modes[1] });
+            static_cast<QHBoxLayout*>(auto_row->layout())->addWidget(p.link(tr("System proxy settings... ↗")));
+            QLineEdit* pac = new QLineEdit(p.page());
+            p.binder()->text(pac, QStringLiteral("system/proxy_pac_url"));
+            QCheckBox* pac_box = p.binder()->check(new QCheckBox(tr("Automatic proxy configuration URL:"), p.page()),
+                                                   QStringLiteral("system/proxy_pac"), false);
+            p.line(QString(), { pac_box, pac }, 1, false);
+            p.comment(tr("Example: https://example.com/wpad.pac"), 11);
+            p.button(tr("Clear Passwords"), 1);
+            p.line(QString(), { modes[2] });
+            std::vector<QRadioButton*> types = p.radios(QString(), { QStringLiteral("HTTP"), QStringLiteral("SOCKS") },
+                                                        QStringLiteral("system/proxy_type"), 0, 1);
+            QLineEdit* host = p.field(tr("Host name:"), QStringLiteral("system/proxy_host"), {}, 1);
+            QSpinBox* port = p.number(tr("Port number:"), QStringLiteral("system/proxy_port"), 80, {}, 1, 0, 65535);
+            QLineEdit* exclude = p.field(tr("No proxy for:"), QStringLiteral("system/proxy_exclude"), {}, 1);
+            QLabel* example = p.comment(tr("Example: *.example.com, 192.168.*"), 5);
+            QCheckBox* auth = p.check(tr("Proxy authentication"), QStringLiteral("system/proxy_auth"), false, 1);
+            QLineEdit* login = p.field(tr("Login:"), QStringLiteral("system/proxy_login"), {}, 2);
+            auto* password = new QLineEdit(p.page());
+            password->setEchoMode(QLineEdit::Password);
+            p.line(tr("Password:"), { password }, 2, false);
+            QCheckBox* remember = p.check(tr("Remember"), QStringLiteral("system/proxy_remember"), false, 3);
+            p.layout()->addSpacing(4);
+            p.button(tr("Check Connection"));
+            const auto sync = [modes, pac_box, pac, types, host, port, exclude, example, auth, login, password, remember]()
             {
-                QWidget* r = row_widget(p);
-                auto* radio = new QRadioButton(choice, r);
-                radio->setChecked(store().value(QStringLiteral("system/proxy_mode"), tr("No proxy")).toString() == choice);
-                radio->setProperty("ts_radio_key", QStringLiteral("system/proxy_mode"));
-                static_cast<QHBoxLayout*>(r->layout())->addWidget(radio);
-                static_cast<QHBoxLayout*>(r->layout())->addStretch(1);
-                v->addWidget(r);
-            }
-            radio_row(v, p, QString(), { QStringLiteral("HTTP"), QStringLiteral("SOCKS") },
-                      QStringLiteral("system/proxy_type"), QStringLiteral("HTTP"), k_indent);
-            for (const auto& [label, key] : { std::pair { tr("Host name:"), QStringLiteral("system/proxy_host") },
-                                              std::pair { tr("Port number:"), QStringLiteral("system/proxy_port") },
-                                              std::pair { tr("No proxy for:"), QStringLiteral("system/proxy_exclude") } })
+                const bool manual = modes[2]->isChecked();
+                pac_box->setEnabled(modes[1]->isChecked());
+                pac->setEnabled(modes[1]->isChecked() && pac_box->isChecked());
+                types.front()->parentWidget()->setEnabled(manual);
+                for (QWidget* w : { static_cast<QWidget*>(host), static_cast<QWidget*>(port),
+                                    static_cast<QWidget*>(exclude) })
+                {
+                    w->parentWidget()->setEnabled(manual);
+                }
+                example->setEnabled(manual);
+                auth->setEnabled(manual);
+                for (QWidget* w : { static_cast<QWidget*>(login), static_cast<QWidget*>(password) })
+                {
+                    w->parentWidget()->setEnabled(manual && auth->isChecked());
+                }
+                remember->setEnabled(manual && auth->isChecked());
+            };
+            sync();
+            for (QAbstractButton* b : { static_cast<QAbstractButton*>(modes[0]), static_cast<QAbstractButton*>(modes[1]),
+                                        static_cast<QAbstractButton*>(modes[2]), static_cast<QAbstractButton*>(pac_box),
+                                        static_cast<QAbstractButton*>(auth) })
             {
-                QWidget* r = row_widget(p, k_indent);
-                auto* h = static_cast<QHBoxLayout*>(r->layout());
-                auto* l = new QLabel(label, r);
-                l->setFixedWidth(110);
-                h->addWidget(l);
-                h->addWidget(bind(new QLineEdit(r), key, key.endsWith(QLatin1String("port")) ? QStringLiteral("80") : QString()), 1);
-                v->addWidget(r);
+                connect(b, &QAbstractButton::toggled, p.page(), sync);
             }
-            v->addWidget(settings_ui::comment_label(tr("Example: *.domain.com, 192.168.*"), p, k_indent + 118));
-            v->addStretch(1);
-            add(sys + tr("HTTP Proxy"), p, false, { tr("proxy") });
+            dialog.register_page(sys + tr("HTTP Proxy"), p.finish(), settings_pages::builder_options(p, false, { tr("proxy") }));
         }
         // Language and Region
         {
-            QWidget* p = new_page(v);
-            combo_row(v, p, tr("Language:"), { QStringLiteral("English") }, QStringLiteral("system/language"),
-                      QStringLiteral("English"));
-            combo_row(v, p, tr("Region:"), { tr("Not specified"), tr("Europe"), tr("United States"), tr("Other") },
-                      QStringLiteral("system/region"), tr("Not specified"));
-            v->addWidget(settings_ui::comment_label(
-                tr("The region setting is used to provide region-specific services and content."), p));
-            v->addStretch(1);
-            add(sys + tr("Language and Region"), p, false, { tr("language"), tr("region") });
+            c_page_builder p = new_builder();
+            auto* language = new QComboBox(p.page());
+            language->addItem(QStringLiteral("English")); // TODO: other languages were not captured.
+            p.binder()->combo(language, QStringLiteral("system/language"), QStringLiteral("English"));
+            p.line(tr("Language:"), { language, muted(tr("Requires restart"), p.page()) });
+            // TODO: other regions were not captured.
+            p.combo(tr("Region:"), { tr("Not specified") }, QStringLiteral("system/region"));
+            p.comment(tr("Select a region to ensure that licensing, TS IDE Marketplace, and other region-specific "
+                         "features and links work correctly. Requires restart. See the "
+                         "documentation ↗ for details."),
+                      3);
+            dialog.register_page(sys + tr("Language and Region"), p.finish(),
+                                 settings_pages::builder_options(p, false, { tr("language"), tr("region") }));
         }
         // Passwords
         {
-            QWidget* p = new_page(v);
-            for (const QString& choice : { tr("In native Keychain"), tr("In KeePass"),
-                                           tr("Do not save, forget passwords after restart") })
+            c_page_builder p = new_builder();
+            p.text(tr("Save passwords:"));
+            std::vector<QRadioButton*> modes = { new QRadioButton(tr("In KeePass"), p.page()),
+                                                 new QRadioButton(tr("Do not save, forget passwords after restart"),
+                                                                  p.page()) };
+            p.binder()->radios(modes, QStringLiteral("system/passwords"), 0);
+            p.line(QString(), { modes[0] }, 1);
+            QLineEdit* db = nullptr;
+            QWidget* db_field = settings_ui::browse_field(&db, tr("KeePass Database"), false, p.page());
+            p.binder()->text(db, QStringLiteral("system/keepass_db"),
+                             QDir::toNativeSeparators(QDir::home().filePath(QStringLiteral(".ts-ide/c.kdbx"))));
+            p.line(tr("Database:"), { db_field }, 2, false);
+            auto* pgp_combo = new QComboBox(p.page());
+            pgp_combo->setFixedWidth(272);
+            pgp_combo->setEnabled(false);
+            QCheckBox* pgp = p.check(tr("Protect master password using PGP key (No keys configured)"),
+                                     QStringLiteral("system/keepass_pgp"), false, 2, {}, { pgp_combo });
+            p.line(QString(), { modes[1] }, 1);
+            const auto sync = [modes, db_field, pgp]()
             {
-                QWidget* r = row_widget(p);
-                auto* radio = new QRadioButton(choice, r);
-                radio->setChecked(store().value(QStringLiteral("system/passwords"), tr("In native Keychain")).toString() ==
-                                  choice);
-                radio->setProperty("ts_radio_key", QStringLiteral("system/passwords"));
-                static_cast<QHBoxLayout*>(r->layout())->addWidget(radio);
-                static_cast<QHBoxLayout*>(r->layout())->addStretch(1);
-                v->addWidget(r);
-            }
-            v->addStretch(1);
-            add(sys + tr("Passwords"), p, false, { tr("password"), tr("keychain") });
+                db_field->parentWidget()->setEnabled(modes[0]->isChecked());
+                pgp->setEnabled(modes[0]->isChecked());
+            };
+            sync();
+            connect(modes[0], &QRadioButton::toggled, p.page(), sync);
+            dialog.register_page(sys + tr("Passwords"), p.finish(),
+                                 settings_pages::builder_options(p, false, { tr("password"), tr("keepass") }));
         }
         // Process Elevation
         {
-            QWidget* p = new_page(v);
-            v->addWidget(settings_ui::comment_label(
-                tr("Processes that require elevated privileges (e.g. \"Run with Administrator privileges\") are "
-                   "started through the system's elevation prompt."),
-                p));
-            check(v, p, tr("Remember elevation for the session"), QStringLiteral("system/elevation_remember"), false);
-            v->addStretch(1);
-            add(sys + tr("Process Elevation"), p, false, { tr("administrator"), tr("sudo") });
+            c_page_builder p = new_builder();
+            p.text(tr("Running privileged processes requires UAC authorization."));
+            p.layout()->addSpacing(6);
+            p.text(tr("TS IDE utilizes a special service process to do this. For your convenience, you can set it<br>to "
+                      "keep running for a certain amount of time so that you don't have to authorize it again<br>each "
+                      "time you run or debug."),
+                   0, true);
+            p.layout()->addSpacing(6);
+            p.text(tr("<b>Important:</b> Enabling this option grants the IDE and all its components, <b>including<br>"
+                      "third-party plugins</b>, unrestricted access to your system."),
+                   0, true);
+            auto* duration = new QComboBox(p.page());
+            duration->addItem(tr("15 min")); // TODO: other durations were not captured.
+            p.binder()->combo(duration, QStringLiteral("system/elevation_duration"), tr("15 min"));
+            QCheckBox* keep = p.check(tr("Keep UAC authorization for"), QStringLiteral("system/elevation_keep"), false, 0, {},
+                                      { duration });
+            QCheckBox* extend = p.check(tr("Extend the time limit when starting a new process"),
+                                        QStringLiteral("system/elevation_extend"), true, 1,
+                                        tr("The timeout will reset each time a new elevated process is launched within "
+                                           "the specified time frame."));
+            const auto sync = [keep, duration, extend]()
+            {
+                duration->setEnabled(keep->isChecked());
+                extend->setEnabled(keep->isChecked());
+            };
+            sync();
+            connect(keep, &QCheckBox::toggled, p.page(), sync);
+            dialog.register_page(sys + tr("Process Elevation"), p.finish(),
+                                 settings_pages::builder_options(p, false, { tr("administrator"), tr("UAC") }));
         }
         // Server Certificates
         {
-            QWidget* p = new_page(v);
-            check(v, p, tr("Accept non-trusted certificates automatically"), QStringLiteral("system/accept_certs"), false);
-            v->addWidget(list_toolbar(p, { QStringLiteral("+"), QStringLiteral("−") },
-                                      { tr("Add Certificate"), tr("Remove Certificate") }));
-            v->addWidget(table(p, { tr("Certificate") }, tr("No certificates")), 1);
-            add(sys + tr("Server Certificates"), p, false, { tr("certificate"), tr("ssl") });
+            c_page_builder p = new_builder();
+            p.check(tr("Accept non-trusted certificates automatically"), QStringLiteral("system/accept_certs"), false);
+            p.text(tr("Accepted certificates:"));
+            p.table({}, tr("No certificates"), { QStringLiteral("+"), QStringLiteral("−") }, 0, 230);
+            auto* none = muted(tr("No certificate selected"), p.page());
+            none->setStyleSheet(QString());
+            none->setAlignment(Qt::AlignCenter);
+            p.layout()->addWidget(none, 1);
+            dialog.register_page(sys + tr("Server Certificates"), p.page(),
+                                 settings_pages::builder_options(p, false, { tr("certificate"), tr("ssl") }));
         }
         // Trusted Hosts
         {
-            QWidget* p = new_page(v);
-            v->addWidget(new QLabel(tr("Trusted hosts:"), p));
-            v->addWidget(list_toolbar(p, { QStringLiteral("+"), QStringLiteral("−") },
-                                      { tr("Add Host"), tr("Remove Host") }));
-            v->addWidget(table(p, { tr("Host") }, tr("No hosts")), 1);
-            add(sys + tr("Trusted Hosts"), p, false);
+            c_page_builder p = new_builder();
+            p.text(tr("These hosts are trusted for downloading IDE distributions. No confirmation is required."));
+            QTreeWidget* hosts = p.table({}, {}, { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("↑"),
+                                                   QStringLiteral("↓") },
+                                         0, 186);
+            Q_UNUSED(hosts);
+            dialog.register_page(sys + tr("Trusted Hosts"), p.finish(), settings_pages::builder_options(p, false));
         }
         // Updates
         {
-            QWidget* p = new_page(v);
-            QWidget* r = row_widget(p);
-            auto* h = static_cast<QHBoxLayout*>(r->layout());
-            h->addWidget(bind(new QCheckBox(tr("Check IDE updates for:"), r), QStringLiteral("system/check_updates"), true));
-            auto* channel = new QComboBox(r);
-            channel->addItems({ tr("Stable Releases"), tr("Beta Releases or Public Previews"), tr("Early Access Program") });
-            bind(channel, QStringLiteral("system/update_channel"), tr("Stable Releases"));
-            h->addWidget(channel);
-            h->addStretch(1);
-            v->addWidget(r);
-            check(v, p, tr("Check for plugin updates"), QStringLiteral("system/check_plugin_updates"), true);
-            QWidget* r2 = row_widget(p);
-            auto* check_now = new QPushButton(tr("Check for Updates"), r2);
-            check_now->setEnabled(false);
-            static_cast<QHBoxLayout*>(r2->layout())->addWidget(check_now);
-            static_cast<QHBoxLayout*>(r2->layout())->addStretch(1);
-            v->addWidget(r2);
-            v->addWidget(settings_ui::comment_label(tr("Last checked: never"), p));
-            v->addWidget(settings_ui::comment_label(tr("Current version: TS IDE"), p));
-            check(v, p, tr("Show What's New in the editor after an IDE update"), QStringLiteral("system/whats_new"), true);
-            v->addStretch(1);
-            add(sys + tr("Updates"), p, false, { tr("update") });
+            c_page_builder p = new_builder();
+            auto* version = new QLabel(tr("Current version: TS IDE"), p.page());
+            p.line(QString(), { version });
+            p.layout()->addSpacing(8);
+            p.comment(tr("IDE updates are managed externally by Toolbox App"));
+            QCheckBox* plugins = p.check(tr("Check for plugin updates"), QStringLiteral("system/check_plugin_updates"), true);
+            QCheckBox* auto_update = p.check(tr("Update plugins automatically"), QStringLiteral("system/auto_update_plugins"),
+                                             false, 1,
+                                             tr("Updates will be downloaded in the background and applied after restart "
+                                                "automatically"));
+            connect(plugins, &QCheckBox::toggled, auto_update, &QWidget::setEnabled);
+            auto_update->setEnabled(plugins->isChecked());
+            p.layout()->addSpacing(8);
+            p.button(tr("Check for Updates..."), 0, tr("Last checked: never"))->setEnabled(false);
+            dialog.register_page(sys + tr("Updates"), p.finish(), settings_pages::builder_options(p, false, { tr("update") }));
         }
     }
 
+    using settings_pages::c_page_builder;
+    const auto new_builder = []() { return c_page_builder(std::make_shared<settings_pages::c_settings_binder>()); };
+
     // ---------------------------------------------------------------- File Colors
     {
-        QWidget* page = new_page(v);
-        check(v, page, tr("Enable file colors"), QStringLiteral("file_colors/enabled"), true);
-        check(v, page, tr("Use in editor tabs"), QStringLiteral("file_colors/tabs"), true, k_indent);
-        check(v, page, tr("Use in project view"), QStringLiteral("file_colors/project_view"), true, k_indent);
-        v->addWidget(list_toolbar(page, { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("✎"),
-                                          QStringLiteral("↑"), QStringLiteral("↓") },
-                                  { tr("Add"), tr("Remove"), tr("Edit"), tr("Move Up"), tr("Move Down") }));
-        QTreeWidget* colors = table(page, { tr("Scope"), tr("Color") });
-        new QTreeWidgetItem(colors, { tr("Non-Project Files"), tr("Yellow") });
-        new QTreeWidgetItem(colors, { tr("Tests"), tr("Green") });
-        v->addWidget(colors, 1);
-        v->addWidget(settings_ui::comment_label(
-            tr("Scopes are processed from top to bottom. Shared colors are stored in the project."), page));
-        add(tr("File Colors"), page, true, { tr("color"), tr("scope") });
+        c_page_builder p = new_builder();
+        auto* enable = p.binder()->check(new QCheckBox(tr("Enable file colors"), p.page()),
+                                         QStringLiteral("file_colors/enabled"), true);
+        auto* tabs = p.binder()->check(new QCheckBox(tr("Use in editor tabs"), p.page()), QStringLiteral("file_colors/tabs"),
+                                       true);
+        auto* view = p.binder()->check(new QCheckBox(tr("Use in project view"), p.page()),
+                                       QStringLiteral("file_colors/project_view"), true);
+        p.line(QString(), { enable, tabs, view });
+        QTreeWidget* colors = p.table({ tr("Scope"), tr("Color"), tr("Share through VCS") }, {},
+                                      { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("↑"), QStringLiteral("↓") });
+        colors->header()->setSectionResizeMode(QHeaderView::Stretch);
+        auto* item = new QTreeWidgetItem(colors, { tr("Non-Project Files"), tr("Yellow"), QString() });
+        item->setCheckState(2, Qt::Unchecked);
+        p.comment(tr("Files can belong to several scopes. If there are two colors for one scope, the color of the first "
+                     "scope<br>in the list is used."));
+        p.layout()->addWidget(p.link(tr("Manage scopes...")));
+        dialog.register_page(path(tr("File Colors")), p.page(),
+                             settings_pages::builder_options(p, true, { tr("color"), tr("scope") }));
     }
 
     // ---------------------------------------------------------------- Scopes
     {
-        QWidget* page = new_page(v);
-        v->addWidget(list_toolbar(page, { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("⧉"),
-                                          QStringLiteral("↑"), QStringLiteral("↓") },
-                                  { tr("Add Scope"), tr("Remove"), tr("Copy"), tr("Move Up"), tr("Move Down") }));
-        v->addWidget(table(page, { tr("Scope") }, tr("No scopes defined")), 1);
-        v->addWidget(settings_ui::comment_label(
-            tr("Scopes define sets of files used by inspections, search and file colors."), page));
-        add(tr("Scopes"), page, true, { tr("scope") });
+        c_page_builder p = new_builder();
+        auto* split = new QWidget(p.page());
+        auto* sh = new QHBoxLayout(split);
+        sh->setContentsMargins(0, 0, 0, 0);
+        auto* left = new QWidget(split);
+        left->setFixedWidth(300);
+        auto* lv = new QVBoxLayout(left);
+        lv->setContentsMargins(0, 0, 0, 0);
+        lv->addWidget(list_toolbar(left, { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("⧉"),
+                                           QStringLiteral("💾"), QStringLiteral("↑"), QStringLiteral("↓") },
+                                   { tr("Add Scope"), tr("Remove"), tr("Copy"), tr("Save As"), tr("Move Up"),
+                                     tr("Move Down") }));
+        auto* empty = muted_label(tr("No scopes added."), left);
+        empty->setAlignment(Qt::AlignCenter);
+        lv->addWidget(empty, 1);
+        sh->addWidget(left);
+        auto* line_sep = new QFrame(split);
+        line_sep->setFrameShape(QFrame::VLine);
+        sh->addWidget(line_sep);
+        auto* right = new QLabel(tr("Select a scope to view or edit its details here"), split);
+        right->setAlignment(Qt::AlignCenter);
+        sh->addWidget(right, 1);
+        p.layout()->addWidget(split, 1);
+        dialog.register_page(path(tr("Scopes")), p.page(), settings_pages::builder_options(p, true, { tr("scope") }));
     }
 
     // ---------------------------------------------------------------- Notifications
@@ -879,19 +1125,21 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
         QWidget* page = new_page(v);
         check(v, page, tr("Display balloon notifications"), QStringLiteral("notifications/balloons"), true);
         check(v, page, tr("Enable system notifications"), QStringLiteral("notifications/system"), true);
-        combo_row(v, page, tr("Notification location:"), { tr("Bottom Right"), tr("Top Right") },
-                  QStringLiteral("notifications/location"), tr("Bottom Right"));
+        // TODO: other notification locations were not captured.
+        combo_row(v, page, tr("Notification location:"), { tr("Bottom Right  default") },
+                  QStringLiteral("notifications/location"), tr("Bottom Right  default"));
         auto* body = new QWidget(page);
         auto* bh = new QHBoxLayout(body);
         bh->setContentsMargins(0, 6, 0, 0);
         bh->setSpacing(16);
         auto* groups = new QListWidget(body);
-        groups->setFixedWidth(390);
+        groups->setFixedSize(390, 196);
         groups->setStyleSheet(QStringLiteral("QListWidget { border: 1px solid %1; border-radius: 4px; }")
                                   .arg(get_palette().separator.lighter(130).name()));
+        // Notification groups of this IDE (reference lists its own groups here).
         groups->addItems({ tr("Build"), tr("CMake"), tr("Clangd"), tr("Compiler"), tr("File Watcher"), tr("Git"),
                            tr("IDE and Plugin Updates"), tr("Run"), tr("Terminal"), tr("Version Control") });
-        bh->addWidget(groups);
+        bh->addWidget(groups, 0, Qt::AlignTop);
         auto* detail = new QWidget(body);
         auto* dv = new QVBoxLayout(detail);
         dv->setContentsMargins(0, 0, 0, 0);
@@ -899,7 +1147,7 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
         QWidget* r = row_widget(detail);
         static_cast<QHBoxLayout*>(r->layout())->addWidget(new QLabel(tr("Popup type:"), r));
         auto* popup = new QComboBox(r);
-        popup->addItems({ tr("Balloon"), tr("Sticky balloon"), tr("Tool window balloon"), tr("No popup") });
+        popup->addItem(tr("Balloon")); // TODO: other popup types were not captured.
         static_cast<QHBoxLayout*>(r->layout())->addWidget(popup);
         static_cast<QHBoxLayout*>(r->layout())->addStretch(1);
         dv->addWidget(r);
@@ -909,8 +1157,6 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
         dv->addWidget(sound);
         dv->addStretch(1);
         bh->addWidget(detail, 1);
-        // Per-group values live under notifications/group/<name>/…; edits are written immediately on Apply via
-        // the generic widget keys switched with the selection.
         const auto load_group = [popup, in_tool_window, sound](const QString& name)
         {
             const QString base = QStringLiteral("notifications/group/") + name + QLatin1Char('/');
@@ -919,9 +1165,8 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
             bind(sound, base + QStringLiteral("sound"), false);
         };
         connect(groups, &QListWidget::currentTextChanged, page,
-                [this, load_group, popup, in_tool_window, sound](const QString& name)
+                [load_group, popup, in_tool_window, sound](const QString& name)
                 {
-                    // Keep the previous group's edits before switching.
                     for (QWidget* w : { static_cast<QWidget*>(popup), static_cast<QWidget*>(in_tool_window),
                                         static_cast<QWidget*>(sound) })
                     {
@@ -934,75 +1179,166 @@ void c_appearance_pages::register_pages(c_settings_dialog& dialog, const options
                     load_group(name);
                 });
         groups->setCurrentRow(0);
-        v->addWidget(body, 1);
+        v->addWidget(body);
+        v->addSpacing(8);
         v->addWidget(new QLabel(tr("Don't ask again notifications:"), page));
-        v->addWidget(table(page, { QString() }, QStringLiteral("—")));
+        v->addWidget(table(page, { QString() }), 1);
         add(tr("Notifications"), page, false, { tr("balloon"), tr("notification"), tr("sound") });
+    }
+
+    // ---------------------------------------------------------------- Data Editor and Viewer
+    {
+        c_page_builder p = new_builder();
+        QCheckBox* custom = p.check(tr("Use custom font:"), QStringLiteral("data_editor/custom_font"), false);
+        auto* family = new QComboBox(p.page());
+        family->addItems(font_families());
+        family->setFixedWidth(232);
+        p.binder()->combo(family, QStringLiteral("data_editor/font"), QStringLiteral("JetBrains Mono"));
+        auto* size = new QLineEdit(p.page());
+        size->setFixedWidth(44);
+        p.binder()->text(size, QStringLiteral("data_editor/font_size"), QStringLiteral("13.0"));
+        auto* height = new QLineEdit(p.page());
+        height->setFixedWidth(44);
+        p.binder()->text(height, QStringLiteral("data_editor/line_height"), QStringLiteral("1.2"));
+        QWidget* font_row = p.line(QString(), { family, new QLabel(tr("Size:")), size, new QLabel(tr("Line height:")), height },
+                                   1);
+        font_row->setEnabled(custom->isChecked());
+        connect(custom, &QCheckBox::toggled, font_row, &QWidget::setEnabled);
+        p.check(tr("Alternate row colors"), QStringLiteral("data_editor/alternate_rows"), false);
+        // TODO: other values of this combo were not captured.
+        p.combo(tr("Show boolean values as:"), { tr("Text") }, QStringLiteral("data_editor/boolean_as"));
+        // Preview table (sample data as shown by reference).
+        QTreeWidget* preview = p.table({ QString(), QStringLiteral("customer_id"), QStringLiteral("first_name"),
+                                         QStringLiteral("last_name"), QStringLiteral("active"),
+                                         QStringLiteral("create_date") },
+                                       {}, {}, 0, 392);
+        preview->setFont(editor_font());
+        const char* rows[][4] = { { "MARY", "SMITH", "true" },       { "PATRICIA", "JOHNSON", "true" },
+                                  { "LINDA", "WILLIAMS", "true" },   { "BARBARA", "JONES", "false" },
+                                  { "ELIZABETH", "BROWN", "false" }, { "JENNIFER", "DAVIS", "true" },
+                                  { "MARIA", "MILLER", "false" },    { "SUSAN", "WILSON", "true" },
+                                  { "MARGARET", "MOORE", "true" },   { "DOROTHY", "TAYLOR", "true" },
+                                  { "LISA", "ANDERSON", "true" },    { "NANCY", "THOMAS", "true" },
+                                  { "KAREN", "JACKSON", "false" },   { "BETTY", "WHITE", "true" },
+                                  { "HELEN", "HARRIS", "true" },     { "SANDRA", "MARTIN", "true" },
+                                  { "DONNA", "THOMPSON", "true" },   { "CAROL", "GARCIA", "true" },
+                                  { "RUTH", "MARTINEZ", "false" },   { "SHARON", "ROBINSON", "false" } };
+        int n = 1;
+        for (const auto& row : rows)
+        {
+            new QTreeWidgetItem(preview, { QString::number(n), QString::number(n), QString::fromLatin1(row[0]),
+                                           QString::fromLatin1(row[1]), QString::fromLatin1(row[2]),
+                                           QStringLiteral("2006-02-14") });
+            ++n;
+        }
+        dialog.register_page(path(tr("Data Editor and Viewer")), p.finish(), settings_pages::builder_options(p, false));
     }
 
     // ---------------------------------------------------------------- Quick Lists
     {
-        QWidget* page = new_page(v);
-        v->addWidget(list_toolbar(page, { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("⧉") },
-                                  { tr("Add Quick List"), tr("Remove"), tr("Copy") }));
-        v->addWidget(table(page, { QString() }, tr("No quick lists")), 1);
-        add(tr("Quick Lists"), page, false, { tr("quick list") });
+        c_page_builder p = new_builder();
+        auto* split = new QWidget(p.page());
+        auto* sh = new QHBoxLayout(split);
+        sh->setContentsMargins(0, 0, 0, 0);
+        auto* left = new QWidget(split);
+        left->setFixedWidth(444);
+        auto* lv = new QVBoxLayout(left);
+        lv->setContentsMargins(0, 0, 0, 0);
+        lv->addWidget(list_toolbar(left, { QStringLiteral("+"), QStringLiteral("−") }, { tr("Add"), tr("Remove") }));
+        auto* lists = new QListWidget(left);
+        lists->addItem(tr("Deployment"));
+        lists->setCurrentRow(0);
+        lv->addWidget(lists, 1);
+        sh->addWidget(left);
+        auto* right = new QWidget(split);
+        auto* rv = new QVBoxLayout(right);
+        rv->setContentsMargins(0, 0, 0, 0);
+        auto* form = new QFormLayout();
+        auto* display = new QLineEdit(right);
+        display->setPlaceholderText(tr("Deployment"));
+        display->setEnabled(false);
+        form->addRow(tr("Display name:"), display);
+        form->addRow(tr("Description:"), new QLineEdit(tr("Deployment actions"), right));
+        rv->addLayout(form);
+        rv->addWidget(list_toolbar(right, { QStringLiteral("+"), QStringLiteral("┄"), QStringLiteral("−"),
+                                            QStringLiteral("↑"), QStringLiteral("↓") },
+                                   { tr("Add"), tr("Add Separator"), tr("Remove"), tr("Move Up"), tr("Move Down") }));
+        auto* actions = new QListWidget(right);
+        actions->addItems({ tr("Upload to Default Server"), tr("Upload To..."), tr("Download from Default Server"),
+                            tr("Download From..."), tr("Compare Local File with Deployed Version"),
+                            tr("Open in Default Browser"), QStringLiteral("-------------"), tr("Select in Remote Host"),
+                            tr("Browse Remote Host"), tr("Directory"), tr("Change Permissions..."),
+                            QStringLiteral("-------------"), tr("Configuration...") });
+        rv->addWidget(actions, 1);
+        sh->addWidget(right, 1);
+        p.layout()->addWidget(split, 1);
+        dialog.register_page(path(tr("Quick Lists")), p.page(), settings_pages::builder_options(p, false, { tr("quick list") }));
     }
 
     // ---------------------------------------------------------------- Required Plugins
     {
-        QWidget* page = new_page(v);
-        v->addWidget(list_toolbar(page, { QStringLiteral("+"), QStringLiteral("−") }, { tr("Add"), tr("Remove") }));
-        v->addWidget(table(page, { tr("Plugin"), tr("Minimum Version"), tr("Maximum Version") },
-                           tr("No required plugins")),
-                     1);
-        add(tr("Required Plugins"), page, true, { tr("plugin") });
+        c_page_builder p = new_builder();
+        p.text(tr("Specify a list of plugins required for your project.<br>TS IDE will notify you if a required plugin is "
+                  "missing or needs an update."),
+               0, true);
+        p.table({}, tr("Nothing to show"));
+        dialog.register_page(path(tr("Required Plugins")), p.page(), settings_pages::builder_options(p, true, { tr("plugin") }));
     }
 
     // ---------------------------------------------------------------- Trusted Locations
     {
-        QWidget* page = new_page(v);
-        v->addWidget(settings_ui::comment_label(
-            tr("Projects in these locations and their subdirectories are opened in normal mode without asking."), page));
-        v->addWidget(list_toolbar(page, { QStringLiteral("+"), QStringLiteral("−") },
-                                  { tr("Add Location"), tr("Remove Location") }));
-        QTreeWidget* list = table(page, { tr("Location") });
-        for (const QString& location :
-             store().value(QStringLiteral("recent_projects")).toStringList().mid(0, 10))
-        {
-            new QTreeWidgetItem(list, { location });
-        }
-        v->addWidget(list, 1);
-        check(v, page, tr("Trust all projects"), QStringLiteral("system/trust_all"), false, 0,
-              tr("Not recommended: projects can run code on opening (e.g. CMake scripts)."));
-        add(tr("Trusted Locations"), page, false, { tr("trust"), tr("safe mode") });
+        c_page_builder p = new_builder();
+        p.text(tr("Projects and files located under these local directories will be considered as trusted"));
+        // TODO: the (empty) location list below the text was not visible in the capture.
+        dialog.register_page(path(tr("Trusted Locations")), p.finish(),
+                             settings_pages::builder_options(p, false, { tr("trust"), tr("safe mode") }));
     }
 
     // ---------------------------------------------------------------- Path Variables
     {
-        QWidget* page = new_page(v);
-        v->addWidget(list_toolbar(page, { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("✎") },
-                                  { tr("Add"), tr("Remove"), tr("Edit") }));
-        v->addWidget(table(page, { tr("Name"), tr("Value") }, tr("No path variables")), 1);
-        v->addWidget(settings_ui::comment_label(
-            tr("Path variables let you refer to locations outside the project in a portable way, e.g. $MY_SDK$."),
-            page));
-        add(tr("Path Variables"), page, true, { tr("macro"), tr("variable") });
+        c_page_builder p = new_builder();
+        p.table({ tr("Name"), tr("Value") }, tr("No path variables"));
+        p.field(tr("Ignored Variables:"), QStringLiteral("path_variables/ignored"), {}, 0,
+                tr("Use ; to separate ignored variables"));
+        dialog.register_page(path(tr("Path Variables")), p.page(),
+                             settings_pages::builder_options(p, true, { tr("macro"), tr("variable") }));
     }
 
     // ---------------------------------------------------------------- Presentation Assistant
     {
-        QWidget* page = new_page(v);
-        check(v, page, tr("Show action names and shortcuts"), QStringLiteral("presentation/enabled"), false);
-        combo_row(v, page, tr("Popup size:"), { tr("Small"), tr("Medium"), tr("Large") },
-                  QStringLiteral("presentation/size"), tr("Medium"), k_indent);
-        combo_row(v, page, tr("Popup position:"),
-                  { tr("Bottom Center"), tr("Bottom Left"), tr("Bottom Right"), tr("Top Center") },
-                  QStringLiteral("presentation/position"), tr("Bottom Center"), k_indent);
-        check(v, page, tr("Show alternative keymap shortcut"), QStringLiteral("presentation/alt_keymap"), false,
-              k_indent);
-        v->addStretch(1);
-        add(tr("Presentation Assistant"), page, false, { tr("presentation"), tr("shortcut") });
+        c_page_builder p = new_builder();
+        QCheckBox* enabled = p.check(tr("Show action names and shortcuts in popup"), QStringLiteral("presentation/enabled"),
+                                     false);
+        // TODO: combo items besides the captured values were not captured.
+        p.combo(tr("Popup size:"), { tr("Medium") }, QStringLiteral("presentation/size"), 1);
+        p.number(tr("Display for:"), QStringLiteral("presentation/seconds"), 4, tr("seconds"), 1, 1, 60);
+        p.combo(tr("Position:"), { tr("Bottom Center") }, QStringLiteral("presentation/position"), 1);
+        p.section(tr("Keymaps"))->setContentsMargins(c_page_builder::k_step, 0, 0, 0);
+        auto* main = new QComboBox(p.page());
+        main->addItem(QStringLiteral("Windows"));
+        p.binder()->combo(main, QStringLiteral("presentation/main_keymap"), QStringLiteral("Windows"));
+        auto* main_label = new QLineEdit(p.page());
+        main_label->setFixedWidth(196);
+        p.binder()->text(main_label, QStringLiteral("presentation/main_label"), QStringLiteral("Win/Linux"));
+        p.line(tr("Main:"), { main, new QLabel(tr("Label:")), main_label }, 2);
+        auto* extra = new QComboBox(p.page());
+        extra->addItem(QStringLiteral("macOS"));
+        p.binder()->combo(extra, QStringLiteral("presentation/alt_keymap_name"), QStringLiteral("macOS"));
+        auto* extra_label = new QLineEdit(p.page());
+        extra_label->setFixedWidth(196);
+        p.binder()->text(extra_label, QStringLiteral("presentation/alt_label"), QStringLiteral("macOS"));
+        QCheckBox* additional = p.check(tr("Additional:"), QStringLiteral("presentation/alt_keymap"), false, 2, {},
+                                        { extra, new QLabel(tr("Label:")), extra_label });
+        const auto sync = [additional, extra, extra_label]()
+        {
+            extra->setEnabled(additional->isChecked());
+            extra_label->setEnabled(additional->isChecked());
+        };
+        sync();
+        connect(additional, &QCheckBox::toggled, p.page(), sync);
+        Q_UNUSED(enabled);
+        dialog.register_page(path(tr("Presentation Assistant")), p.finish(),
+                             settings_pages::builder_options(p, false, { tr("presentation"), tr("shortcut") }));
     }
 }
 

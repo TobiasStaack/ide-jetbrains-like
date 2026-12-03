@@ -61,7 +61,7 @@ public:
 
     /**
      * @brief Returns how a path is marked (own mark, else inherited from the nearest marked parent;
-     *        cmake-build-* directories are excluded automatically like in CLion).
+     *        cmake-build-* directories are excluded automatically like in reference).
      * @param path Absolute path.
      * @return Mark.
      */

@@ -8,7 +8,63 @@
 #include "dialogs/settings_pages_appearance.h"
 
 #include <QApplication>
+#include <QDialog>
+#include <QScreen>
 #include <QFileInfo>
+
+namespace
+{
+
+/**
+ * @brief Keeps every dialog on the screen it opens on: clamps the size to the available geometry (taskbar
+ *        excluded) and pulls the frame back inside it, centred on the parent when it had to move.
+ */
+class c_dialog_screen_fit : public QObject
+{
+public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::Show)
+        {
+            if (auto* dialog = qobject_cast<QDialog*>(watched); dialog && dialog->isWindow())
+            {
+                fit(dialog);
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    static void fit(QDialog* dialog)
+    {
+        QWidget* parent = dialog->parentWidget() ? dialog->parentWidget()->window() : nullptr;
+        QScreen* screen = parent && parent->screen() ? parent->screen() : dialog->screen();
+        if (!screen)
+        {
+            return;
+        }
+        const QRect avail = screen->availableGeometry().adjusted(8, 8, -8, -8);
+        QSize size = dialog->size().boundedTo(avail.size());
+        size = size.expandedTo(dialog->minimumSize().boundedTo(avail.size()));
+        if (size != dialog->size())
+        {
+            dialog->resize(size);
+        }
+        const QRect frame = dialog->frameGeometry();
+        if (!avail.contains(frame))
+        {
+            QRect target(QPoint(0, 0), frame.size().boundedTo(avail.size()));
+            target.moveCenter(parent ? parent->frameGeometry().center() : avail.center());
+            target.moveLeft(qBound(avail.left(), target.left(), avail.right() - target.width() + 1));
+            target.moveTop(qBound(avail.top(), target.top(), avail.bottom() - target.height() + 1));
+            dialog->move(target.topLeft());
+        }
+    }
+};
+
+} // namespace
 
 /**
  * @brief Starts the Qt event loop and shows the main window.
@@ -20,9 +76,14 @@
  */
 int main(int argc, char* argv[])
 {
+    // Exact per-monitor scaling (125 %, 150 % …) instead of rounding to whole factors; all sizes in the
+    // code are logical pixels, so Qt scales fonts, metrics and SVG icons uniformly.
+    QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("ts-ide"));
     QApplication::setStyle(new ts_ide::c_ide_style()); // Fusion + IntelliJ menu metrics
+
+    app.installEventFilter(new c_dialog_screen_fit(&app));
 
     ts_ide::load_fonts();
     QApplication::setFont(ts_ide::ui_font());

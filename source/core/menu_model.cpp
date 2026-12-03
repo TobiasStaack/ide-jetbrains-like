@@ -463,7 +463,7 @@ const std::vector<menu_entry_t>& project_context_menu()
 
 const std::vector<menu_entry_t>& editor_context_menu()
 {
-    // Order as in CLion's editor popup for C/C++ files.
+    // Order as in the reference' editor popup for C/C++ files.
     static const std::vector<menu_entry_t> entries = {
         item("code.quick_fix", "Show Context Actions", "Alt+Enter"),
         sep(),

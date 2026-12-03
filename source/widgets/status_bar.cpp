@@ -115,7 +115,7 @@ void c_status_bar::set_location(const QString& project_root, const QString& file
 {
     m_root = project_root;
     m_file = file_path;
-    // Line separator of the file, as CLion's status bar widget shows it.
+    // Line separator of the file, as the reference status bar widget shows it.
     {
         QFile file(file_path);
         if (!file_path.isEmpty() && file.open(QIODevice::ReadOnly))
@@ -236,7 +236,7 @@ void c_status_bar::set_branch(const QString& branch)
 
 void c_status_bar::show_tidy_menu()
 {
-    // CLion's Clang-Tidy status bar popup.
+    // the reference Clang-Tidy status bar popup.
     QMenu* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addSection(tr("Clang-Tidy"));
@@ -250,7 +250,7 @@ void c_status_bar::show_tidy_menu()
                                               QFile file(config);
                                               if (file.open(QIODevice::WriteOnly | QIODevice::Text))
                                               {
-                                                  // Same defaults CLion writes for a new .clang-tidy file.
+                                                  // Same defaults reference writes for a new .clang-tidy file.
                                                   file.write("---\n"
                                                              "Checks: '-*,bugprone-*,clang-analyzer-*,cppcoreguidelines-*,"
                                                              "modernize-*,performance-*,readability-*,"

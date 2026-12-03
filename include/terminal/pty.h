@@ -95,6 +95,13 @@ private:
     /** @brief Reads everything available on the master side. */
     void read_available();
 
+#ifdef _WIN32
+    void* m_console = nullptr;             ///< HPCON pseudo console.
+    void* m_input = nullptr;               ///< Write end of the console input pipe.
+    void* m_output = nullptr;              ///< Read end of the console output pipe.
+    void* m_process = nullptr;             ///< Shell process handle.
+    class QThread* m_reader = nullptr;     ///< Blocking output reader.
+#endif
     int m_master = -1;                     ///< Master file descriptor.
     qint64 m_pid = 0;                      ///< Shell process id.
     QSocketNotifier* m_notifier = nullptr; ///< Read notifier.

@@ -7,6 +7,7 @@
 #include "vcs/git_service.h"
 
 #include <QHash>
+#include "views/project_menu.h"
 #include <QTreeWidget>
 
 class QFileSystemWatcher;
@@ -57,6 +58,28 @@ public:
      * @param ignored Ignored paths relative to the root (directories end with '/').
      */
     void set_vcs_changes(const std::vector<git_change_t>& changes, const QStringList& ignored = {});
+
+    /**
+     * @brief Returns how a path is marked (own mark, else inherited from the nearest marked parent;
+     *        cmake-build-* directories are excluded automatically like in CLion).
+     * @param path Absolute path.
+     * @return Mark.
+     */
+    e_dir_mark mark_of(const QString& path) const;
+
+    /**
+     * @brief Returns the mark set on exactly this path (no inheritance).
+     * @param path Absolute path.
+     * @return Mark.
+     */
+    e_dir_mark own_mark(const QString& path) const;
+
+    /**
+     * @brief Marks a path ("Mark Directory As") and stores it in .tside/directories.json.
+     * @param path Absolute path.
+     * @param mark New mark (none removes it).
+     */
+    void set_mark(const QString& path, e_dir_mark mark);
 
     /** @brief Collapses every node except the root. */
     void collapse_all_nodes();
@@ -124,6 +147,7 @@ private:
     QString m_root;                          ///< Project root.
     QFileSystemWatcher* m_watcher = nullptr; ///< Watches loaded directories.
     QHash<QString, e_change_kind> m_vcs;     ///< Absolute path → change kind.
+    QHash<QString, e_dir_mark> m_marks;     ///< Absolute path → explicit mark.
     QStringList m_ignored;                   ///< Absolute ignored paths (directories without trailing '/').
 };
 

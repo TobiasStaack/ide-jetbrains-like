@@ -3,6 +3,7 @@
  * @brief Implementation of c_main_window.
  */
 #include "app/main_window.h"
+#include "cmake/cmake_service.h"
 #include "app/ide_view.h"
 #include "app/projects_panel.h"
 #include "app/welcome_panel.h"
@@ -22,6 +23,7 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
@@ -29,7 +31,12 @@
 #include <QSettings>
 #include <QStackedWidget>
 #include <QVBoxLayout>
+#include <QWidgetAction>
 #include <QWindow>
+#include <QRegularExpression>
+#include <QEnterEvent>
+#include <functional>
+#include "vcs/git_service.h"
 
 namespace ts_ide
 {
@@ -161,6 +168,7 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     // --- Workspace ---
     connect(m_ide, &c_ide_view::branch_changed, m_title, &c_title_bar::set_branch);
     connect(m_ide, &c_ide_view::run_configuration_changed, m_title, &c_title_bar::set_run_configuration);
+    connect(m_ide, &c_ide_view::settings_page_requested, this, [this](const QString& page) { open_settings(page); });
     connect(m_ide, &c_ide_view::run_configuration_icon_changed, m_title, &c_title_bar::set_run_configuration_icon);
     connect(m_ide, &c_ide_view::running_changed, m_title, &c_title_bar::set_running);
     connect(m_ide, &c_ide_view::search_requested, this,
@@ -323,6 +331,7 @@ void c_main_window::open_settings(const QString& page)
                 settings.save(m_ide->project_root());
                 m_ide->apply_settings(settings);
             });
+    connect(&dialog, &c_settings_dialog::cmake_settings_changed, m_ide->cmake(), &c_cmake_service::reload_settings);
     dialog.exec();
 }
 
@@ -343,8 +352,124 @@ void c_main_window::create_new_file(const QString& suffix)
     open_path(path);
 }
 
+namespace
+{
+
+/**
+ * @brief Initials of a project name as IntelliJ shows them in the project avatar ("rr_internal" -> "RI").
+ */
+QString project_initials(const QString& name)
+{
+    const QStringList parts = name.split(QRegularExpression(QStringLiteral("[-_ .]")), Qt::SkipEmptyParts);
+    const QString initials = parts.size() >= 2 ? QString(parts[0].at(0)) + parts[1].at(0) : name.left(2);
+    return initials.toUpper();
+}
+
+/**
+ * @brief Avatar colour derived from the project path (stable per project, like IntelliJ's palette).
+ */
+QColor project_color(const QString& path)
+{
+    static const QColor colors[] = { QColor(0xc9, 0x8a, 0x1b), QColor(0x5d, 0x9b, 0x47), QColor(0x3d, 0x8e, 0xb9),
+                                     QColor(0x95, 0x5a, 0xe0), QColor(0xd2, 0x5c, 0x8b), QColor(0x2f, 0x9c, 0x8f),
+                                     QColor(0xc7, 0x5a, 0x3c), QColor(0x6b, 0x77, 0xd1) };
+    return colors[qHash(path) % (sizeof(colors) / sizeof(colors[0]))];
+}
+
+/**
+ * @brief Calls a function when the watched widget is clicked with the left mouse button.
+ */
+class c_click_filter : public QObject
+{
+public:
+    c_click_filter(QObject* parent, std::function<void()> on_click) : QObject(parent), m_on_click(std::move(on_click)) {}
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::MouseButtonRelease &&
+            static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
+        {
+            m_on_click();
+            return true;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    std::function<void()> m_on_click; ///< Click handler.
+};
+
+/**
+ * @brief Menu row of the project widget popup: avatar, bold name, grey path and an optional branch line.
+ */
+class c_project_row : public QWidget
+{
+public:
+    c_project_row(const QString& path, const QString& branch, bool current, QWidget* parent)
+        : QWidget(parent), m_path(path), m_branch(branch), m_current(current)
+    {
+        setMouseTracking(true);
+        setAttribute(Qt::WA_Hover);
+        setFixedHeight(branch.isEmpty() ? 40 : 54);
+        setMinimumWidth(340);
+    }
+
+protected:
+    void paintEvent(QPaintEvent* /*event*/) override
+    {
+        const palette_t& p = get_palette();
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (underMouse())
+        {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(p.selection);
+            painter.drawRoundedRect(QRectF(rect()).adjusted(4, 1, -4, -1), 4, 4);
+        }
+        const QRectF avatar(14, (height() - 26) / 2.0, 26, 26);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(project_color(m_path));
+        painter.drawRoundedRect(avatar, 5, 5);
+        QFont font = ui_font();
+        font.setPixelSize(11);
+        painter.setFont(font);
+        painter.setPen(QColor(0xff, 0xff, 0xff, 235));
+        painter.drawText(avatar, Qt::AlignCenter, project_initials(QFileInfo(m_path).fileName()));
+        const int x = 50;
+        int y = (height() - (m_branch.isEmpty() ? 32 : 46)) / 2;
+        font.setPixelSize(13);
+        font.setBold(m_current);
+        painter.setFont(font);
+        painter.setPen(p.text);
+        painter.drawText(QRect(x, y, width() - x - 10, 16), Qt::AlignLeft | Qt::AlignVCenter, QFileInfo(m_path).fileName());
+        font.setBold(false);
+        font.setPixelSize(12);
+        painter.setFont(font);
+        painter.setPen(p.text_muted);
+        const QString shown = QFontMetrics(font).elidedText(QDir::toNativeSeparators(m_path), Qt::ElideMiddle, width() - x - 10);
+        painter.drawText(QRect(x, y + 16, width() - x - 10, 16), Qt::AlignLeft | Qt::AlignVCenter, shown);
+        if (!m_branch.isEmpty())
+        {
+            c_icon_painter::draw(painter, QRectF(x, y + 33, 12, 12), e_icon::branch, p.text_muted);
+            painter.drawText(QRect(x + 16, y + 31, width() - x - 26, 16), Qt::AlignLeft | Qt::AlignVCenter, m_branch);
+        }
+    }
+
+    void enterEvent(QEnterEvent* /*event*/) override { update(); }
+    void leaveEvent(QEvent* /*event*/) override { update(); }
+
+private:
+    QString m_path;   ///< Project directory.
+    QString m_branch; ///< Current git branch (empty = none / unknown).
+    bool m_current;   ///< The open project.
+};
+
+} // namespace
+
 void c_main_window::show_project_menu(const QPoint& global_pos)
 {
+    // Same structure as IntelliJ/CLion's project widget popup.
     QMenu* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addAction(c_icon_painter::make_icon(e_icon::plus), tr("New Project..."), this,
@@ -353,18 +478,45 @@ void c_main_window::show_project_menu(const QPoint& global_pos)
                     [this]() { dispatch(QStringLiteral("file.open")); });
     menu->addAction(c_icon_painter::make_icon(e_icon::branch), tr("Clone Repository..."), this,
                     [this]() { dispatch(QStringLiteral("vcs.clone")); });
-    menu->addSection(tr("Recent Projects"));
+    auto add_row = [this, menu](const QString& path, const QString& branch, bool current)
+    {
+        auto* action = new QWidgetAction(menu);
+        auto* row = new c_project_row(path, branch, current, menu);
+        action->setDefaultWidget(row);
+        menu->addAction(action);
+        // Clicking a row opens the project (the rows are plain widgets inside the menu).
+        row->setCursor(Qt::PointingHandCursor);
+        row->installEventFilter(new c_click_filter(row,
+                                                   [this, menu, path, current]()
+                                                   {
+                                                       menu->close();
+                                                       if (!current)
+                                                       {
+                                                           open_path(path);
+                                                       }
+                                                   }));
+    };
+    if (!m_ide->project_root().isEmpty())
+    {
+        menu->addSection(tr("Open Projects"));
+        add_row(m_ide->project_root(), m_ide->git() ? m_ide->git()->current_branch() : QString(), true);
+    }
+    QStringList recent;
     for (const QString& path : m_recent_projects)
     {
-        if (path == m_ide->project_root())
+        if (path != m_ide->project_root() && QFileInfo(path).isDir())
         {
-            continue;
+            recent << path;
         }
-        menu->addAction(QFileInfo(path).fileName() + QStringLiteral("   ") + path, this,
-                        [this, path]() { open_path(path); });
     }
-    menu->addSeparator();
-    menu->addAction(tr("Close Project"), this, &c_main_window::show_welcome);
+    if (!recent.isEmpty())
+    {
+        menu->addSection(tr("Recent Projects"));
+        for (const QString& path : recent)
+        {
+            add_row(path, QString(), false);
+        }
+    }
     menu->popup(global_pos);
 }
 

@@ -37,9 +37,10 @@ public:
      * @param selected       Configuration to select initially.
      * @param project_root   Project directory (for browsing, target / script detection).
      * @param parent         Parent window.
+     * @param templates      Edit the configuration templates instead ("Run/Debug Configuration Templates").
      */
     c_run_configurations_dialog(const std::vector<run_configuration_t>& configurations, const QString& selected,
-                                const QString& project_root, QWidget* parent = nullptr);
+                                const QString& project_root, QWidget* parent = nullptr, bool templates = false);
 
     /**
      * @brief Returns the edited configurations.
@@ -106,6 +107,7 @@ private:
     QString m_root;                           ///< Project directory.
     bool m_loading = false;                   ///< Suppresses change handlers while filling the form.
 
+    bool m_templates = false;                 ///< Template editor mode.
     QTreeWidget* m_tree = nullptr;            ///< Left tree (types → configurations).
     QWidget* m_form_page = nullptr;           ///< Right side.
     QLabel* m_empty = nullptr;                ///< Shown when nothing is selected.
@@ -129,6 +131,18 @@ private:
     QCheckBox* m_parallel = nullptr;          ///< Allow multiple instances.
     QLabel* m_error = nullptr;                ///< Validation message.
     QLabel* m_preview = nullptr;              ///< Command-line preview.
+    QWidget* m_arguments_row = nullptr;       ///< Arguments + macro / expand buttons.
+    QWidget* m_env_row = nullptr;             ///< Environment + dialog button.
+    QWidget* m_native_box = nullptr;          ///< CLion's checkbox block for native applications.
+    QCheckBox* m_redirect = nullptr;          ///< Redirect input from.
+    QLineEdit* m_input_file = nullptr;        ///< Redirect input file.
+    QCheckBox* m_admin = nullptr;             ///< Run with Administrator privileges.
+    QCheckBox* m_external = nullptr;          ///< Run in external console.
+    QCheckBox* m_emulate = nullptr;           ///< Emulate terminal in the output console.
+    QCheckBox* m_show_page = nullptr;         ///< Show this page.
+    QCheckBox* m_activate = nullptr;          ///< Activate tool window.
+    QCheckBox* m_focus = nullptr;             ///< Focus tool window.
+    QLabel* m_empty_left = nullptr;           ///< "No run configurations added." on the left.
 };
 
 } // namespace ts_ide

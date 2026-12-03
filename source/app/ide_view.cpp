@@ -14,6 +14,11 @@
 #include "editor/find_bar.h"
 #include "editor/syntax_highlighter.h"
 #include "run/run_configurations_dialog.h"
+#include "app/cpp_actions.h"
+#include "dialogs/new_cpp_dialogs.h"
+#include "run/run_field_dialogs.h"
+#include "cmake/cmake_service.h"
+#include "cmake/cmake_tool_window.h"
 #include "terminal/terminal_view.h"
 #include "vcs/commit_view.h"
 #include "vcs/git_log_view.h"
@@ -21,6 +26,8 @@
 #include "views/console_view.h"
 #include "views/problems_view.h"
 #include "views/project_view.h"
+#include "views/project_menu.h"
+#include "dialogs/new_cpp_dialogs.h"
 #include "views/structure_view.h"
 #include "widgets/flat_button.h"
 #include "widgets/status_bar.h"
@@ -41,6 +48,9 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
+#include <QProcess>
+#include <QCursor>
+#include <QStandardPaths>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -74,6 +84,8 @@ int bottom_index(e_tool_window tool)
         return 3;
     case e_tool_window::find:
         return 4;
+    case e_tool_window::cmake:
+        return 5;
     default:
         return -1;
     }
@@ -112,6 +124,7 @@ c_ide_view::c_ide_view(c_status_bar* status_bar, QWidget* parent) : QWidget(pare
 {
     m_git = new c_git_service(this);
     m_runner = new c_run_service(this);
+    m_cmake = new c_cmake_service(m_runner, this);
     m_settings = ide_settings_t::load(QString());
 
     auto* root = new QHBoxLayout(this);
@@ -443,6 +456,84 @@ void c_ide_view::build_tool_windows()
     m_bottom->addWidget(m_git_window);
     m_bottom->addWidget(m_find_window);
 
+    // --- CMake (one console per profile, like CLion) ---
+    m_cmake_window = new c_tool_window(tr("CMake"), false, this);
+    auto* cmake_view = new c_cmake_tool_window(m_cmake, m_cmake_window);
+    connect(cmake_view, &c_cmake_tool_window::settings_requested, this,
+            [this]() { emit settings_page_requested(tr("CMake")); });
+    connect(cmake_view, &c_cmake_tool_window::location_activated, this,
+            [this](const QString& path, int line, int column) { open_file(path, line, column); });
+    connect(m_cmake, &c_cmake_service::configure_finished, this,
+            [this](const QString&, bool ok)
+            {
+                if (!ok)
+                {
+                    activate_tool(e_tool_window::cmake);
+                }
+                publish_selection();
+            });
+    connect(m_cmake, &c_cmake_service::configure_started, this,
+            [this]()
+            {
+                if (!m_bottom->isVisible())
+                {
+                    activate_tool(e_tool_window::cmake);
+                }
+            });
+    connect(m_cmake, &c_cmake_service::profiles_changed, this, [this]() { publish_selection(); });
+    connect(m_cmake, &c_cmake_service::notification, this, [this](const QString& text, bool error) { notify(text, error); });
+    connect(m_cmake_window, &c_tool_window::hide_requested, this,
+            [this]()
+            {
+                m_bottom->hide();
+                sync_strip_buttons();
+            });
+    m_bottom->addWidget(m_cmake_window);
+
+    // Targets for run configurations come from the CMake File API; macros for argument fields.
+    c_run_configuration_store::set_cmake_target_provider(
+        [this]()
+        {
+            QStringList names;
+            for (const cmake_target_t& t : m_cmake->targets())
+            {
+                if (t.type != QLatin1String("UTILITY") && t.type != QLatin1String("INTERFACE_LIBRARY"))
+                {
+                    names << t.name;
+                }
+            }
+            return names;
+        });
+    set_macro_provider(
+        [this]()
+        {
+            std::vector<macro_t> macros;
+            const cmake_profile_t* p = m_cmake->current_profile();
+            const QString build_dir = p ? p->build_path(m_root) : QString();
+            const run_configuration_t* c = m_configs.find(m_configs.selected());
+            const cmake_target_t t = c ? m_cmake->target(c->extra) : cmake_target_t {};
+            c_code_editor* editor = m_editors->current_editor();
+            const QString file = editor ? editor->file_path() : QString();
+            macros.push_back({ QStringLiteral("CMakeCurrentBuildDir"), tr("Current CMake build directory"), build_dir });
+            macros.push_back({ QStringLiteral("CMakeCurrentBuildTypeName"), tr("Current CMake build type name"),
+                               p ? p->build_type : QString() });
+            macros.push_back({ QStringLiteral("CMakeCurrentExecutableName"), tr("Current CMake executable name"),
+                               QFileInfo(t.artifact).fileName() });
+            macros.push_back({ QStringLiteral("CMakeCurrentGenerationDir"), tr("Current CMake generation directory"),
+                               build_dir });
+            macros.push_back({ QStringLiteral("CMakeCurrentProductFile"), tr("Current CMake product file"), t.artifact });
+            macros.push_back({ QStringLiteral("CMakeCurrentTargetName"), tr("Current CMake target name"), t.name });
+            macros.push_back({ QStringLiteral("ProjectFileDir"), tr("The directory of the project file"), m_root });
+            macros.push_back({ QStringLiteral("ProjectName"), tr("The name of the current project"),
+                               QFileInfo(m_root).fileName() });
+            macros.push_back({ QStringLiteral("FilePath"), tr("File path"), file });
+            macros.push_back({ QStringLiteral("FileDir"), tr("File directory"), QFileInfo(file).absolutePath() });
+            macros.push_back({ QStringLiteral("FileName"), tr("File name"), QFileInfo(file).fileName() });
+            macros.push_back({ QStringLiteral("ClipboardContent"), tr("Clipboard content"),
+                               QApplication::clipboard()->text() });
+            return macros;
+        });
+
     // --- Notifications ---
     m_notify_window = new c_tool_window(tr("Notifications"), false, this);
     m_notifications = new QListWidget(m_notify_window);
@@ -475,6 +566,7 @@ void c_ide_view::build_tool_windows()
             {
                 m_git->refresh();
                 m_lsp->saved(path);
+                m_cmake->file_saved(path);
             });
 
     // --- Language servers / code insight ---
@@ -490,7 +582,19 @@ void c_ide_view::build_tool_windows()
     connect(m_editors, &c_editor_area::editor_created, m_insight, &c_code_insight::attach);
     connect(m_editors, &c_editor_area::editor_created, this,
             [this](c_code_editor* editor)
-            { connect(editor, &c_code_editor::inspection_clicked, this, [this]() { activate_tool(e_tool_window::problems); }); });
+            {
+                connect(editor, &c_code_editor::inspection_clicked, this, [this]() { activate_tool(e_tool_window::problems); });
+                connect(editor, &c_code_editor::banner_action_clicked, this, [this, editor]() { fix_target_membership(editor); });
+                update_target_banner(editor);
+            });
+    connect(m_cmake, &c_cmake_service::configure_finished, this,
+            [this](const QString&, bool)
+            {
+                for (c_code_editor* editor : m_editors->editors())
+                {
+                    update_target_banner(editor);
+                }
+            });
     connect(m_lsp, &c_lsp_manager::diagnostics_changed, this,
             [this](const QString& path)
             {
@@ -609,6 +713,7 @@ void c_ide_view::build_tool_strips()
     add_button(left, e_tool_window::terminal, e_icon::terminal, tr("Terminal (Alt+F12)"));
     add_button(left, e_tool_window::problems, e_icon::problems, tr("Problems (Alt+6)"));
     add_button(left, e_tool_window::git, e_icon::branch, tr("Git (Alt+9)"));
+    add_button(left, e_tool_window::cmake, e_icon::hammer, tr("CMake"));
 
     QVBoxLayout* right = make_strip(m_right_strip);
     add_button(right, e_tool_window::notifications, e_icon::bell, tr("Notifications"));
@@ -640,6 +745,7 @@ void c_ide_view::open_project(const QString& root)
     m_tree->set_root(m_root);
     m_git->set_root(m_root);
     m_runner->set_root(m_root);
+    m_cmake->set_root(m_root);
     m_lsp->set_root(m_root);
     m_status->set_location(m_root, QString());
 
@@ -790,7 +896,8 @@ void c_ide_view::sync_strip_buttons()
     set(e_tool_window::commit, left && m_left_top->currentWidget() == m_commit_window);
     set(e_tool_window::structure, m_structure_window->isVisible());
     for (e_tool_window tool :
-         { e_tool_window::run, e_tool_window::terminal, e_tool_window::problems, e_tool_window::git, e_tool_window::find })
+         { e_tool_window::run, e_tool_window::terminal, e_tool_window::problems, e_tool_window::git, e_tool_window::find,
+           e_tool_window::cmake })
     {
         set(tool, m_bottom->isVisible() && m_bottom->currentIndex() == bottom_index(tool));
     }
@@ -878,16 +985,16 @@ void c_ide_view::show_vcs_menu(const QPoint& global_pos)
         return;
     }
 
-    menu->addAction(c_icon_painter::make_icon(e_icon::chevron_down), tr("Update Project...\tCtrl+T"), m_git,
+    // Order as in CLion's branch widget popup.
+    menu->addAction(c_icon_painter::make_icon(e_icon::update), tr("Update Project...\tCtrl+T"), m_git,
                     &c_git_service::pull);
     menu->addAction(c_icon_painter::make_icon(e_icon::check), tr("Commit...\tCtrl+K"), this,
                     [this]() { activate_tool(e_tool_window::commit); });
-    menu->addAction(c_icon_painter::make_icon(e_icon::chevron_up), tr("Push...\tCtrl+Shift+K"), m_git,
+    menu->addAction(c_icon_painter::make_icon(e_icon::push), tr("Push...\tCtrl+Shift+K"), m_git,
                     &c_git_service::push);
-    menu->addAction(tr("Fetch"), m_git, &c_git_service::fetch);
-    menu->addAction(tr("Show Git Log"), this, [this]() { activate_tool(e_tool_window::git); });
+    menu->addAction(c_icon_painter::make_icon(e_icon::fetch), tr("Fetch"), m_git, &c_git_service::fetch);
     menu->addSeparator();
-    menu->addAction(c_icon_painter::make_icon(e_icon::plus), tr("New Branch..."), this,
+    menu->addAction(c_icon_painter::make_icon(e_icon::plus), tr("New Branch...\tCtrl+Alt+N"), this,
                     [this]()
                     {
                         bool ok = false;
@@ -896,6 +1003,19 @@ void c_ide_view::show_vcs_menu(const QPoint& global_pos)
                         if (ok && !name.trimmed().isEmpty())
                         {
                             m_git->create_branch(name.trimmed().replace(QLatin1Char(' '), QLatin1Char('-')));
+                        }
+                    });
+    menu->addAction(tr("New Worktree..."))->setEnabled(false);
+    menu->addAction(tr("Checkout Tag or Revision..."), this,
+                    [this]()
+                    {
+                        bool ok = false;
+                        const QString revision = QInputDialog::getText(this, tr("Checkout Tag or Revision"),
+                                                                       tr("Enter reference (branch, tag) name or commit hash:"),
+                                                                       QLineEdit::Normal, QString(), &ok);
+                        if (ok && !revision.trimmed().isEmpty())
+                        {
+                            m_git->checkout(revision.trimmed());
                         }
                     });
     menu->addSeparator();
@@ -907,7 +1027,7 @@ void c_ide_view::show_vcs_menu(const QPoint& global_pos)
         [this, menu, loading](const QStringList& local, const QStringList& remote)
         {
             menu->removeAction(loading);
-            QAction* local_header = menu->addSection(tr("Local"));
+            QAction* local_header = menu->addSection(tr("Local Branches"));
             Q_UNUSED(local_header);
             for (const QString& branch : local)
             {
@@ -921,7 +1041,7 @@ void c_ide_view::show_vcs_menu(const QPoint& global_pos)
             }
             if (!remote.isEmpty())
             {
-                QMenu* remotes = menu->addMenu(tr("Remote"));
+                QMenu* remotes = menu->addMenu(tr("Remote Branches"));
                 for (const QString& branch : remote)
                 {
                     remotes->addAction(branch, this, [this, branch]() { m_git->checkout(branch); });
@@ -993,6 +1113,20 @@ void c_ide_view::show_run_config_menu(const QPoint& global_pos)
             sub->menuAction()->setChecked(true);
         }
     }
+    if (m_cmake->is_cmake_project() && m_cmake->project().enabled().size() > 0)
+    {
+        menu->addSection(tr("CMake Profiles"));
+        const QString active = m_cmake->current_profile_name();
+        for (const cmake_profile_t* p : m_cmake->project().enabled())
+        {
+            const QString name = p->name;
+            QAction* a = menu->addAction(name, this, [this, name]() { m_cmake->set_current_profile(name); });
+            a->setCheckable(true);
+            a->setChecked(name == active);
+        }
+        menu->addAction(c_icon_painter::make_icon(e_icon::gear), tr("Edit CMake Profiles..."), this,
+                        [this]() { emit settings_page_requested(tr("CMake")); });
+    }
     menu->addSeparator();
     QAction* current = menu->addAction(c_icon_painter::file_icon(QStringLiteral("x.txt")), tr("Current File"), this,
                                        [this]()
@@ -1017,8 +1151,24 @@ void c_ide_view::show_run_config_menu(const QPoint& global_pos)
 void c_ide_view::publish_selection()
 {
     const run_configuration_t* c = m_configs.find(m_configs.selected());
-    emit run_configuration_changed(c ? c->name : tr("Current File"));
+    QString label = c ? c->name : (m_configs.configurations().empty() && !m_root.isEmpty() ? tr("Add Configuration")
+                                                                                            : tr("Current File"));
+    if (m_cmake && m_cmake->is_cmake_project() && !m_cmake->current_profile_name().isEmpty() &&
+        (!c || c->type == e_config_type::cmake_application))
+    {
+        label += QStringLiteral(" | ") + m_cmake->current_profile_name();
+    }
+    if (c && c->type == e_config_type::cmake_application)
+    {
+        m_cmake->set_current_target(c->extra);
+    }
+    emit run_configuration_changed(label);
     emit run_configuration_icon_changed(c ? run_configuration_t::type_icon(c->type) : QString());
+}
+
+c_cmake_service* c_ide_view::cmake() const
+{
+    return m_cmake;
 }
 
 const c_run_configuration_store& c_ide_view::configurations() const
@@ -1082,6 +1232,23 @@ void c_ide_view::run_configuration(const QString& name)
         }
         return;
     }
+    if (c->type == e_config_type::cmake_application && m_cmake->is_cmake_project())
+    {
+        if (c->show_page)
+        {
+            m_configs.set_selected(c->name);
+            edit_configurations();
+            return;
+        }
+        if (run_cmake_configuration(*c))
+        {
+            if (c->activate_tool_window || c->focus_tool_window)
+            {
+                activate_tool(e_tool_window::run);
+            }
+        }
+        return;
+    }
     const QString build = m_settings.build_override.isEmpty() ? m_runner->build_command() : m_settings.build_override;
     QString error;
     const QString command = m_configs.command_line(*c, m_root, build, error);
@@ -1092,6 +1259,152 @@ void c_ide_view::run_configuration(const QString& name)
         return;
     }
     m_runner->execute(c->name, command, c_run_configuration_store::working_directory(*c, m_root), c->allow_parallel);
+}
+
+bool c_ide_view::run_cmake_configuration(const run_configuration_t& c)
+{
+    if (c.extra.isEmpty())
+    {
+        notify(tr("Run configuration '%1': Target is not specified").arg(c.name), true);
+        edit_configurations();
+        return false;
+    }
+    const bool all_targets = c.extra == QLatin1String("All targets");
+    const cmake_profile_t* profile = m_cmake->current_profile();
+    if (!profile)
+    {
+        notify(tr("No enabled CMake profile"), true);
+        return false;
+    }
+    QList<process_step_t> steps;
+    std::function<bool(const run_configuration_t&, QStringList)> add_before =
+        [&](const run_configuration_t& current, QStringList visited) -> bool
+    {
+        for (const QString& task : current.before_launch)
+        {
+            if (task == QLatin1String("build"))
+            {
+                steps << m_cmake->build_steps(current.extra == QLatin1String("All targets") ? QString() : current.extra);
+            }
+            else if (task.startsWith(QLatin1String("cmake:")))
+            {
+                steps << m_cmake->build_steps(task.mid(6));
+            }
+            else if (task.startsWith(QLatin1String("cmd:")))
+            {
+                process_step_t tool;
+#ifdef _WIN32
+                tool.program = QStringLiteral("cmd.exe");
+                tool.arguments = { QStringLiteral("/d"), QStringLiteral("/c"), expand_macros(task.mid(4)) };
+#else
+                tool.program = QStringLiteral("bash");
+                tool.arguments = { QStringLiteral("-lc"), expand_macros(task.mid(4)) };
+#endif
+                tool.label = expand_macros(task.mid(4));
+                steps << tool;
+            }
+            else if (task.startsWith(QLatin1String("config:")))
+            {
+                const QString name = task.mid(7);
+                const run_configuration_t* other = m_configs.find(name);
+                if (!other || visited.contains(name))
+                {
+                    notify(tr("'%1': before-launch configuration '%2' is missing or recursive").arg(current.name, name), true);
+                    return false;
+                }
+                // Other configurations are started separately (CLion waits for them; we start them first).
+                run_configuration(name);
+            }
+        }
+        return true;
+    };
+    if (!add_before(c, { c.name }))
+    {
+        return false;
+    }
+
+    // The program: executable override or the target's artifact from the File API (resolved after the build).
+    process_step_t run;
+    const QString root = m_root;
+    const QString target_name = c.extra;
+    const QString executable = c.program;
+    c_cmake_service* cmake = m_cmake;
+    run.directory = c_run_configuration_store::working_directory(c, m_root);
+    run.directory = expand_macros(run.directory);
+    QProcessEnvironment env = c_cmake::environment(*profile, m_cmake->toolchain_for(*profile));
+    const QMap<QString, QString> vars = c_cmake::parse_environment(expand_macros(c.environment));
+    for (auto it = vars.begin(); it != vars.end(); ++it)
+    {
+        env.insert(it.key(), it.value());
+    }
+    run.environment = env;
+    if (c.redirect_input && !c.input_file.isEmpty())
+    {
+        run.input_file = expand_macros(QString(c.input_file).replace(QLatin1String("$PROJECT_DIR$"), m_root));
+    }
+    const QStringList arguments = c_cmake::split_arguments(expand_macros(c.arguments));
+    const bool admin = c.run_as_admin;
+    const bool external = c.external_console;
+    run.prepare = [root, target_name, executable, cmake, arguments, admin, external, all_targets](process_step_t& step,
+                                                                                                QString& error)
+    {
+        QString program = executable;
+        program.replace(QLatin1String("$PROJECT_DIR$"), root);
+        program = expand_macros(program);
+        if (program.isEmpty() && !all_targets)
+        {
+            program = cmake->target(target_name).artifact;
+        }
+        if (program.isEmpty())
+        {
+            error = QObject::tr("Executable for target '%1' not found. Reload the CMake project.").arg(target_name);
+            return false;
+        }
+        step.label = QDir::toNativeSeparators(program) + (arguments.isEmpty() ? QString() : QLatin1Char(' ') + arguments.join(QLatin1Char(' ')));
+#ifdef _WIN32
+        if (admin || external)
+        {
+            // Elevated / external console runs cannot be captured in the Run window, like in CLion.
+            QStringList quoted;
+            for (const QString& a : arguments)
+            {
+                quoted << QStringLiteral("'%1'").arg(QString(a).replace(QLatin1Char('\''), QStringLiteral("''")));
+            }
+            const QString inner = external ? QStringLiteral("-FilePath cmd.exe -ArgumentList '/k','\"%1\" %2'")
+                                                 .arg(QDir::toNativeSeparators(program), arguments.join(QLatin1Char(' ')))
+                                           : QStringLiteral("-FilePath '%1'%2")
+                                                 .arg(QDir::toNativeSeparators(program),
+                                                      quoted.isEmpty() ? QString()
+                                                                       : QStringLiteral(" -ArgumentList ") + quoted.join(QLatin1Char(',')));
+            step.program = QStringLiteral("powershell.exe");
+            step.arguments = { QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+                               QStringLiteral("Start-Process %1%2 -WorkingDirectory '%3'")
+                                   .arg(inner, admin ? QStringLiteral(" -Verb RunAs") : QString(),
+                                        QDir::toNativeSeparators(step.directory)) };
+            return true;
+        }
+#else
+        if (admin)
+        {
+            step.program = QStringLiteral("pkexec");
+            step.arguments = QStringList { program } + arguments;
+            return true;
+        }
+        if (external)
+        {
+            step.program = QStringLiteral("x-terminal-emulator");
+            step.arguments = QStringList { QStringLiteral("-e"), program } + arguments;
+            return true;
+        }
+#endif
+        step.program = program;
+        step.arguments = arguments;
+        return true;
+    };
+    steps << run;
+    m_cmake->set_current_target(c.extra);
+    m_runner->execute_steps(c.name, steps, run.directory, c.allow_parallel);
+    return true;
 }
 
 void c_ide_view::run_file(const QString& path)
@@ -1218,9 +1531,128 @@ c_run_session* c_ide_view::current_session() const
     return index >= 0 ? m_run_tabs->tabData(index).value<c_run_session*>() : nullptr;
 }
 
+QString c_ide_view::current_cmake_target() const
+{
+    const run_configuration_t* c = m_configs.find(m_configs.selected());
+    return c && c->type == e_config_type::cmake_application ? c->extra : QString();
+}
+
+void c_ide_view::build_target(const QString& target, bool clean_first)
+{
+    if (!m_cmake->is_cmake_project() || !m_settings.build_override.isEmpty())
+    {
+        if (clean_first)
+        {
+            handle_action(QStringLiteral("build.rebuild"));
+        }
+        else
+        {
+            build_project();
+        }
+        return;
+    }
+    save_all();
+    const bool all = target.isEmpty() || target == QLatin1String("All targets");
+    if (all)
+    {
+        clean_first ? m_cmake->rebuild_project() : m_cmake->build_project();
+    }
+    else
+    {
+        clean_first ? m_cmake->rebuild_target(target) : m_cmake->build_target(target);
+    }
+}
+
+void c_ide_view::cmake_action(const QString& id)
+{
+    // Reload / Unload / Change root work even while the project is unloaded.
+    if (id == QLatin1String("cmake.reload"))
+    {
+        save_all();
+        m_cmake->reload_project();
+        return;
+    }
+    if (id == QLatin1String("cmake.change_root"))
+    {
+        const QString dir = QFileDialog::getExistingDirectory(this, tr("Change Project Root"),
+                                                              m_cmake->source_directory().isEmpty()
+                                                                  ? m_root
+                                                                  : m_cmake->source_directory());
+        if (!dir.isEmpty())
+        {
+            if (!QFileInfo::exists(QDir(dir).filePath(QStringLiteral("CMakeLists.txt"))))
+            {
+                notify(tr("%1 does not contain CMakeLists.txt").arg(QDir::toNativeSeparators(dir)), true);
+                return;
+            }
+            m_cmake->change_project_root(dir);
+        }
+        return;
+    }
+    if (!m_cmake->is_cmake_project())
+    {
+        notify(tr("This action requires a CMake project"), true);
+        return;
+    }
+    save_all();
+    if (id == QLatin1String("build.rebuild_target"))
+    {
+        build_target(current_cmake_target(), true);
+    }
+    else if (id == QLatin1String("build.rebuild_all"))
+    {
+        m_cmake->rebuild_project();
+    }
+    else if (id == QLatin1String("build.install"))
+    {
+        m_cmake->install();
+    }
+    else if (id == QLatin1String("build.clean"))
+    {
+        m_cmake->clean();
+    }
+    else if (id == QLatin1String("cmake.reset_cache"))
+    {
+        m_cmake->reset_cache_and_reload();
+    }
+    else if (id == QLatin1String("cmake.clean_reload"))
+    {
+        m_cmake->clean_build_dirs_and_reload();
+    }
+    else if (id == QLatin1String("cmake.unload"))
+    {
+        m_cmake->unload_project();
+    }
+}
+
+void c_ide_view::show_running_list()
+{
+    QMenu menu(this);
+    for (c_run_session* session : m_runner->sessions())
+    {
+        if (!session->is_running())
+        {
+            continue;
+        }
+        QMenu* sub = menu.addMenu(c_icon_painter::make_icon(e_icon::run), session->title());
+        sub->addAction(tr("Show"), this, [this]() { activate_tool(e_tool_window::run); });
+        sub->addAction(c_icon_painter::make_icon(e_icon::stop), tr("Stop"), session, &c_run_session::stop);
+    }
+    if (menu.isEmpty())
+    {
+        menu.addAction(tr("No running processes"))->setEnabled(false);
+    }
+    menu.exec(mapToGlobal(QPoint(width() / 2 - 150, 0)));
+}
+
 void c_ide_view::build_project()
 {
     save_all();
+    if (m_cmake->is_cmake_project() && m_settings.build_override.isEmpty())
+    {
+        m_cmake->build_project();
+        return;
+    }
     const QString command = m_settings.build_override.isEmpty() ? m_runner->build_command() : m_settings.build_override;
     if (command.isEmpty())
     {
@@ -1317,12 +1749,59 @@ void c_ide_view::on_editor_changed(c_code_editor* editor)
 
 void c_ide_view::show_tree_menu(const QPoint& global_pos)
 {
-    if (m_menus)
+    if (!m_menus)
     {
-        QMenu* menu = m_menus->create_menu(project_context_menu(), this);
-        menu->exec(global_pos);
-        menu->deleteLater();
+        return;
     }
+    // The popup depends on what was clicked, like CLion's project view.
+    project_menu_context_t context;
+    context.path = m_tree->selected_path().isEmpty() ? m_root : m_tree->selected_path();
+    const QFileInfo info(context.path);
+    context.is_directory = info.isDir();
+    context.is_root = QDir(context.path) == QDir(m_root);
+    context.is_cmake_file = info.fileName() == QLatin1String("CMakeLists.txt") ||
+                            info.suffix().compare(QLatin1String("cmake"), Qt::CaseInsensitive) == 0;
+    context.cmake_project = QFileInfo::exists(QDir(m_root).filePath(QStringLiteral("CMakeLists.txt")));
+    context.has_editor = m_editors->current_editor() != nullptr;
+    context.mark = m_tree->mark_of(context.path);
+    if (info.isFile())
+    {
+        if (info.fileName() == QLatin1String("CMakeLists.txt"))
+        {
+            for (const cmake_declared_target_t& target : cmake_declared_targets(m_root))
+            {
+                if (!target.library && QFileInfo(target.cmake_file) == info)
+                {
+                    context.run_target = target.name;
+                    break;
+                }
+            }
+        }
+        else
+        {
+            context.runnable_file = !c_run_configuration_store::for_file(context.path, m_root).name.isEmpty();
+        }
+    }
+    QMenu* menu = m_menus->create_menu(project_tree_menu(context), this);
+    menu->exec(global_pos);
+    menu->deleteLater();
+}
+
+/**
+ * @brief Runs "git diff --no-index" on two files and shows the result (CLion's "Compare With...").
+ */
+static void compare_files(QWidget* parent, const QString& left, const QString& right, const QString& title)
+{
+    QProcess git;
+    git.start(QStringLiteral("git"), { QStringLiteral("diff"), QStringLiteral("--no-index"), QStringLiteral("--"),
+                                       left, right });
+    git.waitForFinished(10000);
+    QString diff = QString::fromUtf8(git.readAllStandardOutput());
+    if (diff.isEmpty())
+    {
+        diff = QObject::tr("Contents are identical");
+    }
+    show_diff_dialog(parent, title, diff);
 }
 
 void c_ide_view::handle_tree_action(const QString& id)
@@ -1334,6 +1813,312 @@ void c_ide_view::handle_tree_action(const QString& id)
     }
     const QFileInfo info(path);
     const QString directory = info.isDir() ? path : info.absolutePath();
+
+    const auto finish_new_files = [this](const QStringList& files)
+    {
+        m_tree->refresh();
+        for (auto it = files.crbegin(); it != files.crend(); ++it)
+        {
+            open_file(*it);
+        }
+        if (!files.isEmpty())
+        {
+            m_tree->reveal(files.first());
+        }
+        m_git->refresh();
+    };
+    const auto write_new_file = [this](const QString& target, const QString& text) -> bool
+    {
+        if (QFileInfo::exists(target))
+        {
+            notify(tr("File %1 already exists").arg(QFileInfo(target).fileName()), true);
+            return false;
+        }
+        QDir().mkpath(QFileInfo(target).absolutePath());
+        QFile file(target);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+        {
+            notify(tr("Cannot create %1").arg(target), true);
+            return false;
+        }
+        file.write(text.toUtf8());
+        return true;
+    };
+
+    if (id == QLatin1String("tree.new_cpp_class") || id == QLatin1String("tree.new_cpp_source") ||
+        id == QLatin1String("tree.new_cpp_header"))
+    {
+        const e_new_cpp_kind kind = id == QLatin1String("tree.new_cpp_class")    ? e_new_cpp_kind::cpp_class
+                                    : id == QLatin1String("tree.new_cpp_source") ? e_new_cpp_kind::source_file
+                                                                                  : e_new_cpp_kind::header_file;
+        c_new_cpp_dialog dialog(kind, directory, m_root, this);
+        if (dialog.exec() != QDialog::Accepted)
+        {
+            return;
+        }
+        QString error;
+        const QStringList files = dialog.create_files(error);
+        if (files.isEmpty())
+        {
+            notify(error, true);
+            return;
+        }
+        finish_new_files(files);
+        return;
+    }
+    if (id == QLatin1String("tree.new_scratch"))
+    {
+        static const QStringList kinds = { QStringLiteral("C++ (.cpp)"), QStringLiteral("C (.c)"),
+                                           QStringLiteral("Plain text (.txt)"), QStringLiteral("Markdown (.md)"),
+                                           QStringLiteral("CMake (.cmake)"),   QStringLiteral("JSON (.json)"),
+                                           QStringLiteral("Python (.py)"),     QStringLiteral("Shell Script (.sh)") };
+        bool ok = false;
+        const QString kind = QInputDialog::getItem(this, tr("New Scratch File"), tr("Language:"), kinds, 0, false, &ok);
+        if (!ok)
+        {
+            return;
+        }
+        const QString ext = kind.section(QLatin1Char('('), 1).chopped(1);
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/scratches");
+        QDir().mkpath(dir);
+        int n = 1;
+        QString target;
+        do
+        {
+            target = QDir(dir).filePath(QStringLiteral("scratch%1%2").arg(n == 1 ? QString() : QStringLiteral("_%1").arg(n), ext));
+            ++n;
+        } while (QFileInfo::exists(target));
+        if (write_new_file(target, QString()))
+        {
+            open_file(target);
+        }
+        return;
+    }
+    if (id == QLatin1String("tree.new_cmakelists"))
+    {
+        const QString target = QDir(directory).filePath(QStringLiteral("CMakeLists.txt"));
+        const QString name = QFileInfo(directory).fileName();
+        const QString text = directory == m_root
+                                 ? QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1)\n\n"
+                                                  "set(CMAKE_CXX_STANDARD 20)\n\n")
+                                       .arg(name)
+                                 : QString();
+        if (write_new_file(target, text))
+        {
+            finish_new_files({ target });
+        }
+        return;
+    }
+    if (id == QLatin1String("tree.new_markdown"))
+    {
+        bool ok = false;
+        QString name = QInputDialog::getText(this, tr("New Markdown File"), tr("Name:"), QLineEdit::Normal, QString(), &ok)
+                           .trimmed();
+        if (!ok || name.isEmpty())
+        {
+            return;
+        }
+        if (!name.endsWith(QLatin1String(".md"), Qt::CaseInsensitive))
+        {
+            name += QStringLiteral(".md");
+        }
+        const QString target = QDir(directory).filePath(name);
+        if (write_new_file(target, QString()))
+        {
+            finish_new_files({ target });
+        }
+        return;
+    }
+    if (id == QLatin1String("tree.new_qt_ui_class"))
+    {
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("New Qt UI Class"), tr("Class name:"), QLineEdit::Normal,
+                                                   QString(), &ok)
+                                 .trimmed();
+        if (!ok || name.isEmpty())
+        {
+            return;
+        }
+        const QString base = QInputDialog::getItem(this, tr("New Qt UI Class"), tr("Parent class:"),
+                                                   { QStringLiteral("QWidget"), QStringLiteral("QMainWindow"),
+                                                     QStringLiteral("QDialog") },
+                                                   0, false, &ok);
+        if (!ok)
+        {
+            return;
+        }
+        const QString file = name.toLower();
+        const QString guard = (QFileInfo(m_root).fileName() + QLatin1Char('_') + file + QStringLiteral("_H")).toUpper();
+        const QString header = QDir(directory).filePath(file + QStringLiteral(".h"));
+        const QString source = QDir(directory).filePath(file + QStringLiteral(".cpp"));
+        const QString ui = QDir(directory).filePath(file + QStringLiteral(".ui"));
+        const QString h_text =
+            QStringLiteral("#ifndef %1\n#define %1\n\n#include <%2>\n\nQT_BEGIN_NAMESPACE\nnamespace Ui { class %3; }\n"
+                           "QT_END_NAMESPACE\n\nclass %3 : public %2 {\nQ_OBJECT\n\npublic:\n    explicit %3(QWidget *parent "
+                           "= nullptr);\n    ~%3() override;\n\nprivate:\n    Ui::%3 *ui;\n};\n\n\n#endif //%1\n")
+                .arg(guard, base, name);
+        const QString cpp_text = QStringLiteral("#include \"%1.h\"\n#include \"ui_%1.h\"\n\n\n%2::%2(QWidget *parent) :\n"
+                                                "    %3(parent), ui(new Ui::%2) {\n    ui->setupUi(this);\n}\n\n"
+                                                "%2::~%2() {\n    delete ui;\n}\n")
+                                     .arg(file, name, base);
+        const QString ui_text =
+            QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ui version=\"4.0\">\n  <class>%1</class>\n"
+                           "  <widget class=\"%2\" name=\"%1\">\n    <property name=\"geometry\">\n      <rect>\n"
+                           "        <x>0</x>\n        <y>0</y>\n        <width>400</width>\n        <height>300</height>\n"
+                           "      </rect>\n    </property>\n    <property name=\"windowTitle\">\n      <string>%1</string>\n"
+                           "    </property>\n  </widget>\n  <resources/>\n  <connections/>\n</ui>\n")
+                .arg(name, base);
+        if (write_new_file(header, h_text) && write_new_file(source, cpp_text) && write_new_file(ui, ui_text))
+        {
+            finish_new_files({ header, source, ui });
+        }
+        return;
+    }
+    if (id == QLatin1String("tree.cmake_reload"))
+    {
+        handle_action(QStringLiteral("cmake.reload"));
+        return;
+    }
+    if (id == QLatin1String("tree.find_usages"))
+    {
+        if (info.isFile())
+        {
+            open_file(path);
+            handle_action(QStringLiteral("edit.find_usages"));
+        }
+        return;
+    }
+    if (id == QLatin1String("tree.find_in_files"))
+    {
+        handle_action(QStringLiteral("navigate.text"));
+        return;
+    }
+    if (id == QLatin1String("tree.copy_path"))
+    {
+        // CLion's "Copy Path/Reference..." popup.
+        QMenu popup(this);
+        const QString rel = QDir(m_root).relativeFilePath(path);
+        const QList<QPair<QString, QString>> choices = {
+            { tr("Absolute Path"), QDir::toNativeSeparators(path) },
+            { tr("File Name"), info.fileName() },
+            { tr("Path From Content Root"), rel },
+            { tr("File URI"), QUrl::fromLocalFile(path).toString() },
+        };
+        for (const auto& choice : choices)
+        {
+            QAction* action = popup.addAction(choice.first + QStringLiteral("\t") + choice.second);
+            connect(action, &QAction::triggered, this,
+                    [this, value = choice.second]()
+                    {
+                        QApplication::clipboard()->setText(value);
+                        m_status->show_message(tr("Copied %1").arg(value));
+                    });
+        }
+        popup.exec(QCursor::pos());
+        return;
+    }
+    if (id == QLatin1String("tree.move") && path != m_root)
+    {
+        const QString target_dir =
+            QFileDialog::getExistingDirectory(this, tr("Move %1 to").arg(info.fileName()), info.absolutePath());
+        if (!target_dir.isEmpty())
+        {
+            const QString target = QDir(target_dir).filePath(info.fileName());
+            if (!QFile::rename(path, target))
+            {
+                notify(tr("Cannot move %1").arg(info.fileName()), true);
+            }
+            m_tree->refresh();
+            m_git->refresh();
+        }
+        return;
+    }
+    if (id == QLatin1String("tree.copy_to") && path != m_root)
+    {
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("Copy"), tr("New name:"), QLineEdit::Normal,
+                                                   info.fileName(), &ok);
+        if (ok && !name.isEmpty() && name != info.fileName())
+        {
+            if (!copy_recursively(path, QDir(info.absolutePath()).filePath(name)))
+            {
+                notify(tr("Cannot copy %1").arg(info.fileName()), true);
+            }
+            m_tree->refresh();
+            m_git->refresh();
+        }
+        return;
+    }
+    if (id == QLatin1String("tree.run_target"))
+    {
+        for (const cmake_declared_target_t& target : cmake_declared_targets(m_root))
+        {
+            if (!target.library && QFileInfo(target.cmake_file) == info)
+            {
+                run_configuration(target.name);
+                break;
+            }
+        }
+        return;
+    }
+    if (id == QLatin1String("tree.open_external") && info.isFile())
+    {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        return;
+    }
+    if (id == QLatin1String("tree.git_history"))
+    {
+        const QString rel = QDir(m_root).relativeFilePath(path);
+        QStringList args = { QStringLiteral("log"), QStringLiteral("-p"), QStringLiteral("-n"), QStringLiteral("50") };
+        if (info.isFile())
+        {
+            args << QStringLiteral("--follow");
+        }
+        args << QStringLiteral("--") << (rel.isEmpty() ? QStringLiteral(".") : rel);
+        m_git->run(args, [this, rel](int, const QString& output)
+                   { show_diff_dialog(this, tr("History of %1").arg(rel.isEmpty() ? m_root : rel), output); });
+        return;
+    }
+    if (id == QLatin1String("tree.compare_with"))
+    {
+        const QString other = info.isDir()
+                                  ? QFileDialog::getExistingDirectory(this, tr("Compare With"), info.absolutePath())
+                                  : QFileDialog::getOpenFileName(this, tr("Compare With"), info.absolutePath());
+        if (!other.isEmpty())
+        {
+            compare_files(this, path, other, tr("%1 vs %2").arg(info.fileName(), QFileInfo(other).fileName()));
+        }
+        return;
+    }
+    if (id == QLatin1String("tree.compare_editor") && info.isFile())
+    {
+        c_code_editor* editor = m_editors->current_editor();
+        if (!editor)
+        {
+            return;
+        }
+        const QString temp = QDir(QDir::tempPath()).filePath(QStringLiteral("tside_editor_") +
+                                                              QFileInfo(editor->file_path()).fileName());
+        QFile file(temp);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        {
+            file.write(editor->toPlainText().toUtf8());
+            file.close();
+            compare_files(this, path, temp,
+                          tr("%1 vs editor (%2)").arg(info.fileName(), QFileInfo(editor->file_path()).fileName()));
+            QFile::remove(temp);
+        }
+        return;
+    }
+    if (id.startsWith(QLatin1String("tree.mark_")))
+    {
+        const e_dir_mark mark = id == QLatin1String("tree.mark_sources")   ? e_dir_mark::sources
+                                : id == QLatin1String("tree.mark_library")  ? e_dir_mark::library
+                                : id == QLatin1String("tree.mark_excluded") ? e_dir_mark::excluded
+                                                                            : e_dir_mark::none;
+        m_tree->set_mark(path, mark);
+        return;
+    }
 
     if (id == QLatin1String("tree.new_file") || id == QLatin1String("tree.new_folder"))
     {
@@ -1394,11 +2179,6 @@ void c_ide_view::handle_tree_action(const QString& id)
             m_tree->refresh();
             m_git->refresh();
         }
-    }
-    else if (id == QLatin1String("tree.copy_path"))
-    {
-        QApplication::clipboard()->setText(path);
-        m_status->show_message(tr("Copied %1").arg(path));
     }
     else if (id == QLatin1String("tree.copy") || id == QLatin1String("tree.cut"))
     {
@@ -1717,7 +2497,7 @@ bool c_ide_view::handle_editor_action(const QString& id)
     }
     else
     {
-        return false;
+        return handle_cpp_action(id, editor);
     }
     return true;
 }
@@ -1876,10 +2656,38 @@ bool c_ide_view::handle_action(const QString& id)
     }
     else if (id == QLatin1String("build.build"))
     {
+        build_target(current_cmake_target(), false);
+    }
+    else if (id == QLatin1String("build.project") || id == QLatin1String("build.all"))
+    {
         build_project();
+    }
+    else if (id == QLatin1String("build.rebuild_all") || id == QLatin1String("build.rebuild_target") ||
+             id == QLatin1String("build.install") || id == QLatin1String("build.clean") ||
+             id.startsWith(QLatin1String("cmake.")))
+    {
+        cmake_action(id);
+    }
+    else if (id == QLatin1String("run.stop_background"))
+    {
+        m_runner->stop_all();
+    }
+    else if (id == QLatin1String("run.running_list"))
+    {
+        show_running_list();
+    }
+    else if (id == QLatin1String("run.manage_targets"))
+    {
+        edit_configurations();
     }
     else if (id == QLatin1String("build.rebuild"))
     {
+        if (m_cmake->is_cmake_project() && m_settings.build_override.isEmpty())
+        {
+            save_all();
+            m_cmake->rebuild_project();
+            return true;
+        }
         const e_build_system system = m_runner->build_system();
         QString clean;
         if (system == e_build_system::cmake)

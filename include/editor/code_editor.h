@@ -262,6 +262,20 @@ signals:
     /** @brief The inspection widget was clicked (opens the Problems tool window). */
     void inspection_clicked();
 
+    /** @brief The action link of the editor banner ("Fix...") was clicked. */
+    void banner_action_clicked();
+
+public:
+    /**
+     * @brief Shows a notification banner above the text (CLion's yellow "This file does not belong..." bar).
+     * @param text   Message (empty hides the banner).
+     * @param action Link text on the right (e.g. "Fix..."); empty = none.
+     */
+    void set_banner(const QString& text, const QString& action = QString());
+
+    /** @return Height of the visible banner (0 when hidden). */
+    int banner_height() const;
+
 protected:
     /**
      * @brief Keeps the gutter geometry in sync.
@@ -324,6 +338,7 @@ private:
     QTimer* m_hover_timer = nullptr;               ///< Delay before a hover request.
     QWidget* m_inspection = nullptr;               ///< Top-right inspection widget (✓ or error / warning counts).
     QPoint m_hover_pos;                            ///< Last mouse position (viewport).
+    QWidget* m_banner = nullptr;                   ///< Notification banner above the text (lazy).
 };
 
 } // namespace ts_ide

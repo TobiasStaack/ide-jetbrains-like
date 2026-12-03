@@ -13,6 +13,9 @@
 #include <QPainter>
 #include <QMouseEvent>
 #include <QTimer>
+#include <QFile>
+#include <QMenu>
+#include <QMessageBox>
 
 namespace ts_ide
 {
@@ -80,7 +83,9 @@ c_status_bar::c_status_bar(QWidget* parent) : QWidget(parent)
     m_encoding = new QLabel(QStringLiteral("UTF-8"), this);
     m_indent = new QLabel(QStringLiteral("4 spaces"), this);
     m_language = new QLabel(this);
-    for (QLabel* label : { m_branch, m_language, m_caret, m_line_sep, m_encoding, m_indent })
+    m_tidy = new c_click_label(QStringLiteral(".clang-tidy"), [this]() { show_tidy_menu(); }, this);
+    m_tidy->setToolTip(tr("Clang-Tidy"));
+    for (QLabel* label : { m_branch, m_language, m_tidy, m_caret, m_line_sep, m_encoding, m_indent })
     {
         label->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text.name()));
         layout->addWidget(label);
@@ -108,6 +113,19 @@ c_status_bar::c_status_bar(QWidget* parent) : QWidget(parent)
 
 void c_status_bar::set_location(const QString& project_root, const QString& file_path)
 {
+    m_root = project_root;
+    m_file = file_path;
+    // Line separator of the file, as CLion's status bar widget shows it.
+    {
+        QFile file(file_path);
+        if (!file_path.isEmpty() && file.open(QIODevice::ReadOnly))
+        {
+            const QByteArray head = file.read(1 << 16);
+            m_line_sep->setText(head.contains("\r\n")                          ? QStringLiteral("CRLF")
+                                : head.contains('\r') && !head.contains('\n') ? QStringLiteral("CR")
+                                                                              : QStringLiteral("LF"));
+        }
+    }
     while (QLayoutItem* item = m_crumbs->takeAt(0))
     {
         delete item->widget();
@@ -184,6 +202,10 @@ void c_status_bar::set_caret(int line, int column)
 
 void c_status_bar::set_file_info_visible(bool visible, const QString& language)
 {
+    static const QStringList cpp_suffixes = { QStringLiteral("c"),   QStringLiteral("cc"), QStringLiteral("cpp"),
+                                              QStringLiteral("cxx"), QStringLiteral("h"),  QStringLiteral("hh"),
+                                              QStringLiteral("hpp"), QStringLiteral("hxx"), QStringLiteral("inl") };
+    m_tidy->setVisible(visible && cpp_suffixes.contains(QFileInfo(m_file).suffix().toLower()));
     for (QLabel* label : { m_caret, m_line_sep, m_encoding, m_indent, m_lock })
     {
         label->setVisible(visible);
@@ -210,6 +232,42 @@ void c_status_bar::set_branch(const QString& branch)
 {
     m_branch->setText(branch.isEmpty() ? QString() : QStringLiteral("⎇ ") + branch);
     m_branch->hide(); // branch lives in the main toolbar (VCS widget), as in IntelliJ's new UI
+}
+
+void c_status_bar::show_tidy_menu()
+{
+    // CLion's Clang-Tidy status bar popup.
+    QMenu* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addSection(tr("Clang-Tidy"));
+    const QString config = m_root.isEmpty() ? QString() : QDir(m_root).filePath(QStringLiteral(".clang-tidy"));
+    const bool exists = !config.isEmpty() && QFileInfo::exists(config);
+    QAction* create = menu->addAction(exists ? tr("Open .clang-tidy File") : tr("Create .clang-tidy File"), this,
+                                      [this, config, exists]()
+                                      {
+                                          if (!exists)
+                                          {
+                                              QFile file(config);
+                                              if (file.open(QIODevice::WriteOnly | QIODevice::Text))
+                                              {
+                                                  // Same defaults CLion writes for a new .clang-tidy file.
+                                                  file.write("---\n"
+                                                             "Checks: '-*,bugprone-*,clang-analyzer-*,cppcoreguidelines-*,"
+                                                             "modernize-*,performance-*,readability-*,"
+                                                             "-modernize-use-trailing-return-type,"
+                                                             "-readability-magic-numbers,"
+                                                             "-cppcoreguidelines-avoid-magic-numbers'\n"
+                                                             "WarningsAsErrors: ''\n"
+                                                             "HeaderFilterRegex: ''\n"
+                                                             "FormatStyle: none\n");
+                                              }
+                                          }
+                                          emit breadcrumb_clicked(config);
+                                      });
+    create->setEnabled(!config.isEmpty());
+    menu->addAction(tr("Configure Inspection Settings"))->setEnabled(false);
+    const QSize hint = menu->sizeHint();
+    menu->popup(m_tidy->mapToGlobal(QPoint(0, -hint.height() - 4)));
 }
 
 } // namespace ts_ide

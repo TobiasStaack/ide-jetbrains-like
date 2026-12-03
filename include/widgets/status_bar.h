@@ -84,6 +84,12 @@ private:
     QLabel* m_lock = nullptr;      ///< Read/write padlock.
     QLabel* m_language = nullptr;      ///< Language name.
     QLabel* m_branch = nullptr;        ///< Git branch.
+    QLabel* m_tidy = nullptr;          ///< CLion's ".clang-tidy" widget (C/C++ files only).
+    QString m_root;                    ///< Project root of the shown file.
+    QString m_file;                    ///< Shown file.
+
+    /** @brief Shows the Clang-Tidy popup above the widget. */
+    void show_tidy_menu();
     QTimer* m_message_timer = nullptr; ///< Clears the message.
 };
 

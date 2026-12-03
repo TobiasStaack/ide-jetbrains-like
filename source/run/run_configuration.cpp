@@ -86,6 +86,14 @@ QJsonObject to_json(const run_configuration_t& c)
     o[QStringLiteral("before_launch")] = QJsonArray::fromStringList(c.before_launch);
     o[QStringLiteral("compound_members")] = QJsonArray::fromStringList(c.compound_members);
     o[QStringLiteral("allow_parallel")] = c.allow_parallel;
+    o[QStringLiteral("redirect_input")] = c.redirect_input;
+    o[QStringLiteral("input_file")] = c.input_file;
+    o[QStringLiteral("run_as_admin")] = c.run_as_admin;
+    o[QStringLiteral("external_console")] = c.external_console;
+    o[QStringLiteral("emulate_terminal")] = c.emulate_terminal;
+    o[QStringLiteral("show_page")] = c.show_page;
+    o[QStringLiteral("activate_tool_window")] = c.activate_tool_window;
+    o[QStringLiteral("focus_tool_window")] = c.focus_tool_window;
     return o;
 }
 
@@ -120,6 +128,14 @@ run_configuration_t from_json(const QJsonObject& o, bool shared)
     c.before_launch = list("before_launch");
     c.compound_members = list("compound_members");
     c.allow_parallel = o.value(QStringLiteral("allow_parallel")).toBool();
+    c.redirect_input = o.value(QStringLiteral("redirect_input")).toBool();
+    c.input_file = o.value(QStringLiteral("input_file")).toString();
+    c.run_as_admin = o.value(QStringLiteral("run_as_admin")).toBool();
+    c.external_console = o.value(QStringLiteral("external_console")).toBool();
+    c.emulate_terminal = o.value(QStringLiteral("emulate_terminal")).toBool();
+    c.show_page = o.value(QStringLiteral("show_page")).toBool();
+    c.activate_tool_window = o.value(QStringLiteral("activate_tool_window")).toBool(true);
+    c.focus_tool_window = o.value(QStringLiteral("focus_tool_window")).toBool();
     c.shared = shared;
     return c;
 }
@@ -467,8 +483,27 @@ void c_run_configuration_store::set_selected(const QString& name)
     save();
 }
 
+static std::function<QStringList()>& cmake_target_provider()
+{
+    static std::function<QStringList()> provider;
+    return provider;
+}
+
+void c_run_configuration_store::set_cmake_target_provider(std::function<QStringList()> provider)
+{
+    cmake_target_provider() = std::move(provider);
+}
+
 QStringList c_run_configuration_store::cmake_targets(const QString& project_root)
 {
+    if (cmake_target_provider())
+    {
+        const QStringList provided = cmake_target_provider()();
+        if (!provided.isEmpty())
+        {
+            return provided;
+        }
+    }
     QStringList targets;
     static const QRegularExpression re(QStringLiteral(R"(add_executable\s*\(\s*([A-Za-z0-9_.+${}-]+))"),
                                        QRegularExpression::CaseInsensitiveOption);
@@ -621,6 +656,75 @@ QString c_run_configuration_store::working_directory(const run_configuration_t& 
     return QDir(project_root).absoluteFilePath(wd);
 }
 
+std::vector<run_configuration_t> c_run_configuration_store::load_templates(const QString& project_root)
+{
+    std::vector<run_configuration_t> out;
+    const QJsonArray stored =
+        project_root.isEmpty()
+            ? QJsonArray()
+            : read_json(QDir(QDir(project_root).filePath(QString::fromLatin1(k_project_dir)))
+                            .filePath(QStringLiteral("run_templates.json")))
+                  .value(QStringLiteral("templates"))
+                  .toArray();
+    for (e_config_type type : run_configuration_t::all_types())
+    {
+        run_configuration_t t = run_configuration_t::create(type, run_configuration_t::type_name(type));
+        t.working_directory = QStringLiteral("$PROJECT_DIR$");
+        if (type == e_config_type::npm)
+        {
+            t.program = QStringLiteral("$PROJECT_DIR$");
+        }
+        for (const QJsonValue& v : stored)
+        {
+            const QJsonObject o = v.toObject();
+            run_configuration_t c = from_json(o, o.value(QStringLiteral("shared")).toBool(true));
+            if (c.type == type)
+            {
+                t = c;
+                t.name = run_configuration_t::type_name(type);
+            }
+        }
+        t.temporary = false;
+        out.push_back(t);
+    }
+    return out;
+}
+
+void c_run_configuration_store::save_templates(const QString& project_root,
+                                               const std::vector<run_configuration_t>& templates)
+{
+    if (project_root.isEmpty())
+    {
+        return;
+    }
+    QJsonArray array;
+    for (const run_configuration_t& t : templates)
+    {
+        QJsonObject o = to_json(t);
+        o[QStringLiteral("shared")] = t.shared;
+        array.append(o);
+    }
+    QJsonObject doc;
+    doc[QStringLiteral("version")] = 1;
+    doc[QStringLiteral("templates")] = array;
+    const QDir dir(QDir(project_root).filePath(QString::fromLatin1(k_project_dir)));
+    write_json(dir.filePath(QStringLiteral("run_templates.json")), QJsonDocument(doc));
+}
+
+run_configuration_t c_run_configuration_store::from_template(const QString& project_root, e_config_type type,
+                                                             const QString& name)
+{
+    for (run_configuration_t t : load_templates(project_root))
+    {
+        if (t.type == type)
+        {
+            t.name = name;
+            return t;
+        }
+    }
+    return run_configuration_t::create(type, name);
+}
+
 run_configuration_t c_run_configuration_store::for_file(const QString& file_path, const QString& project_root)
 {
     const QFileInfo info(file_path);
@@ -755,8 +859,9 @@ QString c_run_configuration_store::main_command(const run_configuration_t& c, co
         }
         const QString build_dir = QStringLiteral("build");
         const QString exe = program.isEmpty()
-                                ? QStringLiteral("\"$(find %1 -type f -name %2 -perm -u+x 2>/dev/null | head -n1)\"")
-                                      .arg(quote(QDir(root).filePath(build_dir)), quote(c.extra))
+                                ? QStringLiteral("\"$(find %1 -type f \\( -name %2 -o -name %3 \\) -perm -u+x 2>/dev/null | head -n1)\"")
+                                      .arg(quote(QDir(root).filePath(build_dir)), quote(c.extra),
+                                           quote(c.extra + QStringLiteral(".exe")))
                                 : quote(program);
         return join({ exe, args });
     }

@@ -3,6 +3,8 @@
  * @brief Implementation of ide_settings_t and c_settings_dialog.
  */
 #include "dialogs/settings_dialog.h"
+#include "dialogs/cpp_settings_pages.h"
+#include "cmake/cmake_settings_pages.h"
 #include "core/menu_model.h"
 #include "core/theme.h"
 
@@ -293,8 +295,25 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     add_page({}, tr("Version Control"), nullptr);
     add_page(tr("Version Control"), tr("Git"), git_page);
     add_page({}, tr("Build, Execution, Deployment"), nullptr);
+    m_toolchains = new c_toolchains_page();
+    m_cmake = new c_cmake_profiles_page(project_root, m_toolchains);
+    connect(m_cmake, &c_cmake_profiles_page::manage_toolchains, this, [this]() { select_page(tr("Toolchains")); });
+    add_page(tr("Build, Execution, Deployment"), tr("Toolchains"), m_toolchains);
+    add_page(tr("Build, Execution, Deployment"), tr("CMake"), m_cmake);
+    m_cpp = new c_cpp_settings_pages(project_root, this);
+    connect(m_cpp, &c_cpp_settings_pages::open_page, this, &c_settings_dialog::select_page);
+    add_page(tr("Build, Execution, Deployment"), tr("Compilation Database"), m_cpp->compilation_database_page());
+    add_page(tr("Build, Execution, Deployment"), tr("Custom Build Targets"), m_cpp->custom_targets_page());
+    add_page(tr("Build, Execution, Deployment"), tr("Makefile"), m_cpp->makefile_page());
     add_page(tr("Build, Execution, Deployment"), tr("Build Tools"), build_page);
+    add_page(tr("Build, Execution, Deployment"), tr("Debugger"), m_cpp->debugger_page());
+    add_page(tr("Debugger"), tr("Data Views"), m_cpp->data_views_page());
+    add_page(tr("Debugger"), tr("Stepping"), m_cpp->stepping_page());
+    add_page(tr("Debugger"), tr("Symbol Servers"), m_cpp->symbol_servers_page());
     add_page({}, tr("Languages & Frameworks"), toolchains);
+    add_page(tr("Languages & Frameworks"), tr("C/C++"), m_cpp->cpp_page());
+    add_page(tr("C/C++"), tr("Clang-Tidy"), m_cpp->clang_tidy_page());
+    add_page(tr("C/C++"), tr("Clangd"), m_cpp->clangd_page());
     m_tree->expandAll();
 
     connect(m_tree, &QTreeWidget::currentItemChanged, this,
@@ -311,8 +330,12 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
                     return;
                 }
                 m_pages->setCurrentIndex(page);
-                m_breadcrumb->setText(item->parent() ? item->parent()->text(0) + QStringLiteral("  ›  ") + item->text(0)
-                                                     : item->text(0));
+                QStringList path;
+                for (QTreeWidgetItem* p = item; p; p = p->parent())
+                {
+                    path.prepend(p->text(0));
+                }
+                m_breadcrumb->setText(path.join(QStringLiteral("  ›  ")));
             });
     connect(search, &QLineEdit::textChanged, this,
             [this](const QString& text)
@@ -347,10 +370,22 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
             [this]()
             {
                 emit applied(this->settings());
+                m_toolchains->save();
+                m_cmake->save();
+                m_cpp->save();
+                emit cmake_settings_changed();
                 accept();
             });
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-    connect(apply, &QPushButton::clicked, this, [this]() { emit applied(this->settings()); });
+    connect(apply, &QPushButton::clicked, this,
+            [this]()
+            {
+                emit applied(this->settings());
+                m_toolchains->save();
+                m_cmake->save();
+                m_cpp->save();
+                emit cmake_settings_changed();
+            });
 }
 
 ide_settings_t c_settings_dialog::settings() const
@@ -386,7 +421,8 @@ void c_settings_dialog::add_page(const QString& parent_title, const QString& tit
     }
     else
     {
-        const QList<QTreeWidgetItem*> parents = m_tree->findItems(parent_title, Qt::MatchExactly);
+        const QList<QTreeWidgetItem*> parents =
+            m_tree->findItems(parent_title, Qt::MatchExactly | Qt::MatchRecursive);
         item = new QTreeWidgetItem(parents.value(0), { title });
     }
     if (page)

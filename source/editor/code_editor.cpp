@@ -7,7 +7,10 @@
 #include "core/theme.h"
 #include "editor/syntax_highlighter.h"
 
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QMouseEvent>
+#include <QToolButton>
 #include <QToolTip>
 #include <QTimer>
 #include <QRegularExpression>
@@ -259,7 +262,7 @@ c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
 
     m_gutter = new c_gutter_widget(this);
 
-    connect(this, &QPlainTextEdit::blockCountChanged, this, [this]() { setViewportMargins(gutter_width(), 0, 0, 0); });
+    connect(this, &QPlainTextEdit::blockCountChanged, this, [this]() { setViewportMargins(gutter_width(), banner_height(), 0, 0); });
     connect(this, &QPlainTextEdit::updateRequest, this,
             [this](const QRect& rect, int dy)
             {
@@ -281,7 +284,7 @@ c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
                 emit caret_moved(cursor.blockNumber() + 1, cursor.positionInBlock() + 1);
             });
 
-    setViewportMargins(gutter_width(), 0, 0, 0);
+    setViewportMargins(gutter_width(), banner_height(), 0, 0);
     highlight_current_line();
 }
 
@@ -464,7 +467,7 @@ void c_code_editor::gutter_clicked(int y)
 void c_code_editor::set_line_numbers_visible(bool visible)
 {
     m_line_numbers = visible;
-    setViewportMargins(gutter_width(), 0, 0, 0);
+    setViewportMargins(gutter_width(), banner_height(), 0, 0);
     m_gutter->update();
 }
 
@@ -480,14 +483,18 @@ void c_code_editor::zoom(int delta)
     setFont(f);
     apply_line_height();
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
-    setViewportMargins(gutter_width(), 0, 0, 0);
+    setViewportMargins(gutter_width(), banner_height(), 0, 0);
 }
 
 void c_code_editor::resizeEvent(QResizeEvent* event)
 {
     QPlainTextEdit::resizeEvent(event);
     const QRect cr = contentsRect();
-    m_gutter->setGeometry(QRect(cr.left(), cr.top(), gutter_width(), cr.height()));
+    m_gutter->setGeometry(QRect(cr.left(), cr.top() + banner_height(), gutter_width(), cr.height() - banner_height()));
+    if (m_banner && m_banner->isVisible())
+    {
+        m_banner->setGeometry(cr.left(), cr.top(), cr.width(), banner_height());
+    }
     place_inspection_widget();
 }
 
@@ -495,7 +502,7 @@ void c_code_editor::place_inspection_widget()
 {
     // Top-right corner of the text area, 4 px from the top, right-aligned over the scrollbar column.
     const QRect cr = contentsRect();
-    m_inspection->move(cr.right() - m_inspection->width() - 2, cr.top() + 4);
+    m_inspection->move(cr.right() - m_inspection->width() - 2, cr.top() + banner_height() + 4);
     m_inspection->raise();
     m_inspection->show();
 }
@@ -1054,6 +1061,73 @@ void c_code_editor::go_to(int line, int column)
     setTextCursor(cursor);
     centerCursor();
     setFocus();
+}
+
+int c_code_editor::banner_height() const
+{
+    return m_banner && !m_banner->isHidden() ? 30 : 0;
+}
+
+void c_code_editor::set_banner(const QString& text, const QString& action)
+{
+    if (text.isEmpty())
+    {
+        if (m_banner)
+        {
+            m_banner->hide();
+        }
+    }
+    else
+    {
+        if (!m_banner)
+        {
+            // Yellow-tinted notification bar like IntelliJ's EditorNotificationPanel.
+            m_banner = new QWidget(this);
+            m_banner->setObjectName(QStringLiteral("editor_banner"));
+            m_banner->setAttribute(Qt::WA_StyledBackground, true);
+            const palette_t& p = get_palette();
+            const bool dark = true;
+            m_banner->setStyleSheet(
+                QStringLiteral("#editor_banner { background: %1; border-bottom: 1px solid %2; }"
+                               "#editor_banner QLabel { color: %3; background: transparent; }"
+                               "#editor_banner QLabel#banner_link { color: %4; }"
+                               "#editor_banner QToolButton { border: none; background: transparent; }")
+                    .arg(dark ? QStringLiteral("#3d3223") : QStringLiteral("#fdf3d8"),
+                         dark ? QStringLiteral("#5e4d33") : QStringLiteral("#f2d593"), p.text.name(),
+                         p.link.name()));
+            auto* row = new QHBoxLayout(m_banner);
+            row->setContentsMargins(10, 0, 6, 0);
+            row->setSpacing(8);
+            auto* icon = new QLabel(m_banner);
+            icon->setPixmap(c_icon_painter::make_icon(e_icon::problems, QColor(0xf2, 0xc5, 0x5c)).pixmap(16, 16));
+            auto* label = new QLabel(m_banner);
+            label->setObjectName(QStringLiteral("banner_text"));
+            auto* link = new QLabel(m_banner);
+            link->setObjectName(QStringLiteral("banner_link"));
+            link->setCursor(Qt::PointingHandCursor);
+            link->setTextFormat(Qt::RichText);
+            connect(link, &QLabel::linkActivated, this, &c_code_editor::banner_action_clicked);
+            auto* close = new QToolButton(m_banner);
+            close->setIcon(c_icon_painter::make_icon(e_icon::close_small, p.text_muted));
+            close->setAutoRaise(true);
+            connect(close, &QToolButton::clicked, this, [this]() { set_banner(QString()); });
+            row->addWidget(icon);
+            row->addWidget(label, 1);
+            row->addWidget(link);
+            row->addWidget(close);
+        }
+        m_banner->findChild<QLabel*>(QStringLiteral("banner_text"))->setText(text);
+        auto* link = m_banner->findChild<QLabel*>(QStringLiteral("banner_link"));
+        link->setText(action.isEmpty() ? QString()
+                                       : QStringLiteral("<a href=\"fix\" style=\"text-decoration:none; color:%1\">%2</a>")
+                                             .arg(get_palette().link.name(), action.toHtmlEscaped()));
+        link->setVisible(!action.isEmpty());
+        m_banner->show();
+        m_banner->raise();
+    }
+    setViewportMargins(gutter_width(), banner_height(), 0, 0);
+    QResizeEvent event(size(), size());
+    resizeEvent(&event);
 }
 
 } // namespace ts_ide

@@ -4,6 +4,8 @@
  */
 #include "terminal/pty.h"
 
+#ifndef _WIN32
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -251,3 +253,5 @@ qint64 c_pty::pid() const
 }
 
 } // namespace ts_ide
+
+#endif // !_WIN32

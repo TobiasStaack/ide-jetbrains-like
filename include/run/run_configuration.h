@@ -7,6 +7,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <functional>
 #include <vector>
 
 namespace ts_ide
@@ -83,6 +84,14 @@ struct run_configuration_t
     bool allow_parallel = false;  ///< Allow multiple running instances.
     bool shared = true;           ///< Stored in the project file (else workspace-local).
     bool temporary = false;       ///< Created on the fly (gutter / "Run file"); replaced on next temp run.
+    bool redirect_input = false;  ///< "Redirect input from".
+    QString input_file;           ///< File used when redirect_input is set.
+    bool run_as_admin = false;    ///< "Run with Administrator privileges".
+    bool external_console = false; ///< "Run in external console".
+    bool emulate_terminal = false; ///< "Emulate terminal in the output console".
+    bool show_page = false;       ///< Before launch: "Show this page".
+    bool activate_tool_window = true; ///< Before launch: "Activate tool window".
+    bool focus_tool_window = false;   ///< Before launch: "Focus tool window".
 
     /**
      * @brief Human-readable name of a type ("CMake Application").
@@ -199,6 +208,12 @@ public:
     static QStringList cmake_targets(const QString& project_root);
 
     /**
+     * @brief Installs a provider for CMake targets (CMake File API); used by cmake_targets() when set.
+     * @param provider Returns target names.
+     */
+    static void set_cmake_target_provider(std::function<QStringList()> provider);
+
+    /**
      * @brief Lists the scripts of a package.json.
      * @param directory Directory containing package.json.
      * @return Script names.
@@ -231,6 +246,31 @@ public:
      * @return Configuration (type chosen from the extension), or one with empty name if unsupported.
      */
     static run_configuration_t for_file(const QString& file_path, const QString& project_root);
+
+    /**
+     * @brief Loads the configuration templates (one per type, "Edit configuration templates...").
+     *
+     * Stored in "<project>/.tside/run_templates.json"; types without a stored template get the defaults.
+     * @param project_root Project directory.
+     * @return Templates in all_types() order (name = type name).
+     */
+    static std::vector<run_configuration_t> load_templates(const QString& project_root);
+
+    /**
+     * @brief Writes the configuration templates.
+     * @param project_root Project directory.
+     * @param templates    Templates.
+     */
+    static void save_templates(const QString& project_root, const std::vector<run_configuration_t>& templates);
+
+    /**
+     * @brief Creates a new configuration from the template of a type.
+     * @param project_root Project directory.
+     * @param type         Type.
+     * @param name         Name of the new configuration.
+     * @return Configuration.
+     */
+    static run_configuration_t from_template(const QString& project_root, e_config_type type, const QString& name);
 
 private:
     /**

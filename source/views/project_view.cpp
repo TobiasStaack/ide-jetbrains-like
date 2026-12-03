@@ -6,6 +6,9 @@
 #include "core/icon_painter.h"
 
 #include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QKeyEvent>
@@ -148,9 +151,26 @@ void c_project_view::set_root(const QString& root)
         m_watcher->removePaths(m_watcher->directories());
     }
     m_root = QDir(root).absolutePath();
+    m_marks.clear();
     if (m_root.isEmpty())
     {
         return;
+    }
+    {
+        QFile file(QDir(m_root).filePath(QStringLiteral(".tside/directories.json")));
+        if (file.open(QIODevice::ReadOnly))
+        {
+            const QJsonObject marks = QJsonDocument::fromJson(file.readAll()).object();
+            for (auto it = marks.begin(); it != marks.end(); ++it)
+            {
+                const QString kind = it.value().toString();
+                const e_dir_mark mark = kind == QLatin1String("excluded") ? e_dir_mark::excluded
+                                        : kind == QLatin1String("library") ? e_dir_mark::library
+                                        : kind == QLatin1String("sources") ? e_dir_mark::sources
+                                                                          : e_dir_mark::none;
+                m_marks.insert(QDir(m_root).filePath(it.key()), mark); // none = explicit "cancel exclusion"
+            }
+        }
     }
 
     QTreeWidgetItem* root_item = create_item(nullptr, m_root);
@@ -408,6 +428,74 @@ QTreeWidgetItem* c_project_view::create_item(QTreeWidgetItem* parent, const QStr
     return item;
 }
 
+e_dir_mark c_project_view::own_mark(const QString& path) const
+{
+    const auto it = m_marks.constFind(path);
+    if (it != m_marks.constEnd())
+    {
+        return *it;
+    }
+    // CLion excludes its build directories automatically.
+    const QFileInfo info(path);
+    if (info.absolutePath() == m_root && info.fileName().startsWith(QLatin1String("cmake-build-")))
+    {
+        return e_dir_mark::excluded;
+    }
+    return e_dir_mark::none;
+}
+
+e_dir_mark c_project_view::mark_of(const QString& path) const
+{
+    QString current = path;
+    while (!current.isEmpty() && current.size() >= m_root.size())
+    {
+        const e_dir_mark mark = own_mark(current);
+        if (mark != e_dir_mark::none || m_marks.contains(current))
+        {
+            return mark;
+        }
+        const QString parent = QFileInfo(current).absolutePath();
+        if (parent == current)
+        {
+            break;
+        }
+        current = parent;
+    }
+    return e_dir_mark::none;
+}
+
+void c_project_view::set_mark(const QString& path, e_dir_mark mark)
+{
+    const bool automatic = own_mark(path) == e_dir_mark::excluded && !m_marks.contains(path);
+    if (mark == e_dir_mark::none && !automatic)
+    {
+        m_marks.remove(path);
+    }
+    else
+    {
+        m_marks.insert(path, mark);
+    }
+    QJsonObject json;
+    for (auto it = m_marks.constBegin(); it != m_marks.constEnd(); ++it)
+    {
+        const char* kind = *it == e_dir_mark::excluded  ? "excluded"
+                           : *it == e_dir_mark::library ? "library"
+                           : *it == e_dir_mark::sources ? "sources"
+                                                        : "none";
+        json.insert(QDir(m_root).relativeFilePath(it.key()), QString::fromLatin1(kind));
+    }
+    QDir().mkpath(QDir(m_root).filePath(QStringLiteral(".tside")));
+    QFile file(QDir(m_root).filePath(QStringLiteral(".tside/directories.json")));
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    {
+        file.write(QJsonDocument(json).toJson());
+    }
+    for (QTreeWidgetItemIterator it(this); *it; ++it)
+    {
+        apply_vcs_color(*it);
+    }
+}
+
 void c_project_view::apply_vcs_color(QTreeWidgetItem* item) const
 {
     const QString path = item->data(0, k_path_role).toString();
@@ -439,6 +527,10 @@ void c_project_view::apply_vcs_color(QTreeWidgetItem* item) const
             color = QColor(0xde, 0x6a, 0x66);
             break;
         }
+    }
+    else if (!path.isEmpty() && mark_of(path) == e_dir_mark::excluded)
+    {
+        color = QColor(0xd6, 0x9a, 0x6b); // excluded roots, like CLion's cmake-build-* directories
     }
     else if (std::any_of(m_ignored.begin(), m_ignored.end(), [&path](const QString& ignored)
                          { return path == ignored || path.startsWith(ignored + QLatin1Char('/')); }))

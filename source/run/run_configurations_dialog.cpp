@@ -3,6 +3,9 @@
  * @brief Implementation of c_run_configurations_dialog.
  */
 #include "run/run_configurations_dialog.h"
+
+#include <algorithm>
+#include "run/run_field_dialogs.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "widgets/flat_button.h"
@@ -67,7 +70,11 @@ QString describe_step(const QString& step)
     }
     if (step.startsWith(QLatin1String("cmd:")))
     {
-        return QObject::tr("Run External Command: %1").arg(step.mid(4));
+        return QObject::tr("Run External tool '%1'").arg(step.mid(4));
+    }
+    if (step.startsWith(QLatin1String("cmake:")))
+    {
+        return QObject::tr("Build CMake target '%1'").arg(step.mid(6));
     }
     return step;
 }
@@ -117,16 +124,28 @@ QWidget* browse_row(QLineEdit* edit, bool directory, const QString& root, QWidge
 
 c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_configuration_t>& configurations,
                                                          const QString& selected, const QString& project_root,
-                                                         QWidget* parent)
-    : QDialog(parent), m_items(configurations), m_root(project_root)
+                                                         QWidget* parent, bool templates)
+    : QDialog(parent), m_templates(templates),
+      m_items(templates ? c_run_configuration_store::load_templates(project_root) : configurations),
+      m_root(project_root)
 {
     const palette_t& pal = get_palette();
-    setWindowTitle(tr("Run/Debug Configurations"));
+    setWindowTitle(templates ? tr("Run/Debug Configuration Templates") : tr("Run/Debug Configurations"));
     resize(1060, 720);
     setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(pal.window_bg.name()));
     // Temporary configurations are edited like normal ones; saving them makes them permanent.
 
     auto* root = new QVBoxLayout(this);
+    if (templates)
+    {
+        auto* banner = new QLabel(tr("Templates are used to create new configurations. Changing a template does not "
+                                     "affect the existing configurations."),
+                                  this);
+        banner->setWordWrap(true);
+        banner->setStyleSheet(QStringLiteral("background: %1; color: %2; padding: 6px 10px;")
+                                  .arg(pal.selection.name(), pal.text.name()));
+        root->addWidget(banner);
+    }
     auto* splitter = new QSplitter(this);
     root->addWidget(splitter, 1);
 
@@ -156,12 +175,46 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     m_tree->setFrameShape(QFrame::NoFrame);
     m_tree->setStyleSheet(QStringLiteral("QTreeView { background: %1; }").arg(pal.window_bg.name()));
     left_layout->addWidget(m_tree, 1);
+    m_empty_left = new QLabel(tr("No run configurations added.<br><a href=\"add\" style=\"color:%1; text-decoration:none;\">"
+                                 "Add new...</a> <span style=\"color:%2\">Insert</span>")
+                                  .arg(pal.link.name(), pal.text_muted.name()),
+                              m_tree);
+    m_empty_left->setAlignment(Qt::AlignCenter);
+    m_empty_left->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    auto* tree_overlay = new QVBoxLayout(m_tree);
+    tree_overlay->addWidget(m_empty_left);
+    if (!templates)
+    {
+        auto* templates_link =
+            new QLabel(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
+                           .arg(pal.link.name(), tr("Edit configuration templates...")),
+                       left);
+        templates_link->setContentsMargins(4, 6, 0, 2);
+        left_layout->addWidget(templates_link);
+        connect(templates_link, &QLabel::linkActivated, this,
+                [this]()
+                {
+                    c_run_configurations_dialog dialog({}, {}, m_root, this, true);
+                    dialog.exec();
+                });
+    }
+    else
+    {
+        for (c_flat_button* b : { add, remove, copy, up, down })
+        {
+            b->setVisible(false);
+        }
+    }
 
     // ---- Right: form ----
     auto* right = new QWidget(splitter);
     auto* right_layout = new QVBoxLayout(right);
     right_layout->setContentsMargins(16, 4, 8, 0);
-    m_empty = new QLabel(tr("Click the + button to create a new configuration based on templates."), right);
+    m_empty = new QLabel(tr("<a href=\"add\" style=\"color:%1; text-decoration:none;\">Add new run configuration...</a>"
+                            "<br>or select run configuration to edit")
+                             .arg(pal.link.name()),
+                         right);
+    m_empty->setTextFormat(Qt::RichText);
     m_empty->setAlignment(Qt::AlignCenter);
     m_empty->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
     right_layout->addWidget(m_empty, 1);
@@ -173,10 +226,18 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     name_row->addWidget(new QLabel(tr("Name:"), m_form_page));
     m_name = new QLineEdit(m_form_page);
     name_row->addWidget(m_name, 1);
+    m_parallel = new QCheckBox(tr("Allow multiple instances"), m_form_page);
+    name_row->addWidget(m_parallel);
     m_shared = new QCheckBox(tr("Store as project file"), m_form_page);
     m_shared->setToolTip(tr("Saved in .tside/run_configurations.json so it can be committed and shared"));
     name_row->addWidget(m_shared);
     page->addLayout(name_row);
+    if (templates)
+    {
+        name_row->itemAt(0)->widget()->setVisible(false);
+        m_name->setVisible(false);
+        name_row->insertStretch(0, 1);
+    }
 
     m_form = new QFormLayout();
     m_form->setVerticalSpacing(10);
@@ -204,13 +265,42 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     m_form->addRow(tr("Program:"), m_program_row);
     m_form->addRow(tr("Extra:"), m_extra_combo);
     m_form->addRow(tr("Script:"), m_extra_text);
-    m_form->addRow(tr("Arguments:"), m_arguments);
+    m_arguments_row = attach_macro_buttons(m_arguments, tr("Program Arguments"));
+    m_form->addRow(tr("Arguments:"), m_arguments_row);
     m_form->addRow(tr("Options:"), m_options);
     m_form->addRow(tr("Interpreter:"), m_interpreter);
     m_form->addRow(tr("Working directory:"), m_wd_row);
-    m_form->addRow(tr("Environment variables:"), m_environment);
+    m_environment->setPlaceholderText(tr("Environment variables"));
+    m_env_row = attach_environment_button(m_environment);
+    m_form->addRow(tr("Environment variables:"), m_env_row);
     m_form->addRow(tr("Configurations:"), m_compound);
     page->addLayout(m_form);
+
+    // CLion's option block for native applications.
+    m_native_box = new QWidget(m_form_page);
+    auto* native = new QVBoxLayout(m_native_box);
+    native->setContentsMargins(0, 6, 0, 0);
+    native->setSpacing(6);
+    auto* redirect_row = new QHBoxLayout();
+    m_redirect = new QCheckBox(tr("Redirect input from:"), m_native_box);
+    m_input_file = new QLineEdit(m_native_box);
+    redirect_row->addWidget(m_redirect);
+    redirect_row->addWidget(browse_row(m_input_file, false, m_root, m_native_box), 1);
+    native->addLayout(redirect_row);
+    m_admin = new QCheckBox(tr("Run with Administrator privileges"), m_native_box);
+    m_external = new QCheckBox(tr("Run in external console"), m_native_box);
+    m_emulate = new QCheckBox(tr("Emulate terminal in the output console"), m_native_box);
+    native->addWidget(m_admin);
+    native->addWidget(m_external);
+    native->addWidget(m_emulate);
+    auto* limitations = new QLabel(QStringLiteral("<a href=\"https://www.jetbrains.com/help/clion/run-debug-configuration.html\" "
+                                                  "style=\"color:%1; text-decoration:none;\">%2 ↗</a>")
+                                       .arg(pal.link.name(), tr("Limitations")),
+                                   m_native_box);
+    limitations->setOpenExternalLinks(true);
+    limitations->setContentsMargins(22, 0, 0, 0);
+    native->addWidget(limitations);
+    page->addWidget(m_native_box);
 
     // Before launch.
     m_before_box = new QWidget(m_form_page);
@@ -224,9 +314,10 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     auto* before_tools = new QHBoxLayout();
     auto* before_add = new c_flat_button(e_icon::plus, {}, e_button_style::ghost, m_before_box);
     auto* before_remove = new c_flat_button(e_icon::minus, {}, e_button_style::ghost, m_before_box);
+    auto* before_edit = new c_flat_button(e_icon::edit, {}, e_button_style::ghost, m_before_box);
     auto* before_up = new c_flat_button(e_icon::chevron_up, {}, e_button_style::ghost, m_before_box);
     auto* before_down = new c_flat_button(e_icon::chevron_down, {}, e_button_style::ghost, m_before_box);
-    for (c_flat_button* b : { before_add, before_remove, before_up, before_down })
+    for (c_flat_button* b : { before_add, before_remove, before_edit, before_up, before_down })
     {
         b->setFixedSize(26, 26);
         before_tools->addWidget(b);
@@ -236,10 +327,17 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     m_before = new QListWidget(m_before_box);
     m_before->setMaximumHeight(110);
     before_layout->addWidget(m_before);
+    auto* before_flags = new QHBoxLayout();
+    m_show_page = new QCheckBox(tr("Show this page"), m_before_box);
+    m_activate = new QCheckBox(tr("Activate tool window"), m_before_box);
+    m_focus = new QCheckBox(tr("Focus tool window"), m_before_box);
+    before_flags->addWidget(m_show_page);
+    before_flags->addWidget(m_activate);
+    before_flags->addWidget(m_focus);
+    before_flags->addStretch(1);
+    before_layout->addLayout(before_flags);
     page->addWidget(m_before_box);
 
-    m_parallel = new QCheckBox(tr("Allow multiple instances"), m_form_page);
-    page->addWidget(m_parallel);
     m_preview = new QLabel(m_form_page);
     m_preview->setWordWrap(true);
     m_preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -264,15 +362,37 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     {
         buttons->addWidget(b);
     }
+    run->setVisible(!templates);
     root->addLayout(buttons);
 
     // ---- Behaviour ----
+    auto add_popup = [this](QWidget* anchor)
+    {
+        QMenu menu(this);
+        menu.addSection(tr("Add New Configuration"));
+        std::vector<e_config_type> types = run_configuration_t::all_types();
+        std::sort(types.begin(), types.end(),
+                  [](e_config_type a, e_config_type b)
+                  { return run_configuration_t::type_name(a).compare(run_configuration_t::type_name(b), Qt::CaseInsensitive) < 0; });
+        for (e_config_type type : types)
+        {
+            menu.addAction(svg_icon(run_configuration_t::type_icon(type)), run_configuration_t::type_name(type), this,
+                           [this, type]() { add_configuration(type); });
+        }
+        menu.exec(anchor->mapToGlobal(QPoint(0, anchor->height() / 2)));
+    };
+    connect(m_empty, &QLabel::linkActivated, this, [this, add_popup]() { add_popup(m_empty); });
+    connect(m_empty_left, &QLabel::linkActivated, this, [this, add_popup]() { add_popup(m_empty_left); });
     connect(add, &QAbstractButton::clicked, this,
             [this, add]()
             {
                 QMenu menu(this);
                 menu.addSection(tr("Add New Configuration"));
-                for (e_config_type type : run_configuration_t::all_types())
+                std::vector<e_config_type> types = run_configuration_t::all_types();
+                std::sort(types.begin(), types.end(),
+                          [](e_config_type a, e_config_type b)
+                          { return run_configuration_t::type_name(a).compare(run_configuration_t::type_name(b), Qt::CaseInsensitive) < 0; });
+                for (e_config_type type : types)
                 {
                     menu.addAction(svg_icon(run_configuration_t::type_icon(type)), run_configuration_t::type_name(type),
                                    this, [this, type]() { add_configuration(type); });
@@ -366,6 +486,11 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
             });
     connect(m_shared, &QCheckBox::toggled, this, changed);
     connect(m_parallel, &QCheckBox::toggled, this, changed);
+    for (QCheckBox* box : { m_redirect, m_admin, m_external, m_emulate, m_show_page, m_activate, m_focus })
+    {
+        connect(box, &QCheckBox::toggled, this, changed);
+    }
+    connect(m_input_file, &QLineEdit::textChanged, this, changed);
     connect(m_compound, &QListWidget::itemChanged, this, changed);
 
     connect(before_add, &QAbstractButton::clicked, this,
@@ -376,6 +501,7 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                     return;
                 }
                 QMenu menu(this);
+                menu.addSection(tr("Add New Task"));
                 menu.addAction(c_icon_painter::make_icon(e_icon::hammer), tr("Build"), this,
                                [this]()
                                {
@@ -397,7 +523,19 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                                              });
                     }
                 }
-                menu.addAction(c_icon_painter::make_icon(e_icon::terminal), tr("Run External Command..."), this,
+                QMenu* cmake_target = menu.addMenu(c_icon_painter::make_icon(e_icon::hammer), tr("CMake Target"));
+                for (const QString& target : c_run_configuration_store::cmake_targets(m_root))
+                {
+                    cmake_target->addAction(target, this,
+                                            [this, target]()
+                                            {
+                                                m_items[static_cast<size_t>(m_current)].before_launch
+                                                    << QStringLiteral("cmake:") + target;
+                                                refresh_before_launch();
+                                            });
+                }
+                cmake_target->setEnabled(!cmake_target->isEmpty());
+                menu.addAction(c_icon_painter::make_icon(e_icon::terminal), tr("Run External tool"), this,
                                [this]()
                                {
                                    bool accepted = false;
@@ -412,6 +550,28 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                                    }
                                });
                 menu.exec(before_add->mapToGlobal(QPoint(0, before_add->height())));
+            });
+    connect(before_edit, &QAbstractButton::clicked, this,
+            [this]()
+            {
+                const int row = m_before->currentRow();
+                if (m_current < 0 || row < 0)
+                {
+                    return;
+                }
+                QString& step = m_items[static_cast<size_t>(m_current)].before_launch[row];
+                if (!step.startsWith(QLatin1String("cmd:")))
+                {
+                    return;
+                }
+                bool accepted = false;
+                const QString command = QInputDialog::getText(this, tr("External Tool"), tr("Shell command:"),
+                                                              QLineEdit::Normal, step.mid(4), &accepted);
+                if (accepted && !command.trimmed().isEmpty())
+                {
+                    step = QStringLiteral("cmd:") + command.trimmed();
+                    refresh_before_launch();
+                }
             });
     connect(before_remove, &QAbstractButton::clicked, this,
             [this]()
@@ -447,6 +607,11 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     auto apply_changes = [this]()
     {
         store_form();
+        if (m_templates)
+        {
+            c_run_configuration_store::save_templates(m_root, m_items);
+            return true;
+        }
         const QString error = validate();
         m_error->setText(error);
         if (!error.isEmpty())
@@ -505,13 +670,8 @@ QString c_run_configurations_dialog::selected_name() const
 void c_run_configurations_dialog::add_configuration(e_config_type type)
 {
     store_form();
-    run_configuration_t c = run_configuration_t::create(type, unique_name(tr("Unnamed")));
-    c.working_directory = QStringLiteral("$PROJECT_DIR$");
-    if (type == e_config_type::npm)
-    {
-        c.program = QStringLiteral("$PROJECT_DIR$");
-    }
-    if (type == e_config_type::cmake_application)
+    run_configuration_t c = c_run_configuration_store::from_template(m_root, type, unique_name(tr("Unnamed")));
+    if (type == e_config_type::cmake_application && c.extra.isEmpty())
     {
         const QStringList targets = c_run_configuration_store::cmake_targets(m_root);
         if (!targets.isEmpty())
@@ -532,7 +692,39 @@ void c_run_configurations_dialog::rebuild_tree()
     m_loading = true;
     m_tree->clear();
     QTreeWidgetItem* current = nullptr;
-    for (e_config_type type : run_configuration_t::all_types())
+    if (m_templates)
+    {
+        // Templates: one flat, alphabetical entry per type.
+        std::vector<int> order;
+        for (size_t i = 0; i < m_items.size(); ++i)
+        {
+            order.push_back(static_cast<int>(i));
+        }
+        std::sort(order.begin(), order.end(),
+                  [this](int a, int b)
+                  {
+                      return run_configuration_t::type_name(m_items[static_cast<size_t>(a)].type)
+                                 .compare(run_configuration_t::type_name(m_items[static_cast<size_t>(b)].type),
+                                          Qt::CaseInsensitive) < 0;
+                  });
+        if (m_current < 0 && !order.empty())
+        {
+            m_current = order.front();
+        }
+        for (int i : order)
+        {
+            const e_config_type type = m_items[static_cast<size_t>(i)].type;
+            auto* item = new QTreeWidgetItem(m_tree, { run_configuration_t::type_name(type) });
+            item->setIcon(0, svg_icon(run_configuration_t::type_icon(type)));
+            item->setData(0, k_index_role, i);
+            if (i == m_current)
+            {
+                current = item;
+            }
+        }
+        m_tree->setRootIsDecorated(false);
+    }
+    for (e_config_type type : m_templates ? std::vector<e_config_type> {} : run_configuration_t::all_types())
     {
         QTreeWidgetItem* group = nullptr;
         for (size_t i = 0; i < m_items.size(); ++i)
@@ -577,6 +769,7 @@ void c_run_configurations_dialog::show_configuration(int index)
     m_current = index;
     m_form_page->setVisible(index >= 0);
     m_empty->setVisible(index < 0);
+    m_empty_left->setVisible(m_items.empty());
     if (index < 0)
     {
         return;
@@ -597,6 +790,14 @@ void c_run_configurations_dialog::show_configuration(int index)
     m_working_directory->setText(c.working_directory);
     m_environment->setText(c.environment);
     m_parallel->setChecked(c.allow_parallel);
+    m_redirect->setChecked(c.redirect_input);
+    m_input_file->setText(c.input_file);
+    m_admin->setChecked(c.run_as_admin);
+    m_external->setChecked(c.external_console);
+    m_emulate->setChecked(c.emulate_terminal);
+    m_show_page->setChecked(c.show_page);
+    m_activate->setChecked(c.activate_tool_window);
+    m_focus->setChecked(c.focus_tool_window);
     m_compound->clear();
     for (const run_configuration_t& other : m_items)
     {
@@ -637,6 +838,14 @@ void c_run_configurations_dialog::store_form()
     c.working_directory = m_working_directory->text().trimmed();
     c.environment = m_environment->text().trimmed();
     c.allow_parallel = m_parallel->isChecked();
+    c.redirect_input = m_redirect->isChecked();
+    c.input_file = m_input_file->text().trimmed();
+    c.run_as_admin = m_admin->isChecked();
+    c.external_console = m_external->isChecked();
+    c.emulate_terminal = m_emulate->isChecked();
+    c.show_page = m_show_page->isChecked();
+    c.activate_tool_window = m_activate->isChecked();
+    c.focus_tool_window = m_focus->isChecked();
     if (c.type == e_config_type::compound)
     {
         c.compound_members.clear();
@@ -658,6 +867,24 @@ void c_run_configurations_dialog::store_form()
         scratch.set_configurations(m_items);
         command = scratch.command_line(c, m_root, QStringLiteral("<build project>"), error);
     }
+    // CLion's validation line under the form.
+    if (m_templates)
+    {
+        m_error->clear();
+    }
+    else if (c.type == e_config_type::cmake_application && c.extra.isEmpty())
+    {
+        m_error->setText(tr("Error: Target is not specified"));
+    }
+    else if (c.type == e_config_type::cmake_application && c.extra == QLatin1String("All targets") && c.program.isEmpty())
+    {
+        m_error->setText(tr("Error: Executable is not specified"));
+    }
+    else
+    {
+        m_error->clear();
+    }
+    m_preview->setVisible(c.type != e_config_type::cmake_application);
     m_preview->setText(c.type == e_config_type::compound
                            ? tr("Starts: %1").arg(c.compound_members.join(QStringLiteral(", ")))
                        : command.isEmpty() ? error
@@ -680,10 +907,6 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     QStringList modes;
     switch (type)
     {
-    case e_config_type::cmake_application:
-        modes = { QStringLiteral("Debug"), QStringLiteral("Release"), QStringLiteral("RelWithDebInfo"),
-                  QStringLiteral("MinSizeRel") };
-        break;
     case e_config_type::python:
         modes = { QStringLiteral("script"), QStringLiteral("module") };
         break;
@@ -712,6 +935,7 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     m_extra_combo->clear();
     if (type == e_config_type::cmake_application)
     {
+        m_extra_combo->addItem(tr("All targets"));
         m_extra_combo->addItems(c_run_configuration_store::cmake_targets(m_root));
     }
     else if (type == e_config_type::npm)
@@ -753,11 +977,9 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
                  { m_arguments, tr("Program arguments:"), {} } };
         break;
     case e_config_type::cmake_application:
-        rows = { { m_extra_combo, tr("Target:"), {} },
-                 { m_mode, tr("Build type:"), {} },
-                 { m_program_row, tr("Executable:"), tr("Auto (built target)") },
-                 { m_arguments, tr("Program arguments:"), {} },
-                 { m_options, tr("CMake options:"), QStringLiteral("-DFOO=ON") } };
+        rows = { { m_extra_combo, tr("Target:"), tr("Not selected") },
+                 { m_program_row, tr("Executable:"), tr("Not selected") },
+                 { m_arguments, tr("Program arguments:"), {} } };
         break;
     case e_config_type::python:
         rows = { { m_mode, tr("Run:"), {} },
@@ -848,7 +1070,8 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     {
         int r = -1;
         QFormLayout::ItemRole role;
-        m_form->getWidgetPosition(row.field, &r, &role);
+        QWidget* lookup = row.field == m_arguments ? m_arguments_row : row.field == m_environment ? m_env_row : row.field;
+        m_form->getWidgetPosition(lookup, &r, &role);
         if (r < 0)
         {
             continue;
@@ -873,6 +1096,7 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     }
     m_before_box->setVisible(type != e_config_type::compound);
     m_parallel->setVisible(type != e_config_type::compound);
+    m_native_box->setVisible(type == e_config_type::cmake_application || type == e_config_type::application);
     m_loading = was_loading;
 }
 
@@ -885,7 +1109,7 @@ void c_run_configurations_dialog::refresh_before_launch()
     }
     for (const QString& step : m_items[static_cast<size_t>(m_current)].before_launch)
     {
-        const e_icon icon = step == QLatin1String("build")           ? e_icon::hammer
+        const e_icon icon = step == QLatin1String("build") || step.startsWith(QLatin1String("cmake:")) ? e_icon::hammer
                             : step.startsWith(QLatin1String("cmd:")) ? e_icon::terminal
                                                                      : e_icon::run;
         new QListWidgetItem(c_icon_painter::make_icon(icon), describe_step(step), m_before);

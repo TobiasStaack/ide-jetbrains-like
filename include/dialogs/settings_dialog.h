@@ -13,6 +13,8 @@ class QStackedWidget;
 class QTreeWidget;
 class QLabel;
 
+namespace ts_ide { class c_toolchains_page; class c_cmake_profiles_page; class c_cpp_settings_pages; }
+
 namespace ts_ide
 {
 
@@ -77,6 +79,9 @@ signals:
      */
     void applied(const ide_settings_t& settings);
 
+    /** @brief Toolchains or CMake profiles were saved (Apply / OK). */
+    void cmake_settings_changed();
+
 private:
     /**
      * @brief Adds a page to the tree and the stack.
@@ -95,6 +100,9 @@ private:
     QCheckBox* m_status_bar = nullptr;   ///< Status bar toggle.
     QCheckBox* m_tool_strips = nullptr;  ///< Tool window bars toggle.
     QLineEdit* m_build = nullptr;        ///< Build command override.
+    c_toolchains_page* m_toolchains = nullptr;  ///< Build › Toolchains.
+    c_cmake_profiles_page* m_cmake = nullptr;   ///< Build › CMake.
+    c_cpp_settings_pages* m_cpp = nullptr;      ///< C/C++, Custom Build Targets, Debugger pages.
 };
 
 } // namespace ts_ide

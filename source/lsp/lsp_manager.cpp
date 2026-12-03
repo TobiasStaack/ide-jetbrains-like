@@ -89,7 +89,16 @@ QStringList c_lsp_manager::resolve_command(const lsp_server_t& server)
     {
         if (!QStandardPaths::findExecutable(candidate.first()).isEmpty())
         {
-            return candidate;
+            QStringList command = candidate;
+            // Settings › C/C++ › Clangd › "Use clang-tidy via clangd".
+            if (server.key == QLatin1String("clangd") &&
+                !QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"))
+                     .value(QStringLiteral("cpp/clangd_tidy"), true)
+                     .toBool())
+            {
+                command.removeAll(QStringLiteral("--clang-tidy"));
+            }
+            return command;
         }
     }
     return {};

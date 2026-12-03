@@ -42,11 +42,26 @@ int char_width(char32_t c)
     {
         return 1;
     }
+#ifdef _WIN32
+    // No wcwidth() on Windows: classify combining marks and East Asian wide ranges by hand.
+    if ((c >= 0x300 && c <= 0x36f) || (c >= 0x200b && c <= 0x200f) || (c >= 0xfe00 && c <= 0xfe0f) ||
+        (c >= 0x20d0 && c <= 0x20ff))
+    {
+        return 0;
+    }
+    if ((c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
+        (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) ||
+        (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x20000 && c <= 0x3fffd))
+    {
+        return 2;
+    }
+#else
     const int w = ::wcwidth(static_cast<wchar_t>(c));
     if (w >= 0)
     {
         return w;
     }
+#endif
     // Unknown to the C library (e.g. new emoji): emoji ranges are wide, everything else narrow.
     return (c >= 0x1f300 && c <= 0x1faff) ? 2 : 1;
 }

@@ -7,6 +7,8 @@
 #include "vcs/git_service.h"
 
 #include <QCheckBox>
+#include <QComboBox>
+#include <QGridLayout>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -72,13 +74,84 @@ QString identifier(const QString& name)
 QString default_location()
 {
     const QString git = QDir::home().filePath(QStringLiteral("git"));
-    return QFileInfo(git).isDir() ? git : QDir::homePath();
+    return QFileInfo(git).isDir() ? git : QDir::home().filePath(QStringLiteral("CLionProjects"));
 }
+
+/**
+ * @brief First free "untitled", "untitled1", ... directory inside a location.
+ * @param location Parent directory.
+ * @return Absolute path.
+ */
+QString unique_project_path(const QString& location)
+{
+    QString path = QDir(location).filePath(QStringLiteral("untitled"));
+    for (int i = 1; QFileInfo::exists(path); ++i)
+    {
+        path = QDir(location).filePath(QStringLiteral("untitled%1").arg(i));
+    }
+    return QDir::toNativeSeparators(path);
+}
+
+/**
+ * @brief Number from a standard label ("C++20" -> "20", "C17" -> "17").
+ */
+QString standard_number(const QString& standard, const QString& fallback)
+{
+    QString digits;
+    for (QChar c : standard)
+    {
+        if (c.isDigit())
+        {
+            digits += c;
+        }
+    }
+    return digits.isEmpty() ? fallback : digits;
+}
+
+/// main.cpp CLion writes when "Add onboarding tips" is checked (shortcuts of this IDE).
+const char* const k_cpp_main_tips = R"(#include <iostream>
+
+// TIP To <b>Run</b> code, press Shift+F10 or click the ▶ icon in the gutter.
+int main() {
+    // TIP Press Shift+F6 when your caret is at the <b>lang</b> variable name to see how the IDE can help you rename it.
+    auto lang = "C++";
+    std::cout << "Hello and welcome to " << lang << "!
+";
+
+    for (int i = 1; i <= 5; i++) {
+        // TIP Press Shift+F9 to start debugging your code.
+        std::cout << "i = " << i << std::endl;
+    }
+
+    return 0;
+    // TIP See CLion help at <a href="https://www.jetbrains.com/help/clion/">jetbrains.com/help/clion</a>.
+}
+)";
+
+/// main.c with onboarding tips.
+const char* const k_c_main_tips = R"(#include <stdio.h>
+
+// TIP To <b>Run</b> code, press Shift+F10 or click the ▶ icon in the gutter.
+int main(void) {
+    // TIP Press Shift+F6 when your caret is at the <b>lang</b> variable name to see how the IDE can help you rename it.
+    const char* lang = "C";
+    printf("Hello and welcome to %s!
+", lang);
+
+    for (int i = 1; i <= 5; i++) {
+        // TIP Press Shift+F9 to start debugging your code.
+        printf("i = %d
+", i);
+    }
+
+    return 0;
+}
+)";
 
 } // namespace
 
 bool c_new_project_dialog::create_project(const QString& directory, const QString& name, e_project_template kind,
-                                          bool init_git, QString& error)
+                                          bool init_git, QString& error, const project_options_t& options)
 {
     if (!QDir().mkpath(directory))
     {
@@ -92,30 +165,62 @@ bool c_new_project_dialog::create_project(const QString& directory, const QStrin
     switch (kind)
     {
     case e_project_template::cpp_cmake:
+        // Same files CLion's "C++ Executable" template writes.
         ok &= write_file(directory, QStringLiteral("CMakeLists.txt"),
-                         QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1 LANGUAGES CXX)\n\n"
-                                        "set(CMAKE_CXX_STANDARD 17)\nset(CMAKE_CXX_STANDARD_REQUIRED ON)\n"
-                                        "set(CMAKE_EXPORT_COMPILE_COMMANDS ON)\n\nadd_executable(%1 src/main.cpp)\n")
-                             .arg(id));
-        ok &= write_file(
-            directory, QStringLiteral("src/main.cpp"),
-            QStringLiteral("#include <iostream>\n\nint main()\n{\n    std::cout << \"Hello, %1!\" << std::endl;\n"
-                           "    return 0;\n}\n")
-                .arg(name));
-        ignore += QStringLiteral("build/\n");
+                         QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1)\n\n"
+                                        "set(CMAKE_CXX_STANDARD %2)\n\nadd_executable(%1 main.cpp)\n")
+                             .arg(id, standard_number(options.standard, QStringLiteral("20"))));
+        ok &= write_file(directory, QStringLiteral("main.cpp"),
+                         options.onboarding_tips
+                             ? QString::fromUtf8(k_cpp_main_tips)
+                             : QStringLiteral("#include <iostream>\n\nint main() {\n    std::cout << \"Hello, World!\" << "
+                                              "std::endl;\n    return 0;\n}\n"));
+        ignore += QStringLiteral("build/\ncmake-build-*/\n");
         break;
+    case e_project_template::cpp_library:
+    {
+        const QString guard = id.toUpper() + QStringLiteral("_LIBRARY_H");
+        ok &= write_file(directory, QStringLiteral("CMakeLists.txt"),
+                         QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1)\n\n"
+                                        "set(CMAKE_CXX_STANDARD %2)\n\nadd_library(%1 %3 library.cpp)\n")
+                             .arg(id, standard_number(options.standard, QStringLiteral("20")),
+                                  options.shared_library ? QStringLiteral("SHARED") : QStringLiteral("STATIC")));
+        ok &= write_file(directory, QStringLiteral("library.h"),
+                         QStringLiteral("#ifndef %1\n#define %1\n\nvoid hello();\n\n#endif //%1\n").arg(guard));
+        ok &= write_file(directory, QStringLiteral("library.cpp"),
+                         QStringLiteral("#include \"library.h\"\n\n#include <iostream>\n\nvoid hello() {\n"
+                                        "    std::cout << \"Hello, World!\" << std::endl;\n}\n"));
+        ignore += QStringLiteral("build/\ncmake-build-*/\n");
+        break;
+    }
     case e_project_template::c_cmake:
         ok &= write_file(directory, QStringLiteral("CMakeLists.txt"),
-                         QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1 LANGUAGES C)\n\n"
-                                        "set(CMAKE_C_STANDARD 17)\nset(CMAKE_EXPORT_COMPILE_COMMANDS ON)\n\n"
-                                        "add_executable(%1 src/main.c)\n")
-                             .arg(id));
-        ok &= write_file(directory, QStringLiteral("src/main.c"),
-                         QStringLiteral("#include <stdio.h>\n\nint main(void)\n{\n    printf(\"Hello, %1!\\n\");\n"
-                                        "    return 0;\n}\n")
-                             .arg(name));
-        ignore += QStringLiteral("build/\n");
+                         QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1 C)\n\n"
+                                        "set(CMAKE_C_STANDARD %2)\n\nadd_executable(%1 main.c)\n")
+                             .arg(id, standard_number(options.standard, QStringLiteral("11"))));
+        ok &= write_file(directory, QStringLiteral("main.c"),
+                         options.onboarding_tips
+                             ? QString::fromUtf8(k_c_main_tips)
+                             : QStringLiteral("#include <stdio.h>\n\nint main(void) {\n    printf(\"Hello, World!\\n\");\n"
+                                              "    return 0;\n}\n"));
+        ignore += QStringLiteral("build/\ncmake-build-*/\n");
         break;
+    case e_project_template::c_library:
+    {
+        const QString guard = id.toUpper() + QStringLiteral("_LIBRARY_H");
+        ok &= write_file(directory, QStringLiteral("CMakeLists.txt"),
+                         QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1 C)\n\n"
+                                        "set(CMAKE_C_STANDARD %2)\n\nadd_library(%1 %3 library.c)\n")
+                             .arg(id, standard_number(options.standard, QStringLiteral("11")),
+                                  options.shared_library ? QStringLiteral("SHARED") : QStringLiteral("STATIC")));
+        ok &= write_file(directory, QStringLiteral("library.h"),
+                         QStringLiteral("#ifndef %1\n#define %1\n\nvoid hello(void);\n\n#endif //%1\n").arg(guard));
+        ok &= write_file(directory, QStringLiteral("library.c"),
+                         QStringLiteral("#include \"library.h\"\n\n#include <stdio.h>\n\nvoid hello(void) {\n"
+                                        "    printf(\"Hello, World!\\n\");\n}\n"));
+        ignore += QStringLiteral("build/\ncmake-build-*/\n");
+        break;
+    }
     case e_project_template::java_maven:
         ok &= write_file(directory, QStringLiteral("pom.xml"),
                          QStringLiteral(R"(<?xml version="1.0" encoding="UTF-8"?>
@@ -211,51 +316,94 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
 {
     const palette_t& pal = get_palette();
     setWindowTitle(tr("New Project"));
-    resize(820, 520);
+    resize(860, 560);
     setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(pal.window_bg.name()));
 
     auto* root = new QHBoxLayout(this);
+    // Left: template list with group headers, as in CLion.
     m_templates = new QListWidget(this);
-    m_templates->setFixedWidth(230);
+    m_templates->setFixedWidth(240);
     m_templates->setFrameShape(QFrame::NoFrame);
     m_templates->setStyleSheet(QStringLiteral("QListWidget { background: %1; }").arg(pal.window_bg.name()));
-    const std::pair<const char*, e_project_template> templates[] = { { "C++ (CMake)", e_project_template::cpp_cmake },
-                                                                     { "C (CMake)", e_project_template::c_cmake },
-                                                                     { "Java (Maven)", e_project_template::java_maven },
-                                                                     { "Python", e_project_template::python },
-                                                                     { "Node.js", e_project_template::node },
-                                                                     { "TypeScript (Node.js)",
-                                                                       e_project_template::typescript },
-                                                                     { "Go", e_project_template::go },
-                                                                     { "Rust (Cargo)", e_project_template::rust },
-                                                                     { "Empty Project", e_project_template::empty } };
-    for (const auto& [label, kind] : templates)
+    auto add_header = [this, &pal](const QString& text)
     {
-        auto* item = new QListWidgetItem(QString::fromLatin1(label), m_templates);
+        auto* item = new QListWidgetItem(text, m_templates);
+        item->setFlags(Qt::NoItemFlags);
+        QFont font = item->font();
+        font.setPixelSize(11);
+        item->setFont(font);
+        item->setForeground(pal.text_muted);
+    };
+    auto add_template = [this](const QString& text, e_project_template kind)
+    {
+        auto* item = new QListWidgetItem(text, m_templates);
         item->setData(Qt::UserRole, static_cast<int>(kind));
-    }
-    m_templates->setCurrentRow(0);
+    };
+    add_header(tr("C++"));
+    add_template(tr("C++ Executable"), e_project_template::cpp_cmake);
+    add_template(tr("C++ Library"), e_project_template::cpp_library);
+    add_header(tr("C"));
+    add_template(tr("C Executable"), e_project_template::c_cmake);
+    add_template(tr("C Library"), e_project_template::c_library);
+    add_header(tr("Other"));
+    add_template(tr("Java (Maven)"), e_project_template::java_maven);
+    add_template(tr("Python"), e_project_template::python);
+    add_template(tr("Node.js"), e_project_template::node);
+    add_template(tr("TypeScript (Node.js)"), e_project_template::typescript);
+    add_template(tr("Go"), e_project_template::go);
+    add_template(tr("Rust (Cargo)"), e_project_template::rust);
+    add_template(tr("Empty Project"), e_project_template::empty);
+    m_templates->setCurrentRow(1);
     root->addWidget(m_templates);
 
+    // Right: Location / Language standard / Library type / onboarding tips.
     auto* right = new QVBoxLayout();
-    auto* form = new QFormLayout();
-    form->setVerticalSpacing(12);
-    m_name = new QLineEdit(QStringLiteral("untitled"), this);
-    m_location = new QLineEdit(default_location(), this);
-    auto* browse = new QPushButton(tr("..."), this);
+    auto* grid = new QGridLayout();
+    grid->setVerticalSpacing(12);
+    grid->setColumnStretch(1, 1);
+    m_name = new QLineEdit(this);
+    m_name->hide();
+    m_location = new QLineEdit(unique_project_path(default_location()), this);
+    auto* browse = new QPushButton(this);
+    browse->setText(QStringLiteral("📁"));
     browse->setFixedWidth(36);
     auto* location_row = new QHBoxLayout();
     location_row->addWidget(m_location);
     location_row->addWidget(browse);
+    grid->addWidget(new QLabel(tr("Location:"), this), 0, 0);
+    grid->addLayout(location_row, 0, 1);
+
+    m_standard_row = new QWidget(this);
+    auto* standard_layout = new QHBoxLayout(m_standard_row);
+    standard_layout->setContentsMargins(0, 0, 0, 0);
+    m_standard = new QComboBox(m_standard_row);
+    m_standard->setMinimumWidth(140);
+    standard_layout->addWidget(m_standard);
+    standard_layout->addStretch(1);
+    grid->addWidget(new QLabel(tr("Language standard:"), this), 1, 0);
+    grid->addWidget(m_standard_row, 1, 1);
+
+    m_library_row = new QWidget(this);
+    auto* library_layout = new QHBoxLayout(m_library_row);
+    library_layout->setContentsMargins(0, 0, 0, 0);
+    m_library_type = new QComboBox(m_library_row);
+    m_library_type->addItems({ QStringLiteral("static"), QStringLiteral("shared") });
+    m_library_type->setMinimumWidth(140);
+    library_layout->addWidget(m_library_type);
+    library_layout->addStretch(1);
+    grid->addWidget(new QLabel(tr("Library type:"), this), 2, 0);
+    grid->addWidget(m_library_row, 2, 1);
+
+    m_tips = new QCheckBox(tr("Add onboarding tips"), this);
+    m_tips->setChecked(true);
+    grid->addWidget(m_tips, 3, 1);
     m_git = new QCheckBox(tr("Create Git repository"), this);
-    m_git->setChecked(true);
+    m_git->setChecked(false);
+    grid->addWidget(m_git, 4, 1);
     m_preview = new QLabel(this);
     m_preview->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
-    form->addRow(tr("Name:"), m_name);
-    form->addRow(tr("Location:"), location_row);
-    form->addRow(QString(), m_preview);
-    form->addRow(QString(), m_git);
-    right->addLayout(form);
+    grid->addWidget(m_preview, 5, 1);
+    right->addLayout(grid);
     right->addStretch(1);
 
     auto* buttons = new QHBoxLayout();
@@ -268,25 +416,64 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
     right->addLayout(buttons);
     root->addLayout(right, 1);
 
-    auto update_preview = [this]()
-    {
-        m_preview->setText(
-            tr("Project will be created in: %1").arg(QDir(m_location->text()).filePath(m_name->text().trimmed())));
-    };
-    update_preview();
-    connect(m_name, &QLineEdit::textChanged, this, update_preview);
-    connect(m_location, &QLineEdit::textChanged, this, update_preview);
+    connect(m_templates, &QListWidget::currentRowChanged, this, &c_new_project_dialog::update_options);
+    connect(m_location, &QLineEdit::textChanged, this, [this]() { m_preview->clear(); });
     connect(browse, &QPushButton::clicked, this,
             [this]()
             {
-                const QString dir = QFileDialog::getExistingDirectory(this, tr("Location"), m_location->text());
+                const QString dir = QFileDialog::getExistingDirectory(this, tr("Location"),
+                                                                      QFileInfo(m_location->text()).absolutePath());
                 if (!dir.isEmpty())
                 {
-                    m_location->setText(dir);
+                    m_location->setText(QDir::toNativeSeparators(dir));
                 }
             });
     connect(create_button, &QPushButton::clicked, this, &c_new_project_dialog::create);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    update_options();
+}
+
+void c_new_project_dialog::update_options()
+{
+    const QListWidgetItem* item = m_templates->currentItem();
+    if (!item)
+    {
+        return;
+    }
+    const auto kind = static_cast<e_project_template>(item->data(Qt::UserRole).toInt());
+    const bool cpp = kind == e_project_template::cpp_cmake || kind == e_project_template::cpp_library;
+    const bool c = kind == e_project_template::c_cmake || kind == e_project_template::c_library;
+    const bool library = kind == e_project_template::cpp_library || kind == e_project_template::c_library;
+    const bool executable = kind == e_project_template::cpp_cmake || kind == e_project_template::c_cmake;
+    m_standard->clear();
+    if (cpp)
+    {
+        m_standard->addItems({ QStringLiteral("C++26"), QStringLiteral("C++23"), QStringLiteral("C++20"),
+                               QStringLiteral("C++17"), QStringLiteral("C++14"), QStringLiteral("C++11"),
+                               QStringLiteral("C++98") });
+        m_standard->setCurrentText(QStringLiteral("C++20"));
+    }
+    else if (c)
+    {
+        m_standard->addItems({ QStringLiteral("C23"), QStringLiteral("C17"), QStringLiteral("C11"),
+                               QStringLiteral("C99"), QStringLiteral("C90") });
+        m_standard->setCurrentText(QStringLiteral("C11"));
+    }
+    m_standard_row->setVisible(cpp || c);
+    m_library_row->setVisible(library);
+    m_tips->setVisible(executable);
+    // The labels sit in the grid next to the rows; hide them together.
+    for (QLabel* label : findChildren<QLabel*>())
+    {
+        if (label->text() == tr("Language standard:"))
+        {
+            label->setVisible(cpp || c);
+        }
+        else if (label->text() == tr("Library type:"))
+        {
+            label->setVisible(library);
+        }
+    }
 }
 
 QString c_new_project_dialog::project_path() const
@@ -296,21 +483,31 @@ QString c_new_project_dialog::project_path() const
 
 void c_new_project_dialog::create()
 {
-    const QString name = m_name->text().trimmed();
-    if (name.isEmpty() || name.contains(QLatin1Char('/')))
+    const QString path = QDir::cleanPath(QDir::fromNativeSeparators(m_location->text().trimmed()));
+    const QString name = QFileInfo(path).fileName();
+    if (name.isEmpty())
     {
-        m_preview->setText(tr("Enter a valid project name"));
+        m_preview->setText(tr("Enter a valid location"));
         return;
     }
-    const QString path = QDir(m_location->text()).filePath(name);
     if (QDir(path).exists() && !QDir(path).isEmpty())
     {
-        m_preview->setText(tr("Directory %1 already exists and is not empty").arg(path));
+        m_preview->setText(tr("Directory %1 already exists and is not empty").arg(QDir::toNativeSeparators(path)));
+        return;
+    }
+    const QListWidgetItem* item = m_templates->currentItem();
+    if (!item || !(item->flags() & Qt::ItemIsSelectable))
+    {
+        m_preview->setText(tr("Select a project template"));
         return;
     }
     QString error;
-    const auto kind = static_cast<e_project_template>(m_templates->currentItem()->data(Qt::UserRole).toInt());
-    if (!create_project(path, name, kind, m_git->isChecked(), error))
+    project_options_t options;
+    options.standard = m_standard->currentText();
+    options.shared_library = m_library_type->currentIndex() == 1;
+    options.onboarding_tips = m_tips->isChecked();
+    const auto kind = static_cast<e_project_template>(item->data(Qt::UserRole).toInt());
+    if (!create_project(path, name, kind, m_git->isChecked(), error, options))
     {
         m_preview->setText(error);
         return;

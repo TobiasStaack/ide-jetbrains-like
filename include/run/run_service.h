@@ -9,6 +9,8 @@
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QStringList>
+#include <functional>
 
 namespace ts_ide
 {
@@ -47,6 +49,22 @@ struct problem_t
 /**
  * @brief One running (or finished) process shown as a tab in the Run tool window.
  */
+/**
+ * @brief One program started directly (no shell) as part of a run session.
+ */
+struct process_step_t
+{
+    QString program;                 ///< Executable.
+    QStringList arguments;           ///< Arguments.
+    QString directory;               ///< Working directory (empty = session directory).
+    QProcessEnvironment environment; ///< Environment (empty = system environment).
+    QString input_file;              ///< File redirected to stdin (empty = none).
+    QString label;                   ///< Line printed before the step starts.
+    /// Called right before the step starts (e.g. to resolve a target's executable after the build); returning
+    /// false aborts the session with the error text.
+    std::function<bool(process_step_t& step, QString& error)> prepare;
+};
+
 class c_run_session : public QObject
 {
     Q_OBJECT
@@ -66,6 +84,16 @@ public:
 
     /** @brief Starts (or restarts) the process. */
     void start();
+
+    /**
+     * @brief Makes the session run these programs in order (stopping at the first failure) instead of the
+     *        shell command.
+     * @param steps Steps.
+     */
+    void set_steps(const QList<process_step_t>& steps);
+
+    /** @return Direct process steps (empty = shell command). */
+    const QList<process_step_t>& steps() const;
 
     /** @brief Terminates the process group (SIGTERM, then SIGKILL). */
     void stop();
@@ -116,6 +144,12 @@ private:
      * @param text Output chunk.
      */
     void parse_problems(const QString& text);
+
+    /** @brief Starts the current step (or the shell command). */
+    void launch_step();
+
+    QList<process_step_t> m_steps; ///< Direct steps (empty = shell command).
+    int m_step = 0;                ///< Index of the running step.
 
     QString m_title;               ///< Tab title.
     QString m_command;             ///< Command line.
@@ -175,6 +209,17 @@ public:
     c_run_session* execute(const QString& title, const QString& command, const QString& directory = QString(),
                            bool allow_parallel = false);
 
+    /**
+     * @brief Like execute(), but runs programs directly instead of a shell command line.
+     * @param title          Tab title.
+     * @param steps          Programs run in order.
+     * @param directory      Default working directory.
+     * @param allow_parallel Allow several sessions with the same title.
+     * @return Session.
+     */
+    c_run_session* execute_steps(const QString& title, const QList<process_step_t>& steps,
+                                 const QString& directory = QString(), bool allow_parallel = false);
+
     /** @return All sessions (running and finished) in creation order. */
     const QList<c_run_session*>& sessions() const;
 
@@ -208,6 +253,7 @@ private:
     QString m_root;                                 ///< Project root.
     e_build_system m_system = e_build_system::none; ///< Detected build system.
     QList<c_run_session*> m_sessions;               ///< All sessions.
+    QList<process_step_t> m_pending_steps;          ///< Steps handed from execute_steps() to execute().
 };
 
 } // namespace ts_ide

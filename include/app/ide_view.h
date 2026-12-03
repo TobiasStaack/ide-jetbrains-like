@@ -52,6 +52,7 @@ enum class e_tool_window
     problems,     ///< Problems (bottom).
     git,          ///< Git log + console (bottom).
     find,         ///< Find results: usages, hierarchies (bottom).
+    cmake,        ///< CMake configure output per profile (bottom).
     notifications ///< Notifications (right).
 };
 
@@ -134,6 +135,9 @@ public:
      * @return Settings.
      */
     const ide_settings_t& settings() const;
+
+    /** @return CMake model of the project (profiles, targets, CMake actions). */
+    class c_cmake_service* cmake() const;
 
     /**
      * @brief Sets the menu factory used for context menus.
@@ -233,6 +237,12 @@ signals:
      */
     void unhandled_action(const QString& id);
 
+    /**
+     * @brief A settings page should be opened (e.g. "CMake" from the CMake tool window).
+     * @param page Page title.
+     */
+    void settings_page_requested(const QString& page);
+
 private:
     /** @brief Builds left / right tool window bars. */
     void build_tool_strips();
@@ -265,6 +275,25 @@ private:
     c_run_session* current_session() const;
     /** @brief Builds the project. */
     void build_project();
+
+    /** @return CMake target of the selected run configuration (empty = none / all targets). */
+    QString current_cmake_target() const;
+
+    /**
+     * @brief Builds one CMake target (or the whole project when @p target is empty).
+     * @param target      Target name.
+     * @param clean_first Rebuild instead of an incremental build.
+     */
+    void build_target(const QString& target, bool clean_first);
+
+    /**
+     * @brief Executes a CMake action from the Build or Tools | CMake menu.
+     * @param id Action identifier (build.install, cmake.reload …).
+     */
+    void cmake_action(const QString& id);
+
+    /** @brief Shows the running processes popup (Run | Show Running List). */
+    void show_running_list();
     /**
      * @brief Shows the project tree context menu.
      * @param global_pos Position.
@@ -282,6 +311,23 @@ private:
      */
     bool handle_editor_action(const QString& id);
     /**
+     * @brief CLion C/C++ editor actions (Switch Header/Source, Generate popup, Document, Show Assembly ...).
+     * @param id     Action id.
+     * @param editor Current editor.
+     * @return True if handled.
+     */
+    bool handle_cpp_action(const QString& id, class c_code_editor* editor);
+    /**
+     * @brief Shows / hides the "This file does not belong to any project target" banner of an editor.
+     * @param editor Editor.
+     */
+    void update_target_banner(class c_code_editor* editor);
+    /**
+     * @brief "Fix..." of the target banner: offers the CMake targets to add the file to.
+     * @param editor Editor.
+     */
+    void fix_target_membership(class c_code_editor* editor);
+    /**
      * @brief Opens a new terminal tab.
      * @param directory Working directory.
      * @param command   Program and arguments (empty = login shell).
@@ -298,6 +344,10 @@ private:
     c_menu_factory* m_menus = nullptr;     ///< Menu factory (context menus).
     c_git_service* m_git = nullptr;        ///< Git service.
     c_run_service* m_runner = nullptr;     ///< Build / run service.
+    class c_cmake_service* m_cmake = nullptr;  ///< CMake profiles / targets / configure.
+    c_tool_window* m_cmake_window = nullptr;   ///< "CMake" tool window.
+    /** @brief Runs a CMake Application configuration through the CMake model. */
+    bool run_cmake_configuration(const struct run_configuration_t& c);
     ide_settings_t m_settings;             ///< Active settings.
     QString m_root;                        ///< Project root.
     c_run_configuration_store m_configs;   ///< Run configurations of the project.

@@ -115,7 +115,7 @@ c_ide_view::c_ide_view(c_status_bar* status_bar, QWidget* parent) : QWidget(pare
     m_settings = ide_settings_t::load(QString());
 
     auto* root = new QHBoxLayout(this);
-    root->setContentsMargins(0, 3, 0, 0);
+    root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(5);
 
     build_tool_windows();
@@ -572,6 +572,7 @@ void c_ide_view::build_tool_strips()
         auto* button = new c_flat_button(icon, {}, e_button_style::toggle, this);
         button->setFixedSize(30, 30);
         button->set_icon_size(20); // IntelliJ stripe icons are the 20x20 variants
+        button->set_hover_color(QColor(255, 255, 255, 41)); // measured: stripe hover is ~16 % white
         button->setToolTip(tip);
         button->setCheckable(true);
         layout->addWidget(button);

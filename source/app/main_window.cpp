@@ -65,7 +65,7 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     // --- Welcome page ---
     auto* welcome = new QWidget(m_pages);
     auto* body = new QHBoxLayout(welcome);
-    body->setContentsMargins(4, 3, 4, 0);
+    body->setContentsMargins(4, 0, 4, 0);
     body->setSpacing(5);
     auto* left_strip = new QVBoxLayout();
     left_strip->setSpacing(6);

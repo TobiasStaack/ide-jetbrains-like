@@ -44,6 +44,13 @@ void c_flat_button::set_icon(e_icon icon)
     update();
 }
 
+void c_flat_button::set_icon_gap(int gap)
+{
+    m_gap = gap;
+    updateGeometry();
+    update();
+}
+
 void c_flat_button::set_icon_size(int size)
 {
     m_icon_size = size;
@@ -78,6 +85,12 @@ void c_flat_button::set_icon_color(const QColor& color)
     update();
 }
 
+void c_flat_button::set_hover_color(const QColor& color)
+{
+    m_hover_color = color;
+    update();
+}
+
 void c_flat_button::set_padding(int padding)
 {
     m_padding = padding;
@@ -93,7 +106,7 @@ QSize c_flat_button::sizeHint() const
     }
     if (!text().isEmpty())
     {
-        width += (m_icon != e_icon::none || !m_svg.isEmpty() ? k_gap : 0) + fontMetrics().horizontalAdvance(text());
+        width += (m_icon != e_icon::none || !m_svg.isEmpty() ? m_gap : 0) + fontMetrics().horizontalAdvance(text());
     }
     if (m_chevron)
     {
@@ -125,7 +138,7 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
     }
     else if (m_hovered)
     {
-        bg = pal.button_hover;
+        bg = m_hover_color.isValid() ? m_hover_color : pal.button_hover;
     }
     else if (m_style == e_button_style::filled)
     {
@@ -147,7 +160,7 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
     if (!m_svg.isEmpty())
     {
         c_icon_painter::draw_svg(painter, QRectF(x, cy - k_icon_size / 2.0, k_icon_size, k_icon_size), m_svg);
-        x += k_icon_size + k_gap;
+        x += k_icon_size + m_gap;
     }
     else if (m_icon != e_icon::none)
     {
@@ -163,7 +176,7 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
             painter.setBrush(m_badge);
             painter.drawEllipse(icon_rect.topRight() + QPointF(-2, 2), 3, 3);
         }
-        x += k_icon_size + k_gap;
+        x += k_icon_size + m_gap;
     }
 
     if (!text().isEmpty())

@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
+#include <QApplication>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMouseEvent>
@@ -58,11 +59,13 @@ protected:
         painter.setPen(Qt::NoPen);
         painter.setBrush(get_palette().project_badge);
         painter.drawRoundedRect(QRectF(rect()), 4, 4);
-        QFont font = painter.font();
-        font.setPixelSize(10);
-        font.setBold(true);
+        // IntelliJ's project icon: Inter 11 px, regular weight, slightly spaced capitals.
+        QFont font = ui_font();
+        font.setPixelSize(12);
+        font.setWeight(QFont::Normal);
+        font.setLetterSpacing(QFont::AbsoluteSpacing, 2.0);
         painter.setFont(font);
-        painter.setPen(Qt::white);
+        painter.setPen(QColor(0xff, 0xff, 0xff, 230));
         painter.drawText(rect(), Qt::AlignCenter, m_initials);
     }
 
@@ -84,7 +87,7 @@ QPoint below(const QWidget* widget)
 
 c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
 {
-    setFixedHeight(40);
+    setFixedHeight(44); // MainToolbar height of the Islands theme
 
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(6, 5, 0, 5); // window controls end flush with the window edge
@@ -125,6 +128,7 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     m_project->set_padding(4);
     m_vcs = new c_flat_button(e_icon::none, tr("Version Control"), e_button_style::ghost, m_project_widgets);
     m_vcs->set_chevron(true);
+    m_vcs->set_icon_gap(4);
     m_vcs->set_padding(8);
     // Offsets measured against IntelliJ's main toolbar (badge at x=95, VCS widget 41 px after the project chevron).
     project_layout->addSpacing(10);
@@ -145,6 +149,7 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     run_layout->setSpacing(4);
     m_run_config = new c_flat_button(e_icon::none, tr("Current File"), e_button_style::ghost, m_run_widgets);
     m_run_config->set_chevron(true);
+    m_run_config->set_icon_gap(4);
     m_run_config->set_padding(8);
     m_run = new c_flat_button(e_icon::run, {}, e_button_style::ghost, m_run_widgets);
     m_run->setFixedWidth(34);
@@ -259,14 +264,16 @@ void c_title_bar::show_main_menu()
     m_home->hide();
     m_project_widgets->hide();
     m_menu_bar->show();
-    // Hide the bar again once every menu is closed.
+    // Hide the bar again once every menu is closed (IntelliJ shows the inline menu bar only while a menu is open).
+    // Note: Qt::UniqueConnection does not work with lambdas, so connect once per menu and remember it.
     for (QAction* action : m_menu_bar->actions())
     {
-        if (QMenu* menu = action->menu())
+        QMenu* menu = action->menu();
+        if (menu && !menu->property("ts_hide_hooked").toBool())
         {
-            connect(
-                menu, &QMenu::aboutToHide, this,
-                [this]() { QTimer::singleShot(120, this, &c_title_bar::hide_menu_bar_if_idle); }, Qt::UniqueConnection);
+            menu->setProperty("ts_hide_hooked", true);
+            connect(menu, &QMenu::aboutToHide, this,
+                    [this]() { QTimer::singleShot(150, this, &c_title_bar::hide_menu_bar_if_idle); });
         }
     }
     QTimer::singleShot(0, this,
@@ -279,8 +286,8 @@ void c_title_bar::show_main_menu()
 
 void c_title_bar::hide_menu_bar_if_idle()
 {
-    if (m_menu_bar->activeAction() && m_menu_bar->activeAction()->menu() &&
-        m_menu_bar->activeAction()->menu()->isVisible())
+    // Still navigating (another top-level menu opened)?
+    if (QApplication::activePopupWidget())
     {
         return;
     }

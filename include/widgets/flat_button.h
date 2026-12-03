@@ -60,6 +60,12 @@ public:
     void set_icon_color(const QColor& color);
 
     /**
+     * @brief Overrides the hover background (e.g. the stronger tool window stripe hover).
+     * @param color Hover colour; invalid restores the palette default.
+     */
+    void set_hover_color(const QColor& color);
+
+    /**
      * @brief Sets the left/right padding.
      * @param padding Horizontal padding in pixels.
      */
@@ -88,6 +94,12 @@ public:
      * @param size Edge length in pixels.
      */
     void set_icon_size(int size);
+
+    /**
+     * @brief Sets the gap between icon and label (default 10; IntelliJ's main toolbar dropdowns use 4).
+     * @param gap Gap in pixels.
+     */
+    void set_icon_gap(int gap);
 
     /**
      * @brief Computes the preferred size from icon, text and padding.
@@ -123,9 +135,11 @@ private:
     QColor m_icon_color;          ///< Icon stroke colour.
     QColor m_text_color;          ///< Label colour.
     QString m_svg;                ///< Optional SVG icon overriding m_icon.
+    int m_gap = 10;               ///< Icon-to-label gap.
     int m_icon_size = 16;         ///< Icon edge length (20 for stripe / main toolbar buttons).
     int m_padding = 10;           ///< Horizontal padding.
     bool m_hovered = false;       ///< True while the mouse is over the button.
+    QColor m_hover_color;         ///< Hover override (invalid = palette).
 };
 
 } // namespace ts_ide

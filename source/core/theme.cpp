@@ -35,6 +35,9 @@ QFont editor_font()
     font.setStyleHint(QFont::Monospace);
     font.setHintingPreference(QFont::PreferNoHinting);
     font.setStyleStrategy(QFont::StyleStrategy(QFont::NoSubpixelAntialias | QFont::PreferAntialias));
+    // IntelliJ has "Enable ligatures" off by default: "->" stays two characters.
+    font.setFeature(QFont::Tag("calt"), 0);
+    font.setFeature(QFont::Tag("liga"), 0);
     return font;
 }
 

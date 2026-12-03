@@ -2,8 +2,8 @@
  * @file app/welcome_panel.cpp
  * @brief Implementation of c_welcome_panel.
  */
-#include "ts_ide/app/welcome_panel.h"
-#include "ts_ide/widgets/flat_button.h"
+#include "app/welcome_panel.h"
+#include "widgets/flat_button.h"
 
 #include <QHBoxLayout>
 #include <QPainter>

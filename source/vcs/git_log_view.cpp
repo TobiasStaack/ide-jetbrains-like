@@ -2,11 +2,11 @@
  * @file vcs/git_log_view.cpp
  * @brief Implementation of c_git_log_view.
  */
-#include "ts_ide/vcs/git_log_view.h"
-#include "ts_ide/core/theme.h"
-#include "ts_ide/vcs/commit_view.h"
-#include "ts_ide/vcs/git_service.h"
-#include "ts_ide/views/console_view.h"
+#include "vcs/git_log_view.h"
+#include "core/theme.h"
+#include "vcs/commit_view.h"
+#include "vcs/git_service.h"
+#include "views/console_view.h"
 
 #include <QHeaderView>
 #include <QLineEdit>

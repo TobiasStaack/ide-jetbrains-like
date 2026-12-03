@@ -2,9 +2,9 @@
  * @file core/ide_style.cpp
  * @brief Implementation of c_ide_style.
  */
-#include "ts_ide/core/ide_style.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/core/theme.h"
+#include "core/ide_style.h"
+#include "core/icon_painter.h"
+#include "core/theme.h"
 
 #include <QMenu>
 #include <QPainter>

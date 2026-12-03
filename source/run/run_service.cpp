@@ -2,7 +2,7 @@
  * @file run/run_service.cpp
  * @brief Implementation of c_run_service.
  */
-#include "ts_ide/run/run_service.h"
+#include "run/run_service.h"
 
 #include <QDir>
 #include <QFile>

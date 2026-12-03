@@ -2,10 +2,10 @@
  * @file views/search_everywhere.cpp
  * @brief Implementation of c_search_everywhere.
  */
-#include "ts_ide/views/search_everywhere.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/core/menu_model.h"
-#include "ts_ide/widgets/flat_button.h"
+#include "views/search_everywhere.h"
+#include "core/icon_painter.h"
+#include "core/menu_model.h"
+#include "widgets/flat_button.h"
 
 #include <QButtonGroup>
 #include <QDir>

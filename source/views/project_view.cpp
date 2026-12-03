@@ -2,8 +2,8 @@
  * @file views/project_view.cpp
  * @brief Implementation of c_project_view.
  */
-#include "ts_ide/views/project_view.h"
-#include "ts_ide/core/icon_painter.h"
+#include "views/project_view.h"
+#include "core/icon_painter.h"
 
 #include <QDir>
 #include <QFileInfo>

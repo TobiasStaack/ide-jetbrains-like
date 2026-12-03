@@ -2,9 +2,9 @@
  * @file app/main.cpp
  * @brief Application entry point for TS IDE.
  */
-#include "ts_ide/app/main_window.h"
-#include "ts_ide/core/ide_style.h"
-#include "ts_ide/core/theme.h"
+#include "app/main_window.h"
+#include "core/ide_style.h"
+#include "core/theme.h"
 
 #include <QApplication>
 #include <QFileInfo>

@@ -2,8 +2,8 @@
  * @file editor/syntax_highlighter.cpp
  * @brief Implementation of c_syntax_highlighter.
  */
-#include "ts_ide/editor/syntax_highlighter.h"
-#include "ts_ide/core/theme.h"
+#include "editor/syntax_highlighter.h"
+#include "core/theme.h"
 
 #include <QFileInfo>
 #include <QHash>

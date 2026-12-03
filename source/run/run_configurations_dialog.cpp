@@ -2,10 +2,10 @@
  * @file run/run_configurations_dialog.cpp
  * @brief Implementation of c_run_configurations_dialog.
  */
-#include "ts_ide/run/run_configurations_dialog.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/core/theme.h"
-#include "ts_ide/widgets/flat_button.h"
+#include "run/run_configurations_dialog.h"
+#include "core/icon_painter.h"
+#include "core/theme.h"
+#include "widgets/flat_button.h"
 
 #include <QCheckBox>
 #include <QComboBox>

@@ -2,10 +2,10 @@
  * @file editor/code_editor.cpp
  * @brief Implementation of c_code_editor.
  */
-#include "ts_ide/editor/code_editor.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/core/theme.h"
-#include "ts_ide/editor/syntax_highlighter.h"
+#include "editor/code_editor.h"
+#include "core/icon_painter.h"
+#include "core/theme.h"
+#include "editor/syntax_highlighter.h"
 
 #include <QMouseEvent>
 #include <QRegularExpression>

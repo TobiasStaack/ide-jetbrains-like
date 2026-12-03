@@ -2,7 +2,7 @@
  * @file core/menu_model.cpp
  * @brief Menu data transcribed from IntelliJ IDEA.
  */
-#include "ts_ide/core/menu_model.h"
+#include "core/menu_model.h"
 
 namespace ts_ide
 {

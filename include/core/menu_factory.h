@@ -1,0 +1,83 @@
+/**
+ * @file core/menu_factory.h
+ * @brief Turns declarative menu_entry_t data into live QMenu / QMenuBar objects.
+ */
+#pragma once
+
+#include "core/menu_model.h"
+
+#include <QObject>
+#include <QSet>
+#include <functional>
+
+class QMenu;
+class QMenuBar;
+class QWidget;
+
+namespace ts_ide
+{
+
+/**
+ * @brief Builds menus and dispatches triggered actions to a single handler.
+ */
+class c_menu_factory : public QObject
+{
+    Q_OBJECT
+
+public:
+    /// Callback invoked with the action id of a triggered entry.
+    using action_handler_t = std::function<void(const QString& id)>;
+    /// Callback deciding whether entries with the given state are enabled.
+    using state_query_t = std::function<bool(e_menu_state state)>;
+
+    /**
+     * @brief Creates the factory.
+     * @param handler Action dispatcher.
+     * @param query   Enablement query evaluated each time a menu is shown.
+     * @param parent  QObject parent.
+     */
+    c_menu_factory(action_handler_t handler, state_query_t query, QObject* parent = nullptr);
+
+    /**
+     * @brief Fills a menu with the given entries (recursively).
+     * @param menu    Target menu; existing actions are kept.
+     * @param entries Entries to append.
+     */
+    void populate(QMenu* menu, const std::vector<menu_entry_t>& entries);
+
+    /**
+     * @brief Creates a stand-alone popup menu.
+     * @param entries Entries of the menu.
+     * @param parent  Parent widget (owner of the menu).
+     * @return Newly created menu.
+     */
+    QMenu* create_menu(const std::vector<menu_entry_t>& entries, QWidget* parent);
+
+    /**
+     * @brief Fills a menu bar with all main menus.
+     * @param bar Target menu bar.
+     */
+    void populate_menu_bar(QMenuBar* bar);
+
+    /**
+     * @brief Registers window-wide keyboard shortcuts for every main-menu entry with an id.
+     *
+     * Shortcuts the editor handles natively (Ctrl+C, Tab, ...) are skipped.
+     * @param window Widget that receives the shortcut actions.
+     */
+    void bind_shortcuts(QWidget* window);
+
+private:
+    /**
+     * @brief Recursively registers shortcuts of an entry list.
+     * @param window  Widget receiving the actions.
+     * @param entries Entries to scan.
+     * @param used    Shortcuts already bound (to avoid ambiguities).
+     */
+    void bind_entries(QWidget* window, const std::vector<menu_entry_t>& entries, QSet<QString>& used);
+
+    action_handler_t m_handler; ///< Action dispatcher.
+    state_query_t m_query;      ///< Enablement query.
+};
+
+} // namespace ts_ide

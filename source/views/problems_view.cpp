@@ -2,8 +2,8 @@
  * @file views/problems_view.cpp
  * @brief Implementation of c_problems_view.
  */
-#include "ts_ide/views/problems_view.h"
-#include "ts_ide/core/icon_painter.h"
+#include "views/problems_view.h"
+#include "core/icon_painter.h"
 
 #include <QFileInfo>
 #include <QPainter>

@@ -2,8 +2,8 @@
  * @file core/menu_factory.cpp
  * @brief Implementation of c_menu_factory.
  */
-#include "ts_ide/core/menu_factory.h"
-#include "ts_ide/core/icon_painter.h"
+#include "core/menu_factory.h"
+#include "core/icon_painter.h"
 
 #include <QAction>
 #include <QMenu>

@@ -2,10 +2,10 @@
  * @file editor/editor_area.cpp
  * @brief Implementation of c_editor_area.
  */
-#include "ts_ide/editor/editor_area.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/editor/code_editor.h"
-#include "ts_ide/widgets/flat_button.h"
+#include "editor/editor_area.h"
+#include "core/icon_painter.h"
+#include "editor/code_editor.h"
+#include "widgets/flat_button.h"
 
 #include <QClipboard>
 #include <QDragEnterEvent>

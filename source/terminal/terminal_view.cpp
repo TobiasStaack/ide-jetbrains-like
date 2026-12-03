@@ -2,11 +2,11 @@
  * @file terminal/terminal_view.cpp
  * @brief Implementation of c_terminal_view.
  */
-#include "ts_ide/terminal/terminal_view.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/core/theme.h"
-#include "ts_ide/terminal/pty.h"
-#include "ts_ide/terminal/vt_screen.h"
+#include "terminal/terminal_view.h"
+#include "core/icon_painter.h"
+#include "core/theme.h"
+#include "terminal/pty.h"
+#include "terminal/vt_screen.h"
 
 #include <QApplication>
 #include <QClipboard>

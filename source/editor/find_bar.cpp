@@ -2,10 +2,10 @@
  * @file editor/find_bar.cpp
  * @brief Implementation of c_find_bar.
  */
-#include "ts_ide/editor/find_bar.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/editor/code_editor.h"
-#include "ts_ide/widgets/flat_button.h"
+#include "editor/find_bar.h"
+#include "core/icon_painter.h"
+#include "editor/code_editor.h"
+#include "widgets/flat_button.h"
 
 #include <QCheckBox>
 #include <QHBoxLayout>

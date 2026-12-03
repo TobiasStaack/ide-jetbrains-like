@@ -2,8 +2,8 @@
  * @file widgets/title_bar.cpp
  * @brief Implementation of c_title_bar.
  */
-#include "ts_ide/widgets/title_bar.h"
-#include "ts_ide/widgets/flat_button.h"
+#include "widgets/title_bar.h"
+#include "widgets/flat_button.h"
 
 #include <QHBoxLayout>
 #include <QImage>

@@ -2,10 +2,10 @@
  * @file views/structure_view.cpp
  * @brief Implementation of c_structure_view.
  */
-#include "ts_ide/views/structure_view.h"
-#include "ts_ide/core/theme.h"
-#include "ts_ide/editor/code_editor.h"
-#include "ts_ide/editor/syntax_highlighter.h"
+#include "views/structure_view.h"
+#include "core/theme.h"
+#include "editor/code_editor.h"
+#include "editor/syntax_highlighter.h"
 
 #include <QPainter>
 #include <QRegularExpression>

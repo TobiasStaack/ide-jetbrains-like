@@ -2,7 +2,7 @@
  * @file vcs/git_service.cpp
  * @brief Implementation of c_git_service.
  */
-#include "ts_ide/vcs/git_service.h"
+#include "vcs/git_service.h"
 
 #include <QProcess>
 

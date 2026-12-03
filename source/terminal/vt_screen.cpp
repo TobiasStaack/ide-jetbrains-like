@@ -2,7 +2,7 @@
  * @file terminal/vt_screen.cpp
  * @brief Implementation of c_vt_screen.
  */
-#include "ts_ide/terminal/vt_screen.h"
+#include "terminal/vt_screen.h"
 
 #include <QUrl>
 

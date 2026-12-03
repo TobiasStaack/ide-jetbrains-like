@@ -2,7 +2,7 @@
  * @file run/run_configuration.cpp
  * @brief Implementation of run_configuration_t and c_run_configuration_store.
  */
-#include "ts_ide/run/run_configuration.h"
+#include "run/run_configuration.h"
 
 #include <QDir>
 #include <QFile>

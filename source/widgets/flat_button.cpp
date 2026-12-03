@@ -2,8 +2,8 @@
  * @file widgets/flat_button.cpp
  * @brief Implementation of c_flat_button.
  */
-#include "ts_ide/widgets/flat_button.h"
-#include "ts_ide/core/icon_painter.h"
+#include "widgets/flat_button.h"
+#include "core/icon_painter.h"
 
 #include <QEnterEvent>
 #include <QPainter>

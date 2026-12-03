@@ -2,8 +2,8 @@
  * @file editor/code_formatter.cpp
  * @brief Implementation of c_code_formatter.
  */
-#include "ts_ide/editor/code_formatter.h"
-#include "ts_ide/editor/syntax_highlighter.h"
+#include "editor/code_formatter.h"
+#include "editor/syntax_highlighter.h"
 
 #include <QDir>
 #include <QFile>

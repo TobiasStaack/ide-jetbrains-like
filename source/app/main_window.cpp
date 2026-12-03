@@ -2,18 +2,18 @@
  * @file app/main_window.cpp
  * @brief Implementation of c_main_window.
  */
-#include "ts_ide/app/main_window.h"
-#include "ts_ide/app/ide_view.h"
-#include "ts_ide/app/projects_panel.h"
-#include "ts_ide/app/welcome_panel.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/core/menu_factory.h"
-#include "ts_ide/dialogs/new_project_dialog.h"
-#include "ts_ide/dialogs/settings_dialog.h"
-#include "ts_ide/views/search_everywhere.h"
-#include "ts_ide/widgets/flat_button.h"
-#include "ts_ide/widgets/status_bar.h"
-#include "ts_ide/widgets/title_bar.h"
+#include "app/main_window.h"
+#include "app/ide_view.h"
+#include "app/projects_panel.h"
+#include "app/welcome_panel.h"
+#include "core/icon_painter.h"
+#include "core/menu_factory.h"
+#include "dialogs/new_project_dialog.h"
+#include "dialogs/settings_dialog.h"
+#include "views/search_everywhere.h"
+#include "widgets/flat_button.h"
+#include "widgets/status_bar.h"
+#include "widgets/title_bar.h"
 
 #include <QApplication>
 #include <QCloseEvent>

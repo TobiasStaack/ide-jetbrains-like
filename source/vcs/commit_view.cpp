@@ -2,10 +2,10 @@
  * @file vcs/commit_view.cpp
  * @brief Implementation of c_commit_view and the diff viewer.
  */
-#include "ts_ide/vcs/commit_view.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/vcs/git_service.h"
-#include "ts_ide/widgets/flat_button.h"
+#include "vcs/commit_view.h"
+#include "core/icon_painter.h"
+#include "vcs/git_service.h"
+#include "widgets/flat_button.h"
 
 #include <QCheckBox>
 #include <QDialog>

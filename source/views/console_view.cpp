@@ -2,8 +2,8 @@
  * @file views/console_view.cpp
  * @brief Implementation of c_console_view.
  */
-#include "ts_ide/views/console_view.h"
-#include "ts_ide/core/theme.h"
+#include "views/console_view.h"
+#include "core/theme.h"
 
 #include <QDir>
 #include <QFileInfo>

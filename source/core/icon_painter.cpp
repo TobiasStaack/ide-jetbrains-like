@@ -2,7 +2,7 @@
  * @file core/icon_painter.cpp
  * @brief Implementation of c_icon_painter.
  */
-#include "ts_ide/core/icon_painter.h"
+#include "core/icon_painter.h"
 
 #include <QFileInfo>
 #include <QHash>

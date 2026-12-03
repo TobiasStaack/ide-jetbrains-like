@@ -8,9 +8,9 @@ set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
 
-# Headers live in include/ts_ide/<category>/, implementations in source/<category>/.
+# Headers live in include/<category>/, implementations in source/<category>/.
 # Headers are listed as sources so AUTOMOC finds the Q_OBJECT classes.
-file(GLOB_RECURSE TS_IDE_HEADERS CONFIGURE_DEPENDS include/ts_ide/*.h)
+file(GLOB_RECURSE TS_IDE_HEADERS CONFIGURE_DEPENDS include/*.h)
 file(GLOB_RECURSE TS_IDE_SOURCES CONFIGURE_DEPENDS source/*.cpp)
 
 add_executable(ts_ide ${TS_IDE_SOURCES} ${TS_IDE_HEADERS} fonts.qrc icons.qrc)

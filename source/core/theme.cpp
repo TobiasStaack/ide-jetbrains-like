@@ -2,7 +2,7 @@
  * @file core/theme.cpp
  * @brief Implementation of font loading and the global style sheet.
  */
-#include "ts_ide/core/theme.h"
+#include "core/theme.h"
 
 #include <QFontDatabase>
 

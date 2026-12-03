@@ -2,8 +2,8 @@
  * @file widgets/tool_window.cpp
  * @brief Implementation of c_tool_window.
  */
-#include "ts_ide/widgets/tool_window.h"
-#include "ts_ide/widgets/flat_button.h"
+#include "widgets/tool_window.h"
+#include "widgets/flat_button.h"
 
 #include <QButtonGroup>
 #include <QEnterEvent>

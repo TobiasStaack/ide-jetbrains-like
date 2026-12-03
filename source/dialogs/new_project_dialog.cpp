@@ -2,9 +2,9 @@
  * @file dialogs/new_project_dialog.cpp
  * @brief Implementation of c_new_project_dialog and c_clone_dialog.
  */
-#include "ts_ide/dialogs/new_project_dialog.h"
-#include "ts_ide/core/theme.h"
-#include "ts_ide/vcs/git_service.h"
+#include "dialogs/new_project_dialog.h"
+#include "core/theme.h"
+#include "vcs/git_service.h"
 
 #include <QCheckBox>
 #include <QDir>

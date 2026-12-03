@@ -2,8 +2,8 @@
  * @file widgets/island.cpp
  * @brief Implementation of c_island.
  */
-#include "ts_ide/widgets/island.h"
-#include "ts_ide/core/theme.h"
+#include "widgets/island.h"
+#include "core/theme.h"
 
 #include <QPainter>
 

@@ -2,9 +2,9 @@
  * @file widgets/status_bar.cpp
  * @brief Implementation of c_status_bar.
  */
-#include "ts_ide/widgets/status_bar.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/widgets/flat_button.h"
+#include "widgets/status_bar.h"
+#include "core/icon_painter.h"
+#include "widgets/flat_button.h"
 
 #include <QDir>
 #include <QFileInfo>

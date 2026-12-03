@@ -2,7 +2,7 @@
  * @file terminal/pty.cpp
  * @brief Implementation of c_pty.
  */
-#include "ts_ide/terminal/pty.h"
+#include "terminal/pty.h"
 
 #include <QCoreApplication>
 #include <QDir>

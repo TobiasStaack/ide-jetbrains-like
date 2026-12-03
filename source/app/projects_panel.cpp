@@ -2,9 +2,9 @@
  * @file app/projects_panel.cpp
  * @brief Implementation of c_projects_panel.
  */
-#include "ts_ide/app/projects_panel.h"
-#include "ts_ide/core/icon_painter.h"
-#include "ts_ide/widgets/flat_button.h"
+#include "app/projects_panel.h"
+#include "core/icon_painter.h"
+#include "widgets/flat_button.h"
 
 #include <QDir>
 #include <QFileInfo>

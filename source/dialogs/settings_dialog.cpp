@@ -2,9 +2,9 @@
  * @file dialogs/settings_dialog.cpp
  * @brief Implementation of ide_settings_t and c_settings_dialog.
  */
-#include "ts_ide/dialogs/settings_dialog.h"
-#include "ts_ide/core/menu_model.h"
-#include "ts_ide/core/theme.h"
+#include "dialogs/settings_dialog.h"
+#include "core/menu_model.h"
+#include "core/theme.h"
 
 #include <QCheckBox>
 #include <QComboBox>

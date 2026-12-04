@@ -233,7 +233,8 @@ protected:
         const QRect row(0, option.rect.y(), viewport()->width(), option.rect.height());
         if (selectionModel()->isSelected(index))
         {
-            p->fillRect(row, hasFocus() ? pal.selection : pal.selection_idle);
+            // The reference keeps the selection blue while the dialog is active, wherever the focus is.
+            p->fillRect(row, isActiveWindow() ? pal.selection : pal.selection_idle);
         }
         else if (index == m_hover)
         {
@@ -340,7 +341,14 @@ QList<QWidget*> value_widgets(QWidget* page)
     QList<QWidget*> out;
     for (QWidget* w : page->findChildren<QWidget*>())
     {
-        if (qobject_cast<QComboBox*>(w) || qobject_cast<QAbstractSpinBox*>(w) || qobject_cast<QPlainTextEdit*>(w))
+        if (auto* plain = qobject_cast<QPlainTextEdit*>(w))
+        {
+            if (!plain->isReadOnly()) // Code previews are output, not input.
+            {
+                out << w;
+            }
+        }
+        else if (qobject_cast<QComboBox*>(w) || qobject_cast<QAbstractSpinBox*>(w))
         {
             out << w;
         }
@@ -522,11 +530,14 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     setSizeGripEnabled(true);
     resize(980, 700);
     setFont(ui_font()); // reference: 13 px UI font everywhere in the dialog
-    // reference form controls: 28 px combos / fields with a 4 px rounded #4E5157 border, 16 px check boxes.
+    // reference form controls: 28 px combos / fields with a 4 px rounded #40434A border, 16 px check boxes.
     setStyleSheet(QStringLiteral("QDialog { background: %1; }"
-                                 "QDialog QComboBox, QDialog QSpinBox { min-height: 20px; border: 1px solid #4E5157;"
+                                 "QDialog QComboBox, QDialog QSpinBox { min-height: 20px; border: 1px solid #40434A;"
                                  " border-radius: 4px; padding: 3px 8px; }"
                                  "QDialog QComboBox:focus, QDialog QSpinBox:focus { border-color: %2; }"
+                                 // Editors embedded in tree rows (24 px) must not exceed the row height.
+                                 "QDialog QAbstractItemView QSpinBox, QDialog QAbstractItemView QLineEdit"
+                                 " { min-height: 0px; padding: 0px 4px; }"
                                  "QDialog QCheckBox::indicator { width: 16px; height: 16px; border-radius: 3px; }")
                       .arg(pal.window_bg.name(), pal.accent.name()));
 
@@ -1075,7 +1086,24 @@ void c_settings_dialog::refresh_modified()
         {
             continue;
         }
-        const bool modified = page.forced || fingerprint(page) != page.baseline;
+        bool modified = page.forced;
+        if (!modified && !page.options.fingerprint && !page.snapshot.empty())
+        {
+            // Compare widget by widget: the child order changes when item views re-parent their cell widgets on
+            // first show, so the joined fingerprint would flag untouched pages as modified.
+            for (const auto& [widget, value] : page.snapshot)
+            {
+                if (widget && widget_value(widget) != value)
+                {
+                    modified = true;
+                    break;
+                }
+            }
+        }
+        else if (!modified)
+        {
+            modified = fingerprint(page) != page.baseline;
+        }
         if (modified != page.modified)
         {
             page.modified = modified;

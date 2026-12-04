@@ -12,9 +12,11 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCursor>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -22,20 +24,19 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
-#include <QCursor>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
-#include <QFormLayout>
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
-#include <QSignalBlocker>
 
 #include <memory>
 #include <QVBoxLayout>
@@ -82,7 +83,7 @@ preview::c_code_preview* code_preview(const QString& text, const QString& file_n
 /** @brief Link-style label. */
 QLabel* link(const QString& text)
 {
-    auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:#548AF7;text-decoration:none\">%1</a>").arg(text));
+    auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">%1</a>").arg(text));
     l->setCursor(Qt::PointingHandCursor);
     return l;
 }
@@ -214,7 +215,7 @@ QWidget* c_editor_settings_pages::color_scheme_row()
     h->addWidget(tool(QStringLiteral("⚙"), tr("Show Scheme Actions")));
     h->addWidget(link(tr("Change IDE Theme...")));
     auto* help = new QLabel(QStringLiteral("ⓘ"));
-    help->setStyleSheet(QStringLiteral("color:#6F737A;"));
+    help->setStyleSheet(QStringLiteral("color:#73767C;"));
     h->addWidget(help);
     h->addStretch();
     return row_widget;
@@ -490,12 +491,14 @@ namespace
  * "~text" text field, otherwise a combo box ("A|B", "*" marks the current item). Only the values visible in the
  * captures are listed; where the reference table continues below the captured viewport the list ends with a TODO.
  */
-const char* k_tab_tabs = R"(>Tabs and indents
-Indent style=*Spaces|Tabs
-Indent size=4
-Tab width=4
-How to align when tabs are used for indents=Use spaces (looks aligned on any tab size)
-Align even if the resulting indentation is too large=off)";
+const char* k_tab_tabs = R"([ ] Use tab character
+  [ ] Smart tabs
+Tab size:=4
+Indent:=4
+Continuation indent:=8
+[ ] Keep indents on empty lines
+Indent in lambdas:=4
+Indent members of plain structures:=2)";
 
 const char* k_tab_syntax = R"(>Include directives
 Sort include directives=on
@@ -683,12 +686,330 @@ Chained binary expressions=on
 Fix column alignment in adjacent lines=on
 Assignments=off)";
 
+/** @brief Code Style › Java options, transcribed from the reference. */
+const char* k_java_tabs = R"([ ] Use tab character
+  [ ] Smart tabs
+Tab size:=4
+Indent:=4
+Continuation indent:=8
+[ ] Keep indents on empty lines
+Label indent:=0
+  [ ] Absolute label indent
+[ ] Do not indent top level class members
+[ ] Use indents relative to expression start)";
+
+const char* k_java_spaces = R"(>Before parentheses
+Method declaration parentheses=off
+Method call parentheses=off
+'if' parentheses=on
+'for' parentheses=on
+'while' parentheses=on
+'switch' parentheses=on
+'try' parentheses=on
+'catch' parentheses=on
+'synchronized' parentheses=on
+Annotation parameters=off
+Deconstruction list=off
+>Around operators
+Assignment operators (=, +=, ...)=on
+Logical operators (&&, ||)=on
+Equality operators (==, !=)=on
+Relational operators (<, >, <=, >=)=on
+Bitwise operators (&, |, ^)=on
+Additive operators (+, -)=on
+Multiplicative operators (*, /, %)=on
+Shift operators (<<, >>, >>>)=on
+Unary operators (!, -, +, ++, --)=off
+Lambda arrow=on
+Method reference double colon=off
+>Before left brace
+Class left brace=on
+Method left brace=on
+'if' left brace=on
+'else' left brace=on
+'for' left brace=on
+'while' left brace=on
+'do' left brace=on
+'switch' left brace=on
+'try' left brace=on
+'catch' left brace=on
+'finally' left brace=on
+'synchronized' left brace=on
+Array initializer left brace=off
+Annotation array initializer left brace=off
+>Before keywords
+'else' keyword=on
+'while' keyword=on
+'catch' keyword=on
+'finally' keyword=on
+>Within
+Code braces=off
+Brackets=off
+Array initializer braces=off
+Empty array initializer braces=off
+Grouping parentheses=off
+Method declaration parentheses=off
+Method call parentheses=off
+'if' parentheses=off
+'for' parentheses=off
+'while' parentheses=off
+'switch' parentheses=off
+'try' parentheses=off
+'catch' parentheses=off
+'synchronized' parentheses=off
+Type cast parentheses=off
+Annotation parentheses=off
+Angle brackets=off
+Record header=off
+>In ternary operator (?:)
+Before '?'=on
+After '?'=on
+Before ':'=on
+After ':'=on
+>Type arguments
+After comma=on
+>Other
+Before comma=off
+After comma=on
+Before 'for' semicolon=off
+After 'for' semicolon=on
+After type cast=on)";
+
+const char* k_java_wrapping = R"(Hard wrap at:=~Default: 120
+Wrap on typing=~Default: No
+Visual guides=~Default: None
+>Keep when reformatting
+Line breaks=on
+Comment at first column=on
+Control statement in one line=on
+Multiple expressions in one line=off
+Simple blocks in one line=off
+Simple methods in one line=off
+Simple lambdas in one line=off
+Simple classes in one line=off
+Ensure right margin is not exceeded=off
+>Braces placement
+In class declaration=*End of line|Next line if wrapped|Next line|Next line shifted|Next line, each shifted
+In method declaration=*End of line|Next line if wrapped|Next line|Next line shifted|Next line, each shifted
+In lambda declaration=*End of line|Next line if wrapped|Next line|Next line shifted|Next line, each shifted
+Other=*End of line|Next line if wrapped|Next line|Next line shifted|Next line, each shifted
+>Extends/implements/permits list
+<Do not wrap|Wrap if long|Chop down if long|Wrap always
+Align when multiline=off
+Extends/implements/permits keyword=*Do not wrap|Wrap if long|Wrap always
+>Throws list
+<Do not wrap|Wrap if long|Chop down if long|Wrap always
+Align when multiline=off
+Align 'throws' to method start=off
+Throws keyword=*Do not wrap|Wrap if long|Wrap always
+>Method declaration parameters
+<Do not wrap|Wrap if long|Chop down if long|Wrap always
+Align when multiline=on
+New line after '('=off
+Place ')' on new line=off)";
+
+const char* k_java_blank = R"(## Keep maximum blank lines
+  In declarations:=2
+  In code:=2
+  Before '}':=2
+  Between header and package:=2
+## Minimum blank lines
+  Before package statement:=0
+  After package statement:=1
+  Before imports:=1
+  After imports:=1
+  Around class:=1
+  After class header:=0
+  Before class end:=0
+  After anonymous class header:=0
+  Before field in interface:=0
+  Before field without annotations:=0
+  Before field with annotations:=0
+  Around method in interface:=1
+  Around method:=1
+  Before method body:=0
+  Around initializer:=1
+  Between record components:=0)";
+
+const char* k_java_sample_tabs = R"(public class Foo {
+    public int[] X = new int[]{1, 3, 5, 7, 9, 11};
+
+    public void foo(boolean a, int x, int y, int z) {
+        label1:
+        do {
+            try {
+                if (x > 0) {
+                    int someVariable = a ? x : y;
+                    int anotherVariable = a ? x : y;
+                } else if (x < 0) {
+                    int someVariable = (y + z);
+                    someVariable = x = x + y;
+                } else {
+                    label2:
+                    for (int i = 0; i < 5; i++) doSomething(i);
+                }
+                switch (a) {
+                    case 0:
+                        doCase0();
+                        break;
+                    default:
+                        doDefault();
+                }
+            } catch (Exception e) {
+                processException(e.getMessage(), x + y, z, a);
+            } finally {
+                processFinally();
+            }
+        }
+        while (true);
+
+        if (2 < 3) return;
+        if (3 < 4) return;
+        do {
+            x++;
+        }
+        while (x < 10000);
+        while (x < 50000) x++;
+        for (int i = 0; i < 5; i++) System.out.println(i);
+    }
+
+    private class InnerClass implements I1, I2 {
+        public void bar() throws E1, E2 {
+        }
+    }
+}
+)";
+
+const char* k_java_sample_wrapping = R"(/*
+ * This is a sample file.
+ */
+public class ThisIsASampleClass extends C1 implements I1, I2, I3, I4, I5 {
+    private int f1 = 1;
+    private String field2 = """
+            text
+            block
+            """;
+
+    public void foo1(int i1, int i2, int i3, int i4, int i5, int i6, int i7) {
+    }
+
+    public void fooNonEmptyBody() {
+        int x = 1;
+    }
+
+    public static void longerMethod() throws Exception1, Exception2, Exception3 {
+// todo something
+        int i = 0;
+        int[] a = new int[]{1, 2, 0x0052, 0x0053, 0x0054};
+        int[] empty = new int[]{};
+        int var1 = 1;
+        int var2 = 2;
+        foo1(0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057);
+        int x = (3 + 4 + 5 + 6) * (7 + 8 + 9 + 10) * (11 + 12 + 13 + 14 + 0xFFFFFFFF);
+        String s1, s2, s3;
+        s1 = s2 = s3 = "012345678901456";
+        assert i + j + k + l + n + m <= 2 : "assert description";
+    }
+}
+)";
+
+const char* k_java_sample_spaces = R"(@Annotation(param1 = "value1", param2 = "value2")
+@SuppressWarnings({"ALL"})
+public class Foo<T extends Bar & Abba, U> {
+    int[] X = new int[]{1, 3, 5, 6, 7, 87, 1213, 2};
+    int[] empty = new int[]{};
+
+    public void foo(int x, int y) {
+        Runnable r = () -> {
+        };
+        Runnable r1 = this::bar;
+        for (int i = 0; i < x; i++) {
+            y += (y ^ 0x123) << 2;
+        }
+        for (int a : X) {
+            System.out.print(a);
+        }
+        do {
+            try (MyResource r1 = getResource(); MyResource r2 = null) {
+                if (0 < x && x < 10) {
+                    while (x != y) {
+                        x = f(x * 3 + 5);
+                    }
+                } else {
+                    synchronized (this) {
+                        switch (e.getCode()) {
+                            //...
+                        }
+                    }
+                }
+            } catch (MyException e) {
+            } finally {
+                int[] arr = (int[]) g(y);
+                x = y >= 0 ? arr[y] : -1;
+                Map<String, String> sMap = new HashMap<String, String>();
+                Bar.<String, Integer>mess(null);
+            }
+        }
+        while (true);
+    }
+
+    void bar() {
+        {
+        }
+    }
+}
+)";
+
+const char* k_java_sample_blank = R"(/*
+ * This is a sample file.
+ */
+package com.intellij.samples;
+
+import com.intellij.idea.Main;
+
+import javax.swing.*;
+import java.util.Vector;
+
+import org.junit.Test;
+
+public class Foo {
+    private int field1;
+    private int field2;
+
+    {
+        field1 = 2;
+    }
+
+    public void foo1() {
+        new Runnable() {
+            public void run() {
+            }
+        };
+    }
+
+    public void foo2() {
+    }
+}
+
+class AnotherClass {
+}
+)";
+
 /** @brief Scheme row shared by Code Style pages ("Scheme: [Default IDE] ⚙"). */
 QHBoxLayout* code_style_scheme_row(QWidget* right = nullptr)
 {
     auto* h = new QHBoxLayout();
     h->setSpacing(8);
-    auto* scheme = ed::combo({ QObject::tr("Default  IDE") }, {}); // TODO: other schemes not captured
+    auto* scheme = new settings_ui::c_menu_combo();
+    scheme->addItems({ QObject::tr("Project"), QObject::tr("Default") });
+    scheme->add_section(0, QObject::tr("Stored in Project"));
+    scheme->add_section(1, QObject::tr("Stored in IDE"));
+    scheme->set_suffix(0, QObject::tr("Project"));
+    scheme->set_suffix(1, QObject::tr("IDE"));
+    scheme->setItemText(0, QObject::tr("Project"));
+    scheme->setCurrentIndex(1);
+    scheme->setMinimumWidth(194);
+    h->setContentsMargins(0, 0, 0, 10);
     h->addWidget(new QLabel(QObject::tr("Scheme:")));
     h->addWidget(scheme);
     h->addWidget(tool(QStringLiteral("⚙"), QObject::tr("Show Scheme Actions")));
@@ -759,7 +1080,7 @@ QWidget* c_editor_settings_pages::build_code_style()
         QWidget* field = settings_ui::expandable_field(&excluded, tr("Do not format"));
         row(fv, tr("Do not format:"), field);
         fv->addWidget(settings_ui::comment_label(
-            tr("Specify file name patterns and directories with a <a href=\"#\" style=\"color:#548AF7;text-decoration:none\">"
+            tr("Specify file name patterns and directories with a <a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">"
                "glob pattern ↗</a>"),
             nullptr, 96));
         bind(excluded, QStringLiteral("formatter_excluded"));
@@ -784,32 +1105,95 @@ QWidget* c_editor_settings_pages::build_code_style()
     return w;
 }
 
-QWidget* c_editor_settings_pages::style_option_tab(const QString& title, const QString& spec)
+QWidget* c_editor_settings_pages::style_split(QWidget* options, const QString& prefix, const QString& sample)
 {
+    // C/C++ previews are rendered from the options (update_style_preview); start empty so the first render is not
+    // highlighted as a change.
+    auto* code = code_preview(prefix == QLatin1String("cpp_style/") ? QString() : sample, QStringLiteral("a.cpp"));
+    code->set_show_whitespace(true);
+    code->set_right_margin(120);
+    code->setProperty("sample", sample);
+    (prefix == QLatin1String("java_style/") ? m_java_previews : m_style_previews) << code;
+    auto* split = new QSplitter(Qt::Horizontal);
+    split->setHandleWidth(1);
+    split->setChildrenCollapsible(false);
+    options->setMinimumWidth(300);
+    split->addWidget(options);
+    split->addWidget(code);
+    split->setStretchFactor(0, 0);
+    split->setStretchFactor(1, 1);
+    split->setSizes({ 440, 600 });
     auto* tab = new QWidget();
     auto* tv = new QVBoxLayout(tab);
     tv->setContentsMargins(0, 4, 0, 0);
+    tv->addWidget(split);
+    return tab;
+}
+
+QWidget* c_editor_settings_pages::style_option_tab(const QString& prefix, const QString& title, const QString& spec,
+                                                   const QString& sample, bool checks_first)
+{
     auto* tree = new QTreeWidget();
     tree->setColumnCount(2);
     tree->setHeaderHidden(true);
+    tree->setIndentation(20);
+    tree->setSelectionMode(QAbstractItemView::SingleSelection);
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree->header()->setStretchLastSection(false);
-    tree->header()->resizeSection(1, 230);
+    tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    // Full-width rows like the reference: the selection covers the branch area too and has no rounded corners.
+    const palette_t& pal = get_palette();
+    tree->setStyleSheet(QStringLiteral("QTreeView::item { height: 24px; border-radius: 0px; }"
+                                       "QTreeView::item:selected, QTreeView::branch:selected { background: %1; }")
+                            .arg(pal.selection.name()));
+    QFont group_font = tree->font();
+    group_font.setWeight(QFont::DemiBold);
     QTreeWidgetItem* parent = nullptr;
     for (const QString& line : spec.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
     {
         if (line.startsWith(QLatin1Char('>')))
         {
             parent = new QTreeWidgetItem(tree, { line.mid(1) });
+            parent->setFont(0, group_font);
             parent->setExpanded(true);
             continue;
         }
-        const int eq = line.lastIndexOf(QLatin1Char('='));
-        const QString name = line.left(eq);
-        const QString value = line.mid(eq + 1);
-        auto* item = parent ? new QTreeWidgetItem(parent, { name }) : new QTreeWidgetItem(tree, { name });
-        const QString key = QStringLiteral("cpp_style/") + title + QLatin1Char('/') + name;
+        QTreeWidgetItem* item = nullptr;
+        QString name;
+        QString value;
+        if (line.startsWith(QLatin1Char('<')))
+        {
+            // A value on the group row itself ("Extends/implements/permits list   Do not wrap").
+            item = parent;
+            name = parent ? parent->text(0) : QString();
+            value = line.mid(1);
+            if (!value.contains(QLatin1Char('*')))
+            {
+                value.prepend(QLatin1Char('*'));
+            }
+        }
+        else
+        {
+            const int eq = line.lastIndexOf(QLatin1Char('='));
+            name = line.left(eq);
+            value = line.mid(eq + 1);
+            item = parent ? new QTreeWidgetItem(parent, { name }) : new QTreeWidgetItem(tree, { name });
+            if (!parent)
+            {
+                item->setFont(0, group_font);
+            }
+        }
+        if (!item)
+        {
+            continue;
+        }
+        // C/C++ keys predate the groups (and are unique); other languages repeat names across groups.
+        const QString group = parent && item != parent && prefix != QLatin1String("cpp_style/")
+                                  ? parent->text(0) + QLatin1Char('/')
+                                  : QString();
+        const QString key = prefix + title + QLatin1Char('/') + group + name;
         QWidget* editor = nullptr;
+        int column = 1;
         bool digits = !value.isEmpty();
         for (QChar c : value)
         {
@@ -817,17 +1201,31 @@ QWidget* c_editor_settings_pages::style_option_tab(const QString& title, const Q
         }
         if (value == QLatin1String("on") || value == QLatin1String("off"))
         {
-            auto* c = new QCheckBox();
+            auto* c = new QCheckBox(checks_first ? name : QString());
             c->setChecked(value == QLatin1String("on"));
             editor = c;
+            if (checks_first)
+            {
+                item->setText(0, QString());
+                column = 0;
+            }
         }
         else if (digits)
         {
-            editor = ed::spin(0, 400, value.toInt(), 56);
+            auto* sp = ed::spin(0, 400, value.toInt(), 56);
+            sp->setFixedHeight(20);
+            editor = sp;
         }
         else if (value.startsWith(QLatin1Char('~')))
         {
-            editor = new QLineEdit(value.mid(1));
+            // Inline default values ("Default: 120") are grey text until edited in the reference.
+            auto* l = new QLabel(value.mid(1));
+            QFont f = l->font();
+            f.setPixelSize(qMax(10, (f.pixelSize() > 0 ? f.pixelSize() : 13) - 2));
+            l->setFont(f);
+            item->setData(1, Qt::UserRole, true);
+            tree->setItemWidget(item, 1, l);
+            continue;
         }
         else
         {
@@ -841,28 +1239,129 @@ QWidget* c_editor_settings_pages::style_option_tab(const QString& title, const Q
                     current = it;
                 }
             }
-            editor = ed::combo(items, current);
+            auto* cb = static_cast<settings_ui::c_menu_combo*>(ed::combo(items, current));
+            cb->set_flat(true);
+            editor = cb;
         }
-        tree->setItemWidget(item, 1, editor);
+        // Editing a value selects its row, as clicking the row text does.
+        if (auto* c = qobject_cast<QCheckBox*>(editor))
+        {
+            connect(c, &QCheckBox::pressed, tree, [tree, item]() { tree->setCurrentItem(item); });
+        }
+        else if (auto* cb = qobject_cast<QComboBox*>(editor))
+        {
+            connect(cb, &QComboBox::currentIndexChanged, tree, [tree, item]() { tree->setCurrentItem(item); });
+        }
+        auto* cell = new QWidget();
+        cell->setAttribute(Qt::WA_TranslucentBackground);
+        auto* h = new QHBoxLayout(cell);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->addWidget(editor);
+        h->addStretch();
+        tree->setItemWidget(item, column, cell);
         bind(editor, key);
-        track_style(editor, key);
+        if (prefix == QLatin1String("cpp_style/"))
+        {
+            track_style(editor, key);
+        }
+        else
+        {
+            m_style_widgets.insert(key, editor);
+        }
     }
-    // reference shows the preview only after an option was clicked.
-    auto* bottom = new QStackedWidget();
-    auto* hint = new QLabel(tr("Click an option to see preview"));
-    hint->setAlignment(Qt::AlignCenter);
-    bottom->addWidget(hint);
-    auto* code = code_preview(QString::fromUtf8(k_cpp_sample), QStringLiteral("a.cpp"));
-    m_style_previews << code;
-    bottom->addWidget(code);
-    connect(tree, &QTreeWidget::currentItemChanged, bottom,
-            [bottom](QTreeWidgetItem* item) { bottom->setCurrentIndex(item ? 1 : 0); });
-    auto* split = new QSplitter(Qt::Vertical);
-    split->addWidget(tree);
-    split->addWidget(bottom);
-    split->setSizes({ 260, 240 });
-    tv->addWidget(split);
-    return tab;
+    return style_split(tree, prefix, sample);
+}
+
+QWidget* c_editor_settings_pages::style_form_tab(const QString& prefix, const QString& title, const QString& spec,
+                                                 const QString& sample)
+{
+    auto* page = new QWidget();
+    auto* v = new QVBoxLayout(page);
+    v->setContentsMargins(4, 4, 12, 8);
+    v->setSpacing(4);
+    QCheckBox* last_top_check = nullptr;
+    QList<QPair<QLabel*, int>> labels; // Number field labels with their indent.
+    for (const QString& raw : spec.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+    {
+        const bool nested = raw.startsWith(QLatin1String("  "));
+        const QString line = raw.trimmed();
+        const int indent = nested ? settings_ui::k_checkbox_indent : 0;
+        if (line.startsWith(QLatin1String("## ")))
+        {
+            auto* sep = settings_ui::titled_separator(line.mid(3));
+            sep->layout()->setContentsMargins(0, v->count() ? 12 : 0, 0, 4);
+            v->addWidget(sep);
+            continue;
+        }
+        QWidget* editor = nullptr;
+        QString name;
+        if (line.startsWith(QLatin1Char('[')))
+        {
+            name = line.mid(4);
+            auto* c = new QCheckBox(name);
+            c->setChecked(line.at(1) == QLatin1Char('x'));
+            auto* h = new QHBoxLayout();
+            h->setContentsMargins(indent, 0, 0, 0);
+            h->addWidget(c);
+            h->addStretch();
+            v->addLayout(h);
+            editor = c;
+            if (!nested)
+            {
+                last_top_check = c;
+            }
+            else if (last_top_check && name == QLatin1String("Smart tabs"))
+            {
+                c->setEnabled(last_top_check->isChecked());
+                connect(last_top_check, &QCheckBox::toggled, c, &QWidget::setEnabled);
+            }
+        }
+        else
+        {
+            const int eq = line.lastIndexOf(QLatin1Char('='));
+            name = line.left(eq);
+            auto* sp = ed::spin(0, 400, line.mid(eq + 1).toInt(), 66);
+            sp->setFixedHeight(28);
+            auto* h = new QHBoxLayout();
+            h->setContentsMargins(indent, 0, 0, 0);
+            auto* label = new QLabel(name);
+            labels.append({ label, indent });
+            h->addWidget(label);
+            h->addWidget(sp);
+            h->addStretch();
+            v->addLayout(h);
+            editor = sp;
+            name.chop(name.endsWith(QLatin1Char(':')) ? 1 : 0);
+        }
+        const QString key = prefix + title + QLatin1Char('/') + name;
+        bind(editor, key);
+        if (prefix == QLatin1String("cpp_style/"))
+        {
+            track_style(editor, key);
+        }
+        else
+        {
+            m_style_widgets.insert(key, editor);
+        }
+    }
+    v->addStretch(1);
+    // The reference aligns all number fields of a form in one column, right of the longest label.
+    int column = 0;
+    for (const auto& [label, indent] : labels)
+    {
+        column = qMax(column, label->sizeHint().width() + indent + 16);
+    }
+    for (const auto& [label, indent] : labels)
+    {
+        label->setFixedWidth(column - indent);
+    }
+    auto* scroll = new QScrollArea();
+    scroll->setWidget(page);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setMaximumWidth(qMax(380, column + 100));
+    return style_split(scroll, prefix, sample);
 }
 
 QWidget* c_editor_settings_pages::build_cpp_style()
@@ -942,7 +1441,7 @@ QWidget* c_editor_settings_pages::build_cpp_style()
                 return;
             }
             editor_options_t o = m_options;
-            o.use_tabs = m_indent_style && m_indent_style->currentIndex() == 1;
+            o.use_tabs = m_indent_style && m_indent_style->isChecked();
             o.indent_size = m_indent_size ? m_indent_size->value() : o.indent_size;
             o.tab_width = m_tab_width ? m_tab_width->value() : o.tab_width;
             o.hard_wrap_at = m_hard_wrap ? m_hard_wrap->value() : o.hard_wrap_at;
@@ -955,14 +1454,17 @@ QWidget* c_editor_settings_pages::build_cpp_style()
         tabs->addTab(general, tr("General"));
     }
 
-    tabs->addTab(style_option_tab(tr("Tabs and Indents"), QString::fromUtf8(k_tab_tabs)), tr("Tabs and Indents"));
+    tabs->addTab(style_form_tab(QStringLiteral("cpp_style/"), tr("Tabs and Indents"), QString::fromUtf8(k_tab_tabs),
+                                QString::fromUtf8(k_cpp_sample)),
+                 tr("Tabs and Indents"));
     // Tabs and Indents drives the editor (editor_options_t) besides the preview.
-    m_indent_style = qobject_cast<QComboBox*>(m_style_widgets.value(QStringLiteral("cpp_style/Tabs and Indents/Indent style")));
-    m_indent_size = qobject_cast<QSpinBox*>(m_style_widgets.value(QStringLiteral("cpp_style/Tabs and Indents/Indent size")));
-    m_tab_width = qobject_cast<QSpinBox*>(m_style_widgets.value(QStringLiteral("cpp_style/Tabs and Indents/Tab width")));
+    m_indent_style =
+        qobject_cast<QCheckBox*>(m_style_widgets.value(QStringLiteral("cpp_style/Tabs and Indents/Use tab character")));
+    m_indent_size = qobject_cast<QSpinBox*>(m_style_widgets.value(QStringLiteral("cpp_style/Tabs and Indents/Indent")));
+    m_tab_width = qobject_cast<QSpinBox*>(m_style_widgets.value(QStringLiteral("cpp_style/Tabs and Indents/Tab size")));
     if (m_indent_style && m_indent_size && m_tab_width)
     {
-        m_indent_style->setCurrentIndex(m_options.use_tabs ? 1 : 0);
+        m_indent_style->setChecked(m_options.use_tabs);
         m_indent_size->setRange(1, 16);
         m_indent_size->setValue(m_options.indent_size);
         m_tab_width->setRange(1, 16);
@@ -1044,13 +1546,23 @@ QWidget* c_editor_settings_pages::build_cpp_style()
         tabs->addTab(tab, tr("Naming"));
     }
 
-    tabs->addTab(style_option_tab(tr("Syntax Style"), QString::fromUtf8(k_tab_syntax)), tr("Syntax Style"));
-    tabs->addTab(style_option_tab(tr("Braces Layout"), QString::fromUtf8(k_tab_braces)), tr("Braces Layout"));
-    tabs->addTab(style_option_tab(tr("Blank Lines"), QString::fromUtf8(k_tab_blank)), tr("Blank Lines"));
-    tabs->addTab(style_option_tab(tr("Line Breaks and Wrapping"), QString::fromUtf8(k_tab_wrapping)),
+    tabs->addTab(style_option_tab(QStringLiteral("cpp_style/"), tr("Syntax Style"), QString::fromUtf8(k_tab_syntax),
+                                  QString::fromUtf8(k_cpp_sample)),
+                 tr("Syntax Style"));
+    tabs->addTab(style_option_tab(QStringLiteral("cpp_style/"), tr("Braces Layout"), QString::fromUtf8(k_tab_braces),
+                                  QString::fromUtf8(k_cpp_sample)),
+                 tr("Braces Layout"));
+    tabs->addTab(style_option_tab(QStringLiteral("cpp_style/"), tr("Blank Lines"), QString::fromUtf8(k_tab_blank),
+                                  QString::fromUtf8(k_cpp_sample)),
+                 tr("Blank Lines"));
+    tabs->addTab(style_option_tab(QStringLiteral("cpp_style/"), tr("Line Breaks and Wrapping"),
+                                  QString::fromUtf8(k_tab_wrapping), QString::fromUtf8(k_cpp_sample)),
                  tr("Line Breaks and Wrapping"));
-    tabs->addTab(style_option_tab(tr("Spaces"), QString::fromUtf8(k_tab_spaces)), tr("Spaces"));
-    tabs->addTab(style_option_tab(tr("Indentation and Alignment"), QString::fromUtf8(k_tab_indentation)),
+    tabs->addTab(style_option_tab(QStringLiteral("cpp_style/"), tr("Spaces"), QString::fromUtf8(k_tab_spaces),
+                                  QString::fromUtf8(k_cpp_sample), true),
+                 tr("Spaces"));
+    tabs->addTab(style_option_tab(QStringLiteral("cpp_style/"), tr("Indentation and Alignment"),
+                                  QString::fromUtf8(k_tab_indentation), QString::fromUtf8(k_cpp_sample)),
                  tr("Indentation and Alignment"));
 
     // New File Extensions: extension pairs list + editor.
@@ -1090,6 +1602,82 @@ QWidget* c_editor_settings_pages::build_cpp_style()
     }
     update_style_preview();
     return w;
+}
+
+QWidget* c_editor_settings_pages::build_java_style()
+{
+    auto* w = new QWidget();
+    auto* v = new QVBoxLayout(w);
+    v->setContentsMargins(16, 8, 16, 8);
+    v->addLayout(code_style_scheme_row(link(tr("Set from..."))));
+    v->addLayout(indents_detection_row());
+    auto* tabs = new QTabWidget();
+    const QString prefix = QStringLiteral("java_style/");
+    tabs->addTab(style_form_tab(prefix, tr("Tabs and Indents"), QString::fromUtf8(k_java_tabs),
+                                QString::fromUtf8(k_java_sample_tabs)),
+                 tr("Tabs and Indents"));
+    tabs->addTab(style_option_tab(prefix, tr("Spaces"), QString::fromUtf8(k_java_spaces),
+                                  QString::fromUtf8(k_java_sample_spaces), true),
+                 tr("Spaces"));
+    tabs->addTab(style_option_tab(prefix, tr("Wrapping and Braces"), QString::fromUtf8(k_java_wrapping),
+                                  QString::fromUtf8(k_java_sample_wrapping)),
+                 tr("Wrapping and Braces"));
+    tabs->addTab(style_form_tab(prefix, tr("Blank Lines"), QString::fromUtf8(k_java_blank),
+                                QString::fromUtf8(k_java_sample_blank)),
+                 tr("Blank Lines"));
+    // TODO: JavaDoc, Imports, Arrangement, Code Generation and Java EE Names were not transcribed yet.
+    for (const QString& name :
+         { tr("JavaDoc"), tr("Imports"), tr("Arrangement"), tr("Code Generation"), tr("Java EE Names") })
+    {
+        tabs->addTab(new QWidget(), name);
+    }
+    v->addWidget(tabs, 1);
+    for (const QString& name :
+         { QStringLiteral("Use tab character"), QStringLiteral("Tab size"), QStringLiteral("Indent") })
+    {
+        QWidget* editor = m_style_widgets.value(prefix + tr("Tabs and Indents") + QLatin1Char('/') + name);
+        if (auto* c = qobject_cast<QCheckBox*>(editor))
+        {
+            connect(c, &QCheckBox::toggled, this, [this]() { update_java_preview(); });
+        }
+        else if (auto* sp = qobject_cast<QSpinBox*>(editor))
+        {
+            connect(sp, &QSpinBox::valueChanged, this, [this]() { update_java_preview(); });
+        }
+    }
+    update_java_preview();
+    return w;
+}
+
+void c_editor_settings_pages::update_java_preview()
+{
+    const QString base = QStringLiteral("java_style/") + tr("Tabs and Indents") + QLatin1Char('/');
+    auto* tabs = qobject_cast<QCheckBox*>(m_style_widgets.value(base + QStringLiteral("Use tab character")));
+    auto* tab_size = qobject_cast<QSpinBox*>(m_style_widgets.value(base + QStringLiteral("Tab size")));
+    auto* indent = qobject_cast<QSpinBox*>(m_style_widgets.value(base + QStringLiteral("Indent")));
+    const bool use_tabs = tabs && tabs->isChecked();
+    const int tab_width = tab_size ? qMax(1, tab_size->value()) : 4;
+    const int step = indent ? indent->value() : 4;
+    for (preview::c_code_preview* p : m_java_previews)
+    {
+        // The samples are written with 4-column indents; scale each level to the configured indent.
+        QStringList lines = p->property("sample").toString().split(QLatin1Char('\n'));
+        for (QString& line : lines)
+        {
+            int n = 0;
+            while (n < line.size() && line.at(n) == QLatin1Char(' '))
+            {
+                ++n;
+            }
+            const int columns = (n / 4) * step + n % 4;
+            const QString lead = use_tabs ? QString(columns / tab_width, QLatin1Char('\t')) +
+                                                QString(columns % tab_width, QLatin1Char(' '))
+                                          : QString(columns, QLatin1Char(' '));
+            line = lead + line.mid(n);
+        }
+        p->set_tab_width(tab_width);
+        p->set_code(lines.join(QLatin1Char('\n')), true);
+    }
 }
 
 void c_editor_settings_pages::track_style(QWidget* editor, const QString& key)
@@ -1133,7 +1721,7 @@ preview::cpp_style_t c_editor_settings_pages::current_cpp_style() const
     };
     if (m_indent_style)
     {
-        st.use_tabs = m_indent_style->currentIndex() == 1;
+        st.use_tabs = m_indent_style->isChecked();
         st.indent_size = m_indent_size->value();
         st.tab_width = m_tab_width->value();
     }
@@ -1431,7 +2019,7 @@ QWidget* c_editor_settings_pages::build_templates()
            "<b>${NAMESPACES_OPEN}</b>/<b>${NAMESPACES_CLOSE}</b> namespace blocks.</p>"));
     help->setWordWrap(true);
     help->setAlignment(Qt::AlignTop);
-    help->setStyleSheet(QStringLiteral("QLabel { border:1px solid #393B40; padding:8px; }"));
+    help->setStyleSheet(QStringLiteral("QLabel { border:1px solid #33353B; padding:8px; }"));
     ev->addWidget(help, 1);
 
     auto current = std::make_shared<QString>();
@@ -1622,7 +2210,7 @@ QWidget* c_editor_settings_pages::build_inlay_hints()
     auto* split = new QSplitter(Qt::Horizontal);
     auto* tree = new QTreeWidget();
     tree->setHeaderHidden(true);
-    tree->setStyleSheet(QStringLiteral("QTreeWidget { border:1px solid #393B40; }"));
+    tree->setStyleSheet(QStringLiteral("QTreeWidget { border:1px solid #33353B; }"));
     const QList<QPair<QString, QStringList>> groups = {
         { tr("Code vision"), { tr("Usages"), tr("Inheritors"), tr("Related problems") } },
         { tr("Parameter names"), { QStringLiteral("C/C++"), QStringLiteral("CMake") } },

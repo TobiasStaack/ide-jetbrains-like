@@ -10,13 +10,21 @@
 #include "editor/syntax_highlighter.h"
 
 #include <QApplication>
+#include <QDragEnterEvent>
+#include <QMimeData>
+#include <QSettings>
+
+#include <QDragEnterEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMimeData>
 #include <QMouseEvent>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
-#include <QTimer>
-#include <QRegularExpression>
+#include <algorithm>
 
 #include <QFile>
 #include <QFileInfo>
@@ -369,6 +377,16 @@ void c_code_editor::set_file_path(const QString& path)
     m_path = path;
     delete m_highlighter;
     m_highlighter = new c_syntax_highlighter(document(), c_syntax_highlighter::detect_language(path));
+}
+
+void c_code_editor::share_document(const c_code_editor* other)
+{
+    // The shared document already carries the row layout and the highlighter of the other view.
+    m_path = other->m_path;
+    setDocument(other->document());
+    apply_options();
+    setViewportMargins(gutter_width(), banner_height(), 0, 0);
+    highlight_current_line();
 }
 
 void c_code_editor::apply_line_height()
@@ -849,7 +867,222 @@ void c_code_editor::mousePressEvent(QMouseEvent* event)
         emit ctrl_clicked(at.blockNumber(), at.positionInBlock());
         return;
     }
+    if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && textCursor().hasSelection() &&
+        !drag_and_drop_enabled())
+    {
+        // With drag-and-drop off, a press inside the selection starts a new selection like the reference.
+        const int position = cursorForPosition(event->position().toPoint()).position();
+        if (position >= textCursor().selectionStart() && position <= textCursor().selectionEnd())
+        {
+            QTextCursor cursor = textCursor();
+            cursor.setPosition(position);
+            setTextCursor(cursor);
+        }
+    }
     QPlainTextEdit::mousePressEvent(event);
+}
+
+void c_code_editor::paintEvent(QPaintEvent* event)
+{
+    QPlainTextEdit::paintEvent(event);
+    if (m_drop_position < 0)
+    {
+        return;
+    }
+    if (!m_drop_caret_on)
+    {
+        return;
+    }
+    // The reference moves its own caret to the drop position, so the drop caret is drawn exactly like the real caret.
+    const QTextBlock block = document()->findBlock(m_drop_position);
+    if (!block.isValid() || !block.isVisible() || block.layout() == nullptr)
+    {
+        return;
+    }
+    QPainter painter(viewport());
+    painter.setPen(palette().color(QPalette::Text));
+    block.layout()->drawCursor(&painter, blockBoundingGeometry(block).translated(contentOffset()).topLeft(),
+                               m_drop_position - block.position(), m_drop_saved_cursor_width);
+}
+
+bool c_code_editor::is_file_drag(const QMimeData* mime)
+{
+    if (mime == nullptr || !mime->hasUrls())
+    {
+        return false;
+    }
+    const QList<QUrl> urls = mime->urls();
+    return std::any_of(urls.begin(), urls.end(), [](const QUrl& url) { return url.isLocalFile(); });
+}
+
+bool c_code_editor::drag_and_drop_enabled()
+{
+    return QSettings().value(QStringLiteral("editor_stored/drag_and_drop"), true).toBool();
+}
+
+void c_code_editor::set_drop_position(int position)
+{
+    if (position == m_drop_position)
+    {
+        return;
+    }
+    if (m_drop_blink_timer == nullptr)
+    {
+        m_drop_blink_timer = new QTimer(this);
+        connect(m_drop_blink_timer, &QTimer::timeout, this,
+                [this]()
+                {
+                    m_drop_caret_on = !m_drop_caret_on;
+                    viewport()->update();
+                });
+    }
+    if (m_drop_position < 0 && position >= 0)
+    {
+        // The real caret is hidden while the drop caret stands in for it.
+        m_drop_saved_cursor_width = cursorWidth();
+        setCursorWidth(0);
+    }
+    else if (m_drop_position >= 0 && position < 0)
+    {
+        setCursorWidth(m_drop_saved_cursor_width);
+    }
+    m_drop_position = position;
+    // A caret move shows the caret fully and restarts the blink period, like the reference caret.
+    m_drop_caret_on = true;
+    m_drop_blink_timer->stop();
+    const int flash = QApplication::cursorFlashTime();
+    if (position >= 0 && flash > 0)
+    {
+        m_drop_blink_timer->start(flash / 2);
+    }
+    viewport()->update();
+}
+
+void c_code_editor::ensure_drop_caret_visible()
+{
+    if (m_drop_position < 0)
+    {
+        return;
+    }
+    QTextCursor at(document());
+    at.setPosition(qMin(m_drop_position, document()->characterCount() - 1));
+    const QRect caret = cursorRect(at);
+    const QRect view = viewport()->rect();
+    // The vertical scroll bar counts lines, the horizontal one pixels.
+    if (caret.top() < view.top())
+    {
+        verticalScrollBar()->setValue(verticalScrollBar()->value() - 1);
+    }
+    else if (caret.bottom() > view.bottom())
+    {
+        verticalScrollBar()->setValue(verticalScrollBar()->value() + 1);
+    }
+    if (caret.left() < view.left())
+    {
+        horizontalScrollBar()->setValue(horizontalScrollBar()->value() + caret.left() - view.left());
+    }
+    else if (caret.left() + m_drop_saved_cursor_width > view.right())
+    {
+        horizontalScrollBar()->setValue(horizontalScrollBar()->value() + caret.left() + m_drop_saved_cursor_width -
+                                        view.right());
+    }
+}
+
+bool c_code_editor::drop_inside_own_selection(const QDropEvent* event) const
+{
+    if (event->source() != this || !textCursor().hasSelection())
+    {
+        return false;
+    }
+    const int position = cursorForPosition(event->position().toPoint()).position();
+    return position > textCursor().selectionStart() && position < textCursor().selectionEnd();
+}
+
+void c_code_editor::dragEnterEvent(QDragEnterEvent* event)
+{
+    // Files are opened by the editor area, so the drag is left to the parent widgets.
+    if (is_file_drag(event->mimeData()) || isReadOnly() || (event->source() == this && !drag_and_drop_enabled()))
+    {
+        event->ignore();
+        return;
+    }
+    QPlainTextEdit::dragEnterEvent(event);
+    if (event->isAccepted())
+    {
+        set_drop_position(cursorForPosition(event->position().toPoint()).position());
+    }
+}
+
+void c_code_editor::dragMoveEvent(QDragMoveEvent* event)
+{
+    if (is_file_drag(event->mimeData()) || isReadOnly() || (event->source() == this && !drag_and_drop_enabled()))
+    {
+        event->ignore();
+        set_drop_position(-1);
+        return;
+    }
+    // The base class is skipped: it would paint its own steady feedback caret and auto-scroll on a timer, while the
+    // reference moves its caret to the mouse and scrolls only to keep that caret visible.
+    if (!canInsertFromMimeData(event->mimeData()))
+    {
+        event->ignore();
+        set_drop_position(-1);
+        return;
+    }
+    if (event->source() == this)
+    {
+        // Ctrl copies, otherwise an own selection is moved.
+        event->setDropAction((event->modifiers() & Qt::ControlModifier) ? Qt::CopyAction : Qt::MoveAction);
+        event->accept();
+    }
+    else
+    {
+        event->acceptProposedAction();
+    }
+    set_drop_position(cursorForPosition(event->position().toPoint()).position());
+    ensure_drop_caret_visible();
+    // The reference editor takes the focus while text is dragged over it.
+    setFocus();
+}
+
+void c_code_editor::dragLeaveEvent(QDragLeaveEvent* event)
+{
+    set_drop_position(-1);
+    QPlainTextEdit::dragLeaveEvent(event);
+}
+
+void c_code_editor::dropEvent(QDropEvent* event)
+{
+    set_drop_position(-1);
+    if (is_file_drag(event->mimeData()) || isReadOnly() || (event->source() == this && !drag_and_drop_enabled()))
+    {
+        event->ignore();
+        return;
+    }
+    if (drop_inside_own_selection(event))
+    {
+        // Dropping a fragment onto itself changes nothing.
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+        return;
+    }
+    if (event->source() == this)
+    {
+        event->setDropAction((event->modifiers() & Qt::ControlModifier) ? Qt::CopyAction : Qt::MoveAction);
+    }
+    // The base class removes the moved selection and inserts the text inside one edit block (one undo step).
+    const int length = static_cast<int>(event->mimeData()->text().length());
+    QPlainTextEdit::dropEvent(event);
+    setFocus();
+    if (event->isAccepted() && length > 0)
+    {
+        // The reference selects the inserted fragment and leaves the caret at its start.
+        QTextCursor cursor = textCursor();
+        const int end = cursor.position();
+        cursor.setPosition(end);
+        cursor.setPosition(qMax(0, end - length), QTextCursor::KeepAnchor);
+        setTextCursor(cursor);
+    }
 }
 
 QTextCursor c_code_editor::select_full_lines() const

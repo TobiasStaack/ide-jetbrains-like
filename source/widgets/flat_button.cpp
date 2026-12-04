@@ -91,6 +91,12 @@ void c_flat_button::set_hover_color(const QColor& color)
     update();
 }
 
+void c_flat_button::clear_hover()
+{
+    m_hovered = false;
+    update();
+}
+
 void c_flat_button::set_padding(int padding)
 {
     m_padding = padding;
@@ -123,10 +129,18 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
 
     // Background depending on style and hover state.
     QColor bg;
-    const bool accent = m_style == e_button_style::selected || (m_style == e_button_style::toggle && isChecked());
+    // A checked stripe toggle is blue only while its tool window holds the focus in the active window; an open but
+    // unfocused tool window (or an inactive window) shows the grey pressed fill, like the reference.
+    const bool checked_toggle = m_style == e_button_style::toggle && isChecked();
+    const bool accent = m_style == e_button_style::selected ||
+                        (checked_toggle && m_tool_active && window()->isActiveWindow());
     if (accent)
     {
         bg = pal.accent;
+    }
+    else if (checked_toggle)
+    {
+        bg = pal.button_pressed;
     }
     else if (m_style == e_button_style::pill && isChecked())
     {
@@ -195,6 +209,24 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
                                  QRectF(chevron_x - 2, cy - k_chevron_size / 2.0, k_chevron_size, k_chevron_size),
                                  QStringLiteral("chevron_down"));
     }
+}
+
+void c_flat_button::set_tool_active(bool active)
+{
+    if (m_tool_active != active)
+    {
+        m_tool_active = active;
+        update();
+    }
+}
+
+void c_flat_button::changeEvent(QEvent* event)
+{
+    if (event->type() == QEvent::ActivationChange)
+    {
+        update();
+    }
+    QAbstractButton::changeEvent(event);
 }
 
 void c_flat_button::enterEvent(QEnterEvent* event)

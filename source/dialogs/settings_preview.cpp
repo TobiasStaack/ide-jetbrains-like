@@ -6,15 +6,16 @@
 #include "core/theme.h"
 #include "editor/editor_options.h"
 
+#include <QPainter>
+#include <QPlainTextDocumentLayout>
+#include <QRegularExpression>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSyntaxHighlighter>
-#include <QPlainTextDocumentLayout>
 #include <QTextBlock>
-#include <QTextLayout>
 #include <QTextCursor>
 #include <QTextDocument>
-#include <QRegularExpression>
+#include <QTextLayout>
 
 #include <algorithm>
 #include <vector>
@@ -409,13 +410,19 @@ bool is_ident(QChar c)
 
 const QStringList& cpp_keywords()
 {
-    static const QStringList words = QStringLiteral(
-        "alignas alignof auto bool break case catch char class const constexpr const_cast continue decltype default "
-        "delete do double dynamic_cast else enum explicit extern false final float for friend goto if inline int "
-        "long mutable namespace new noexcept nullptr operator override private protected public return short signed "
-        "sizeof static static_assert static_cast struct switch template this throw true try typedef typename union "
-        "unsigned using virtual void volatile while NULL")
-                                         .split(QLatin1Char(' '));
+    static const QStringList words =
+        QStringLiteral(
+            "alignas alignof auto bool break case catch char class const constexpr const_cast continue decltype "
+            "default "
+            "delete do double dynamic_cast else enum explicit extern false final float for friend goto if inline int "
+            "long mutable namespace new noexcept nullptr operator override private protected public return short "
+            "signed "
+            "sizeof static static_assert static_cast struct switch template this throw true try typedef typename union "
+            "unsigned using virtual void volatile while NULL "
+            // Java (Code Style › Java preview).
+            "abstract boolean byte extends finally implements import instanceof interface null package record super "
+            "synchronized throws transient")
+            .split(QLatin1Char(' '));
     return words;
 }
 
@@ -832,9 +839,15 @@ void c_code_preview::set_code(const QString& text, bool mark_changes)
     const QString old = toPlainText();
     const int v = verticalScrollBar()->value();
     const int h = horizontalScrollBar()->value();
-    m_changed_lines = mark_changes && !old.isEmpty() && old != text
-                          ? changed_lines(old.split(QLatin1Char('\n')), text.split(QLatin1Char('\n')))
+    if (m_applied.isNull() && !text.isEmpty())
+    {
+        m_applied = text;
+    }
+    // Only lines that differ from the applied options are marked, so the highlight shows pending changes.
+    m_changed_lines = mark_changes && m_applied != text
+                          ? changed_lines(m_applied.split(QLatin1Char('\n')), text.split(QLatin1Char('\n')))
                           : QList<int> {};
+    const bool scroll_to_change = !m_changed_lines.isEmpty() && old != text;
     if (old != text)
     {
         setPlainText(text);
@@ -842,7 +855,7 @@ void c_code_preview::set_code(const QString& text, bool mark_changes)
     refresh_look();
     verticalScrollBar()->setValue(v);
     horizontalScrollBar()->setValue(h);
-    if (!m_changed_lines.isEmpty())
+    if (scroll_to_change)
     {
         // Make sure the first changed line is visible, like the reference scrolls the preview to the change.
         const QTextBlock block = document()->findBlockByNumber(m_changed_lines.first());
@@ -859,12 +872,92 @@ void c_code_preview::set_code(const QString& text, bool mark_changes)
     }
 }
 
+void c_code_preview::mark_applied()
+{
+    m_applied = toPlainText();
+    m_changed_lines.clear();
+    refresh_look();
+}
+
 void c_code_preview::set_inlays(const QList<inlay_t>& inlays)
 {
     if (auto* h = static_cast<c_preview_highlighter*>(m_highlighter))
     {
         h->inlays = inlays;
         h->rehighlight();
+    }
+}
+
+void c_code_preview::paintEvent(QPaintEvent* event)
+{
+    QPlainTextEdit::paintEvent(event);
+    if (!m_show_whitespace && m_right_margin <= 0)
+    {
+        return;
+    }
+    QPainter painter(viewport());
+    const scheme_t& s = c_preview_hub::instance().scheme();
+    QColor dim = s.fg;
+    dim.setAlphaF(0.28);
+    const QFontMetricsF fm(font());
+    const qreal space = fm.horizontalAdvance(QLatin1Char(' '));
+    const QPointF offset = contentOffset();
+    if (m_right_margin > 0)
+    {
+        const qreal x = offset.x() + document()->documentMargin() + space * m_right_margin;
+        QColor guide = s.fg;
+        guide.setAlphaF(0.12);
+        painter.setPen(guide);
+        painter.drawLine(QPointF(x, 0), QPointF(x, viewport()->height()));
+    }
+    if (!m_show_whitespace)
+    {
+        return;
+    }
+    painter.setRenderHint(QPainter::Antialiasing);
+    for (QTextBlock block = firstVisibleBlock(); block.isValid(); block = block.next())
+    {
+        const QRectF geo = blockBoundingGeometry(block).translated(offset);
+        if (geo.top() > viewport()->height())
+        {
+            break;
+        }
+        const QTextLayout* layout = block.layout();
+        if (!layout || layout->lineCount() == 0)
+        {
+            continue;
+        }
+        const QString text = block.text();
+        for (int i = 0; i < text.size(); ++i)
+        {
+            const QChar c = text.at(i);
+            if (c != QLatin1Char(' ') && c != QLatin1Char('\t'))
+            {
+                continue;
+            }
+            const QTextLine line = layout->lineForTextPosition(i);
+            if (!line.isValid())
+            {
+                continue;
+            }
+            const qreal x0 = geo.left() + line.cursorToX(i);
+            const qreal x1 = geo.left() + line.cursorToX(i + 1);
+            const qreal y = geo.top() + line.y() + line.height() / 2.0;
+            if (c == QLatin1Char(' '))
+            {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(dim);
+                painter.drawEllipse(QPointF((x0 + x1) / 2.0, y), 1.0, 1.0);
+            }
+            else
+            {
+                painter.setPen(QPen(dim, 1.0));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawLine(QPointF(x0 + 2, y), QPointF(x1 - 3, y));
+                painter.drawLine(QPointF(x1 - 6, y - 3), QPointF(x1 - 3, y));
+                painter.drawLine(QPointF(x1 - 6, y + 3), QPointF(x1 - 3, y));
+            }
+        }
     }
 }
 

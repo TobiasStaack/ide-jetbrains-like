@@ -6,6 +6,8 @@
 #include "core/theme.h"
 #include "dialogs/settings_icons.h"
 
+#include <QAbstractScrollArea>
+#include <QBoxLayout>
 #include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -15,10 +17,12 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QPainter>
 #include <QPlainTextEdit>
+#include <QStyleOptionComboBox>
+#include <QStylePainter>
 #include <QToolButton>
-#include <QAbstractScrollArea>
-#include <QBoxLayout>
 #include <QVBoxLayout>
 
 namespace ts_ide::settings_ui
@@ -211,6 +215,124 @@ void normalize_metrics(QWidget* page)
             normalize_layout(child->layout(), false);
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// c_menu_combo
+// ---------------------------------------------------------------------------------------------------------------
+
+c_menu_combo::c_menu_combo(QWidget* parent) : QComboBox(parent)
+{
+    setSizeAdjustPolicy(QComboBox::AdjustToContents);
+}
+
+void c_menu_combo::set_flat(bool flat)
+{
+    m_flat = flat;
+    setCursor(flat ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    setAttribute(Qt::WA_TranslucentBackground, flat);
+    updateGeometry();
+    update();
+}
+
+QSize c_menu_combo::sizeHint() const
+{
+    if (!m_flat)
+    {
+        QSize s = QComboBox::sizeHint();
+        const QString suffix = m_suffixes.value(currentIndex());
+        if (!suffix.isEmpty())
+        {
+            s.rwidth() += fontMetrics().horizontalAdvance(QStringLiteral("  ") + suffix);
+        }
+        return s;
+    }
+    QFont f = font();
+    f.setPixelSize(qMax(10, (f.pixelSize() > 0 ? f.pixelSize() : 13) - 2));
+    const QFontMetrics fm(f);
+    int w = 0;
+    for (int i = 0; i < count(); ++i)
+    {
+        w = qMax(w, fm.horizontalAdvance(itemText(i)));
+    }
+    return { w + 8, 22 };
+}
+
+void c_menu_combo::paintEvent(QPaintEvent* event)
+{
+    if (!m_flat && m_suffixes.isEmpty())
+    {
+        QComboBox::paintEvent(event);
+        return;
+    }
+    if (!m_flat)
+    {
+        // Frame and arrow from the style, then "Default" + grey "IDE" ourselves.
+        QStylePainter painter(this);
+        QStyleOptionComboBox opt;
+        initStyleOption(&opt);
+        opt.currentText.clear();
+        painter.drawComplexControl(QStyle::CC_ComboBox, opt);
+        const QRect field = style()->subControlRect(QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxEditField, this);
+        QFont bold = font();
+        bold.setWeight(QFont::DemiBold);
+        painter.setFont(bold);
+        painter.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::Text));
+        const QString text = currentText();
+        painter.drawText(field, Qt::AlignVCenter | Qt::AlignLeft, text);
+        const int x =
+            QFontMetrics(bold).horizontalAdvance(text) + QFontMetrics(bold).horizontalAdvance(QLatin1Char(' '));
+        painter.setFont(font());
+        painter.setPen(get_palette().text_muted);
+        painter.drawText(field.adjusted(x, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                         m_suffixes.value(currentIndex()));
+        return;
+    }
+    QPainter painter(this);
+    QFont f = font();
+    f.setPixelSize(qMax(10, (f.pixelSize() > 0 ? f.pixelSize() : 13) - 2));
+    painter.setFont(f);
+    painter.setPen(isEnabled() ? palette().color(QPalette::Text) : get_palette().text_disabled);
+    painter.drawText(rect().adjusted(0, 0, -2, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                     QFontMetrics(f).elidedText(currentText(), Qt::ElideRight, width() - 2));
+}
+
+void c_menu_combo::showPopup()
+{
+    QMenu menu(this);
+    for (int i = 0; i < count(); ++i)
+    {
+        if (m_sections.contains(i))
+        {
+            menu.addSection(m_sections.value(i));
+        }
+        QAction* a = menu.addAction(itemText(i));
+        a->setCheckable(!m_sections.contains(0)); // Sectioned popups (schemes) mark the current item by selection.
+        a->setChecked(i == currentIndex());
+        a->setData(i);
+    }
+    if (!m_flat)
+    {
+        menu.setMinimumWidth(width());
+    }
+    QAction* current = menu.actions().value(0);
+    for (QAction* a : menu.actions())
+    {
+        if (a->data().isValid() && a->data().toInt() == currentIndex())
+        {
+            current = a;
+        }
+    }
+    menu.setActiveAction(current);
+    // Below the field (as in the reference); placing the current item under the cursor would let the release of the
+    // opening click trigger it right away.
+    const QPoint at = mapToGlobal(QPoint(m_flat ? -8 : 0, height() + 2));
+    if (QAction* chosen = menu.exec(at); chosen && chosen->data().isValid())
+    {
+        setCurrentIndex(chosen->data().toInt());
+    }
+    // QComboBox::hidePopup() resets the pressed state of the style.
+    QComboBox::hidePopup();
 }
 
 } // namespace ts_ide::settings_ui

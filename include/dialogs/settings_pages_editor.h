@@ -69,7 +69,52 @@ private:
     QWidget* build_color_scheme();
     QWidget* build_color_child(const QString& name);
     QWidget* color_scheme_row();
-    QWidget* style_option_tab(const QString& title, const QString& spec);
+    /**
+     * @brief Code Style option tree tab (Spaces, Wrapping and Braces, ...) with the preview on the right.
+     *
+     * Spec lines: ">Group", "Name=on|off" (check box), "Name=4" (number field), "Name=~Text" (grey value text),
+     * "Name=A|*B" (value list, "*" marks the current value) and "<A|*B" (value on the preceding group row).
+     * @param prefix       Settings key prefix ("cpp_style/", "java_style/").
+     * @param title        Tab title, part of the settings keys.
+     * @param spec         Option specification.
+     * @param sample       Preview source text.
+     * @param checks_first Shows check boxes in front of the option name instead of in the value column.
+     * @return Tab widget.
+     */
+    QWidget* style_option_tab(const QString& prefix, const QString& title, const QString& spec, const QString& sample,
+                              bool checks_first = false);
+
+    /**
+     * @brief Code Style form tab (Tabs and Indents, Blank Lines) with the preview on the right.
+     *
+     * Spec lines: "## Section", "[x] Check box", "Label:=4" (number field); two leading spaces indent a row.
+     * @param prefix Settings key prefix ("cpp_style/", "java_style/").
+     * @param title  Tab title, part of the settings keys.
+     * @param spec   Form specification.
+     * @param sample Preview source text.
+     * @return Tab widget.
+     */
+    QWidget* style_form_tab(const QString& prefix, const QString& title, const QString& spec, const QString& sample);
+
+    /**
+     * @brief Places the options left of an always visible preview (the reference Code Style layout).
+     * @param options Options widget (tree or form).
+     * @param prefix  Settings key prefix; selects the preview list the preview joins.
+     * @param sample  Preview source text.
+     * @return Tab widget.
+     */
+    QWidget* style_split(QWidget* options, const QString& prefix, const QString& sample);
+
+    /**
+     * @brief Builds Editor › Code Style › Java.
+     * @return Page widget.
+     */
+    QWidget* build_java_style();
+
+    /**
+     * @brief Re-indents the Java samples after a Tabs and Indents change.
+     */
+    void update_java_preview();
     QWidget* build_spec_page(const QString& path);
     QWidget* build_postfix();
     QWidget* build_scheme_font(bool console);
@@ -147,11 +192,12 @@ private:
     // Code style
     QComboBox* m_line_separator = nullptr;
     QSpinBox* m_hard_wrap = nullptr;
-    QComboBox* m_indent_style = nullptr;
+    QCheckBox* m_indent_style = nullptr; ///< "Use tab character".
     QSpinBox* m_indent_size = nullptr;
     QSpinBox* m_tab_width = nullptr;
     QRadioButton* m_engine_clangformat = nullptr;
     QList<preview::c_code_preview*> m_style_previews; ///< Every Code Style › C/C++ preview.
+    QList<preview::c_code_preview*> m_java_previews;  ///< Every Code Style › Java preview (sample in "sample").
     QMap<QString, QWidget*> m_style_widgets;          ///< Code style option editors by key.
     QTreeWidget* m_naming_table = nullptr;           ///< Code Style › C/C++ › Naming rules.
 

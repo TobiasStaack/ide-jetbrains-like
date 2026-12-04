@@ -10,6 +10,7 @@
 
 #include <vector>
 
+class QMimeData;
 class QTimer;
 
 namespace ts_ide
@@ -82,6 +83,12 @@ public:
      * @param path New absolute path.
      */
     void set_file_path(const QString& path);
+
+    /**
+     * @brief Shows the document of another editor, so both views edit the same buffer (editor splits).
+     * @param other Editor that keeps its document and highlighter.
+     */
+    void share_document(const c_code_editor* other);
 
     /**
      * @brief Width the line-number gutter needs for the current line count.
@@ -318,7 +325,71 @@ protected:
      */
     void mousePressEvent(QMouseEvent* event) override;
 
+    /**
+     * @brief Paints the text and, during a drag, the drop caret at the drop position.
+     * @param event Paint event.
+     */
+    void paintEvent(QPaintEvent* event) override;
+
+    /**
+     * @brief Accepts text drags; file drags (text/uri-list) are ignored so they reach the editor area.
+     * @param event Drag enter event.
+     */
+    void dragEnterEvent(QDragEnterEvent* event) override;
+
+    /**
+     * @brief Moves the drop caret with the mouse; Ctrl switches between move and copy.
+     * @param event Drag move event.
+     */
+    void dragMoveEvent(QDragMoveEvent* event) override;
+
+    /**
+     * @brief Hides the drop caret.
+     * @param event Drag leave event.
+     */
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+
+    /**
+     * @brief Inserts dropped text (moving an own selection as a single undo step).
+     * @param event Drop event.
+     */
+    void dropEvent(QDropEvent* event) override;
+
 private:
+    /**
+     * @brief Tells whether a drag carries files and must be left to the parent widgets.
+     * @param mime Mime data of the drag.
+     * @return True for local file URLs.
+     */
+    static bool is_file_drag(const QMimeData* mime);
+
+    /**
+     * @brief Tells whether an own-selection drag is allowed by "Move code fragments with drag-and-drop".
+     * @return True when the option is enabled (the reference default).
+     */
+    static bool drag_and_drop_enabled();
+
+    /**
+     * @brief Moves the drop caret, repainting the old and new spots.
+     *
+     * The drop caret stands in for the real caret during a drag: the real caret is hidden, and every move shows the
+     * drop caret fully and holds its blink off for one blink period.
+     * @param position Document position, or -1 to hide the drop caret and restore the real caret.
+     */
+    void set_drop_position(int position);
+
+    /**
+     * @brief Scrolls the minimum needed so the drop caret is fully visible.
+     */
+    void ensure_drop_caret_visible();
+
+    /**
+     * @brief Tells whether a drop at a viewport point lands inside the own dragged selection.
+     * @param event Drop or drag move event.
+     * @return True when the drop would be a no-op.
+     */
+    bool drop_inside_own_selection(const QDropEvent* event) const;
+
     /**
      * @brief Applies the caret-line highlight.
      */
@@ -344,6 +415,10 @@ private:
     QWidget* m_inspection = nullptr;               ///< Top-right inspection widget (✓ or error / warning counts).
     QPoint m_hover_pos;                            ///< Last mouse position (viewport).
     QWidget* m_banner = nullptr;                   ///< Notification banner above the text (lazy).
+    int m_drop_position = -1;                      ///< Document position of the drop caret (-1 = no drag).
+    int m_drop_saved_cursor_width = 2;             ///< Real caret width, restored when the drag ends.
+    bool m_drop_caret_on = true;                   ///< Blink phase of the drop caret.
+    QTimer* m_drop_blink_timer = nullptr;          ///< Blink timer of the drop caret.
 };
 
 } // namespace ts_ide

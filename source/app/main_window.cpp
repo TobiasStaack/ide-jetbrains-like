@@ -17,29 +17,31 @@
 #include "widgets/status_bar.h"
 #include "widgets/title_bar.h"
 
+#include "vcs/git_service.h"
 #include <QApplication>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QKeyEvent>
-#include <QMouseEvent>
 #include <QMenu>
-#include <QCheckBox>
 #include <QMessageBox>
-#include <QPushButton>
+#include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QPushButton>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 #include <QWindow>
-#include <QRegularExpression>
-#include <QEnterEvent>
 #include <functional>
-#include "vcs/git_service.h"
 
 namespace ts_ide
 {
@@ -52,6 +54,7 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     setWindowTitle(QStringLiteral("TS IDE"));
     setWindowFlag(Qt::FramelessWindowHint, true);
     setMouseTracking(true);
+    setAcceptDrops(true);
     resize(1400, 1000);
 
     QSettings store(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
@@ -271,6 +274,67 @@ void c_main_window::open_path(const QString& path)
     else
     {
         QMessageBox::warning(this, tr("Open"), tr("%1 does not exist").arg(path));
+    }
+}
+
+QStringList c_main_window::dropped_paths(const QDropEvent* event)
+{
+    QStringList paths;
+    if (event->mimeData() == nullptr || !event->mimeData()->hasUrls())
+    {
+        return paths;
+    }
+    for (const QUrl& url : event->mimeData()->urls())
+    {
+        if (url.isLocalFile() && QFileInfo::exists(url.toLocalFile()))
+        {
+            paths.append(QFileInfo(url.toLocalFile()).absoluteFilePath());
+        }
+    }
+    return paths;
+}
+
+void c_main_window::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (dropped_paths(event).isEmpty())
+    {
+        event->ignore();
+        return;
+    }
+    event->acceptProposedAction();
+}
+
+void c_main_window::dragMoveEvent(QDragMoveEvent* event)
+{
+    if (dropped_paths(event).isEmpty())
+    {
+        event->ignore();
+        return;
+    }
+    event->acceptProposedAction();
+}
+
+void c_main_window::dropEvent(QDropEvent* event)
+{
+    const QStringList paths = dropped_paths(event);
+    if (paths.isEmpty())
+    {
+        event->ignore();
+        return;
+    }
+    event->acceptProposedAction();
+    // Like the reference, a dropped folder opens as a project first and dropped files then open in its editor.
+    const auto folder = std::find_if(paths.begin(), paths.end(), [](const QString& p) { return QFileInfo(p).isDir(); });
+    if (folder != paths.end())
+    {
+        open_path(*folder);
+    }
+    for (const QString& path : paths)
+    {
+        if (QFileInfo(path).isFile())
+        {
+            open_path(path);
+        }
     }
 }
 

@@ -93,6 +93,12 @@ public:
      */
     c_flat_button* title_button() const;
 
+    /**
+     * @brief Returns the header row, which also serves as the drag handle of the tool window.
+     * @return Header widget.
+     */
+    QWidget* header_widget() const;
+
 signals:
     /// Emitted when the minimise ("—") button is clicked.
     void hide_requested();
@@ -124,6 +130,7 @@ private:
     QList<QWidget*> m_hover_actions;  ///< Right header buttons shown on hover only.
     QVBoxLayout* m_root = nullptr;    ///< Vertical layout (header + content).
     QHBoxLayout* m_header = nullptr;  ///< Header row layout.
+    QWidget* m_header_widget = nullptr; ///< Header row (drag handle).
     int m_left_insert = 1;            ///< Insert position for tabs / left actions.
     int m_right_insert = 0;           ///< Insert position for right actions.
     QButtonGroup* m_tabs = nullptr;   ///< Exclusive tab group.

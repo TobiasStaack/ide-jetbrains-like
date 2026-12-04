@@ -4,10 +4,17 @@
  */
 #include "views/project_view.h"
 #include "dialogs/settings_pages_appearance.h"
+#include "dialogs/file_transfer_dialog.h"
 #include "core/icon_painter.h"
 
 #include <QDir>
+#include <QDrag>
+#include <QDragEnterEvent>
 #include <QFile>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QPushButton>
+#include <QUrl>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QFileInfo>
@@ -25,6 +32,17 @@ namespace ts_ide
 namespace
 {
 
+/// DragAndDrop.borderColor of the reference Islands Dark theme (control-brand-border → blue-80).
+const QColor c_drop_border(0x38, 0x71, 0xE1);
+
+/// DragAndDrop.rowBackground of the reference Islands Dark theme (#3573F026).
+const QColor c_drop_row_background(0x35, 0x73, 0xF0, 0x26);
+
+} // namespace
+
+namespace
+{
+
 /// Item data role holding the absolute path.
 constexpr int k_path_role = Qt::UserRole + 1;
 /// Item data role holding the secondary (muted) text.
@@ -33,6 +51,88 @@ constexpr int k_hint_role = Qt::UserRole + 2;
 constexpr int k_loaded_role = Qt::UserRole + 3;
 /// Item data role: true for directories.
 constexpr int k_dir_role = Qt::UserRole + 4;
+
+/**
+ * @brief Returns true if a path equals a directory or lies inside it.
+ * @param path      Absolute path.
+ * @param directory Absolute directory.
+ * @return True if path is the directory or one of its descendants.
+ */
+bool is_same_or_inside(const QString& path, const QString& directory)
+{
+    return path == directory || path.startsWith(directory + QLatin1Char('/'));
+}
+
+/**
+ * @brief Copies a file or directory recursively.
+ * @param from Source.
+ * @param to   Destination (must not exist).
+ * @return True on success.
+ */
+bool copy_entry(const QString& from, const QString& to)
+{
+    if (!QFileInfo(from).isDir())
+    {
+        return QFile::copy(from, to);
+    }
+    if (!QDir().mkpath(to))
+    {
+        return false;
+    }
+    for (const QFileInfo& child : QDir(from).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden))
+    {
+        if (!copy_entry(child.absoluteFilePath(), QDir(to).filePath(child.fileName())))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @brief Removes a file or a directory tree.
+ * @param path Absolute path.
+ * @return True on success.
+ */
+bool remove_entry(const QString& path)
+{
+    const QFileInfo info(path);
+    return info.isDir() && !info.isSymLink() ? QDir(path).removeRecursively() : QFile::remove(path);
+}
+
+/**
+ * @brief Moves a file or directory, falling back to copy and delete across file systems.
+ * @param from Source.
+ * @param to   Destination (must not exist).
+ * @return True on success.
+ */
+bool move_entry(const QString& from, const QString& to)
+{
+    if (QDir().rename(from, to))
+    {
+        return true;
+    }
+    if (!copy_entry(from, to))
+    {
+        remove_entry(to);
+        return false;
+    }
+    return remove_entry(from);
+}
+
+/**
+ * @brief Returns whether the platform copy modifier is held during a drag.
+ * @param modifiers Keyboard modifiers of the drag event.
+ * @return True for a copy.
+ */
+bool copy_modifier_held(Qt::KeyboardModifiers modifiers)
+{
+#ifdef Q_OS_MACOS
+    return modifiers.testFlag(Qt::AltModifier);
+#else
+    return modifiers.testFlag(Qt::ControlModifier);
+#endif
+}
 
 /**
  * @brief Delegate drawing "name  muted-hint" like the root node "ts-ide ~/git/ts-ide".
@@ -115,6 +215,15 @@ c_project_view::c_project_view(QWidget* parent) : QTreeWidget(parent)
     setItemDelegate(new c_project_delegate(this));
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
+    // Drag & drop is handled by the view itself; the model never rearranges items.
+    setDragEnabled(true);
+    setAcceptDrops(true);
+    setDragDropMode(QAbstractItemView::DragDrop);
+    setDefaultDropAction(Qt::MoveAction);
+    setDropIndicatorShown(false);
+    // The reference tree neither auto-expands folders nor shows a drop indicator while dragging.
+    setAutoExpandDelay(-1);
+    setAutoScroll(true);
     setContextMenuPolicy(Qt::CustomContextMenu);
     setFont(ui_font());
 
@@ -327,6 +436,7 @@ void c_project_view::expand_all_nodes()
 void c_project_view::drawRow(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
     QStyleOptionViewItem opt = option;
+    const bool drop_target = m_drop_target.isValid() && QModelIndex(m_drop_target) == index.siblingAtColumn(0);
     if (selectionModel()->isSelected(index))
     {
         // selection-bg-active (#2A4371) while the tree has focus, selection-bg-inactive (#33353B) otherwise.
@@ -342,6 +452,79 @@ void c_project_view::drawRow(QPainter* painter, const QStyleOptionViewItem& opti
         opt.state &= ~QStyle::State_Selected; // the item itself must not paint a second background
     }
     QTreeWidget::drawRow(painter, opt, index);
+    if (drop_target)
+    {
+        // The reference RECTANGLE highlighter lies above the tree: a square fill and a 1 px border on the node bounds.
+        const QRect node = node_rect(index.siblingAtColumn(0));
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, false);
+        painter->fillRect(node, c_drop_row_background);
+        painter->setPen(c_drop_border);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRect(node.adjusted(0, 0, -1, -1));
+        painter->restore();
+    }
+}
+
+QRect c_project_view::node_rect(const QModelIndex& index) const
+{
+    // Matches the delegate layout: 2 px pad, 16 px icon, 2 px gap, name, 8 px gap, hint, 2 px pad.
+    const QRect r = visualRect(index);
+    const QFontMetrics fm(font());
+    int width = 2 + 16 + 2 + fm.horizontalAdvance(index.data(Qt::DisplayRole).toString()) + 2;
+    const QString hint = index.data(k_hint_role).toString();
+    if (!hint.isEmpty())
+    {
+        width += 8 + fm.horizontalAdvance(hint);
+    }
+    return QRect(r.left(), r.top(), width, r.height());
+}
+
+QPixmap c_project_view::drag_pixmap(const QList<QTreeWidgetItem*>& items) const
+{
+    // The reference shows every node of a selection below 20, otherwise 11 nodes and an "and N more files" row.
+    const int max_items = items.size() < 20 ? static_cast<int>(items.size()) : 10;
+    const int shown = std::min(static_cast<int>(items.size()), max_items + 1);
+    const int more = static_cast<int>(items.size()) - max_items;
+    const bool more_row = shown < items.size();
+    const QFontMetrics fm(font());
+    const int row_height = 24;
+    int width = 0;
+    for (int i = 0; i < shown; ++i)
+    {
+        width = std::max(width, node_rect(indexFromItem(items[i])).width());
+    }
+    const QString more_text = more == 1 ? tr("and one more file") : tr("and %1 more files").arg(more);
+    if (more_row)
+    {
+        width = std::max(width, 16 + 2 + fm.horizontalAdvance(more_text));
+    }
+    const qreal dpr = devicePixelRatioF();
+    QPixmap pixmap(QSize(width, row_height * (shown + (more_row ? 1 : 0))) * dpr);
+    pixmap.setDevicePixelRatio(dpr);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setFont(font());
+    int y = 0;
+    for (int i = 0; i < shown; ++i)
+    {
+        // Rows are painted unselected and unfocused, so only the icon, the name and the hint appear.
+        const QModelIndex index = indexFromItem(items[i]);
+        QStyleOptionViewItem opt;
+        initViewItemOption(&opt);
+        opt.rect = QRect(0, y, width, row_height);
+        opt.state &= ~(QStyle::State_Selected | QStyle::State_HasFocus | QStyle::State_MouseOver);
+        opt.font = font();
+        itemDelegateForIndex(index)->paint(&painter, opt, index);
+        y += row_height;
+    }
+    if (more_row)
+    {
+        // The "more" label carries an empty 16 px icon so it lines up with the names above.
+        painter.setPen(get_palette().text);
+        painter.drawText(QRect(16 + 2, y, width, row_height), Qt::AlignVCenter | Qt::AlignLeft, more_text);
+    }
+    return pixmap;
 }
 
 void c_project_view::drawBranches(QPainter* painter, const QRect& rect, const QModelIndex& index) const
@@ -373,6 +556,297 @@ void c_project_view::keyPressEvent(QKeyEvent* event)
         return;
     }
     QTreeWidget::keyPressEvent(event);
+}
+
+QStringList c_project_view::mimeTypes() const
+{
+    return { QStringLiteral("text/uri-list") };
+}
+
+QMimeData* c_project_view::mimeData(const QList<QTreeWidgetItem*>& items) const
+{
+    QList<QUrl> urls;
+    for (const QTreeWidgetItem* item : items)
+    {
+        const QString path = item->data(0, k_path_role).toString();
+        if (!path.isEmpty())
+        {
+            urls << QUrl::fromLocalFile(path);
+        }
+    }
+    if (urls.isEmpty())
+    {
+        return nullptr;
+    }
+    auto* data = new QMimeData();
+    data->setUrls(urls);
+    return data;
+}
+
+Qt::DropActions c_project_view::supportedDropActions() const
+{
+    return Qt::CopyAction | Qt::MoveAction;
+}
+
+void c_project_view::startDrag(Qt::DropActions supported_actions)
+{
+    QMimeData* data = mimeData(selectedItems());
+    if (!data)
+    {
+        return;
+    }
+    auto* drag = new QDrag(this);
+    drag->setMimeData(data);
+    // The reference attaches the image with its top-left corner at the cursor hot spot.
+    QList<QTreeWidgetItem*> items = selectedItems();
+    std::sort(items.begin(), items.end(), [this](QTreeWidgetItem* a, QTreeWidgetItem* b)
+              { return visualItemRect(a).top() < visualItemRect(b).top(); });
+    drag->setPixmap(drag_pixmap(items));
+    drag->setHotSpot(QPoint(0, 0));
+    // Rows are never removed here: the file system watcher reloads the tree after any external move.
+    drag->exec(supported_actions, Qt::MoveAction);
+}
+
+QStringList c_project_view::dropped_paths(const QMimeData* data)
+{
+    QStringList paths;
+    if (!data || !data->hasUrls())
+    {
+        return paths;
+    }
+    for (const QUrl& url : data->urls())
+    {
+        if (!url.isLocalFile())
+        {
+            continue;
+        }
+        const QString path = QDir::cleanPath(QFileInfo(url.toLocalFile()).absoluteFilePath());
+        if (QFileInfo::exists(path) && !paths.contains(path))
+        {
+            paths << path;
+        }
+    }
+    // A dragged folder already carries its dragged descendants along.
+    QStringList result;
+    for (const QString& path : paths)
+    {
+        const bool nested = std::any_of(paths.begin(), paths.end(), [&path](const QString& other)
+                                        { return other != path && is_same_or_inside(path, other); });
+        if (!nested)
+        {
+            result << path;
+        }
+    }
+    return result;
+}
+
+QTreeWidgetItem* c_project_view::drop_folder_at(const QPoint& pos) const
+{
+    QTreeWidgetItem* item = itemAt(pos);
+    if (!item || item->data(0, k_path_role).toString().isEmpty())
+    {
+        return nullptr;
+    }
+    // Dropping onto a file targets the folder containing it, like the reference.
+    if (!item->data(0, k_dir_role).toBool())
+    {
+        item = item->parent();
+    }
+    return item && item->data(0, k_dir_role).toBool() ? item : nullptr;
+}
+
+bool c_project_view::can_drop(const QStringList& sources, const QString& folder, bool move) const
+{
+    if (sources.isEmpty() || folder.isEmpty() || !QFileInfo(folder).isDir())
+    {
+        return false;
+    }
+    for (const QString& source : sources)
+    {
+        // Nothing may go into itself or one of its own subfolders, and the project root never moves.
+        if (is_same_or_inside(folder, source) || (move && source == m_root))
+        {
+            return false;
+        }
+        // Moving into the folder it already lives in is a no-op the reference does not offer.
+        if (move && QFileInfo(source).absolutePath() == folder)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void c_project_view::set_drop_target(QTreeWidgetItem* item)
+{
+    const QPersistentModelIndex index = item ? QPersistentModelIndex(indexFromItem(item)) : QPersistentModelIndex();
+    if (index != m_drop_target)
+    {
+        m_drop_target = index;
+        viewport()->update();
+    }
+}
+
+void c_project_view::dragEnterEvent(QDragEnterEvent* event)
+{
+    // The base class enters the dragging state that drives auto-scroll.
+    QTreeWidget::dragEnterEvent(event);
+    if (dropped_paths(event->mimeData()).isEmpty())
+    {
+        event->ignore();
+        return;
+    }
+    event->acceptProposedAction();
+}
+
+void c_project_view::dragMoveEvent(QDragMoveEvent* event)
+{
+    // The base class auto-scrolls near the edges; acceptance is decided here.
+    QTreeWidget::dragMoveEvent(event);
+    const QStringList sources = dropped_paths(event->mimeData());
+    const bool move = event->source() == this && !copy_modifier_held(event->modifiers());
+    QTreeWidgetItem* folder = drop_folder_at(event->position().toPoint());
+    if (!folder || !can_drop(sources, folder->data(0, k_path_role).toString(), move))
+    {
+        set_drop_target(nullptr);
+        event->ignore();
+        return;
+    }
+    // The reference highlights the hovered row itself, even when the drop goes into the folder of a file.
+    set_drop_target(itemAt(event->position().toPoint()));
+    event->setDropAction(move ? Qt::MoveAction : Qt::CopyAction);
+    event->accept();
+}
+
+void c_project_view::dragLeaveEvent(QDragLeaveEvent* event)
+{
+    set_drop_target(nullptr);
+    QTreeWidget::dragLeaveEvent(event);
+}
+
+void c_project_view::dropEvent(QDropEvent* event)
+{
+    // The model must not rearrange items, so the base implementation is skipped and the drag state reset here.
+    set_drop_target(nullptr);
+    stopAutoScroll();
+    setState(QAbstractItemView::NoState);
+    const QStringList sources = dropped_paths(event->mimeData());
+    const bool move = event->source() == this && !copy_modifier_held(event->modifiers());
+    QTreeWidgetItem* folder = drop_folder_at(event->position().toPoint());
+    if (!folder || !can_drop(sources, folder->data(0, k_path_role).toString(), move))
+    {
+        event->ignore();
+        return;
+    }
+    // The drag source must not delete anything itself, so the drop always reports a copy.
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    const QString target = folder->data(0, k_path_role).toString();
+    // The dialog opens after the platform drag loop has finished.
+    QTimer::singleShot(0, this, [this, sources, target, move]() { transfer(sources, target, move); });
+}
+
+void c_project_view::transfer(const QStringList& sources, const QString& folder, bool move)
+{
+    c_file_transfer_dialog dialog(move ? e_file_transfer::move : e_file_transfer::copy, sources, folder, this);
+    if (dialog.exec() != QDialog::Accepted)
+    {
+        return;
+    }
+    const QString title = move ? tr("Move") : tr("Copy");
+    const QString directory = dialog.directory();
+    const QString new_name = sources.size() == 1 ? dialog.new_name() : QString();
+    // A single copy may stay in its folder under a new name; everything else follows the drop rules.
+    const bool renamed_copy = !move && !new_name.isEmpty() && new_name != QFileInfo(sources.first()).fileName();
+    if (!can_drop(sources, directory, move) && !(renamed_copy && QFileInfo(directory).isDir()))
+    {
+        QMessageBox::warning(this, title, tr("Cannot transfer the selection into %1.").arg(directory));
+        return;
+    }
+
+    QHash<QString, QString> moves;
+    QStringList failed;
+    QString first_target;
+    bool overwrite_all = false;
+    bool skip_all = false;
+    for (const QString& source : sources)
+    {
+        const QString name = new_name.isEmpty() ? QFileInfo(source).fileName() : new_name;
+        const QString target = QDir(directory).filePath(name);
+        if (target == source)
+        {
+            continue;
+        }
+        if (QFileInfo::exists(target) || QFileInfo(target).isSymLink())
+        {
+            if (skip_all)
+            {
+                continue;
+            }
+            if (!overwrite_all)
+            {
+                // Name clash: ask like the reference's "File Already Exists" prompt.
+                QMessageBox box(
+                    QMessageBox::Question, tr("File Already Exists"),
+                    tr("File '%1' already exists in directory '%2'.").arg(name, QDir::toNativeSeparators(directory)),
+                    QMessageBox::NoButton, this);
+                box.addButton(tr("Overwrite"), QMessageBox::AcceptRole);
+                QPushButton* overwrite_rest =
+                    sources.size() > 1 ? box.addButton(tr("Overwrite for All"), QMessageBox::AcceptRole) : nullptr;
+                QPushButton* skip = box.addButton(tr("Skip"), QMessageBox::RejectRole);
+                QPushButton* skip_rest =
+                    sources.size() > 1 ? box.addButton(tr("Skip for All"), QMessageBox::RejectRole) : nullptr;
+                QPushButton* cancel = box.addButton(QMessageBox::Cancel);
+                box.setDefaultButton(skip);
+                box.exec();
+                const QAbstractButton* clicked = box.clickedButton();
+                if (!clicked || clicked == cancel)
+                {
+                    break;
+                }
+                if (clicked == skip || (skip_rest && clicked == skip_rest))
+                {
+                    skip_all = clicked == skip_rest;
+                    continue;
+                }
+                overwrite_all = overwrite_rest && clicked == overwrite_rest;
+            }
+            // The existing entry must not contain the source, or removing it would destroy the source too.
+            if (is_same_or_inside(source, target) || !remove_entry(target))
+            {
+                failed << name;
+                continue;
+            }
+        }
+        if (!(move ? move_entry(source, target) : copy_entry(source, target)))
+        {
+            failed << name;
+            continue;
+        }
+        if (move)
+        {
+            moves.insert(source, target);
+        }
+        if (first_target.isEmpty())
+        {
+            first_target = target;
+        }
+    }
+
+    refresh();
+    if (!first_target.isEmpty())
+    {
+        reveal(first_target);
+    }
+    if (!moves.isEmpty())
+    {
+        emit paths_moved(moves);
+    }
+    emit files_transferred();
+    if (!failed.isEmpty())
+    {
+        QMessageBox::warning(this, title, tr("Cannot %1 %2").arg(title.toLower(), failed.join(QStringLiteral(", "))));
+    }
 }
 
 void c_project_view::populate(QTreeWidgetItem* item)
@@ -539,9 +1013,11 @@ void c_project_view::apply_vcs_color(QTreeWidgetItem* item) const
     {
         color = QColor(0xd6, 0x9a, 0x6b); // FILESTATUS_IDEA_FILESTATUS_IGNORED
     }
-    else if (item->data(0, k_dir_role).toBool())
+    else if (item->data(0, k_dir_role).toBool() &&
+             ide_option(QStringLiteral("vcs/show_dirty_recursively"), false).toBool())
     {
-        // Like IntelliJ: only directories containing modified (tracked) files are tinted blue.
+        // "Show directories with changed descendants" is off by default in the reference; when on, only directories
+        // containing modified (tracked) files are tinted blue.
         for (auto change = m_vcs.constBegin(); change != m_vcs.constEnd(); ++change)
         {
             if (change.value() != e_change_kind::untracked && change.key().startsWith(path + QLatin1Char('/')))

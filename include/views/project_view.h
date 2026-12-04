@@ -8,6 +8,7 @@
 
 #include <QHash>
 #include "views/project_menu.h"
+#include <QPersistentModelIndex>
 #include <QTreeWidget>
 
 class QFileSystemWatcher;
@@ -100,6 +101,17 @@ signals:
      */
     void context_menu_requested(const QPoint& global_pos);
 
+    /**
+     * @brief Files or folders were moved by drag & drop.
+     * @param moves Old absolute path mapped to the new absolute path (directories included).
+     */
+    void paths_moved(const QHash<QString, QString>& moves);
+
+    /**
+     * @brief A drag & drop move or copy changed the file system (VCS status should be refreshed).
+     */
+    void files_transferred();
+
 protected:
     /**
      * @brief Paints chevron expanders instead of the platform arrows.
@@ -123,7 +135,107 @@ protected:
      */
     void keyPressEvent(QKeyEvent* event) override;
 
+    /**
+     * @brief Lists the MIME types the tree produces and accepts.
+     * @return text/uri-list.
+     */
+    QStringList mimeTypes() const override;
+
+    /**
+     * @brief Describes dragged nodes as file URLs so other views and applications can use them.
+     * @param items Dragged items.
+     * @return MIME data with text/uri-list (nullptr if no item has a path).
+     */
+    QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override;
+
+    /**
+     * @brief Offers move and copy for drags started in the tree.
+     * @return Copy | Move.
+     */
+    Qt::DropActions supportedDropActions() const override;
+
+    /**
+     * @brief Starts a drag of the selected nodes without letting the model remove rows afterwards.
+     * @param supported_actions Actions offered to the drop target.
+     */
+    void startDrag(Qt::DropActions supported_actions) override;
+
+    /**
+     * @brief Accepts drags carrying local file URLs.
+     * @param event Drag event.
+     */
+    void dragEnterEvent(QDragEnterEvent* event) override;
+
+    /**
+     * @brief Tracks the target folder, auto-expands and auto-scrolls like the reference.
+     * @param event Drag event.
+     */
+    void dragMoveEvent(QDragMoveEvent* event) override;
+
+    /**
+     * @brief Clears the drop highlight.
+     * @param event Leave event.
+     */
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+
+    /**
+     * @brief Moves or copies the dropped files into the target folder after confirmation.
+     * @param event Drop event.
+     */
+    void dropEvent(QDropEvent* event) override;
+
 private:
+    /**
+     * @brief Resolves the folder a drop at a viewport position goes into (files resolve to their parent).
+     * @param pos Viewport position.
+     * @return Directory item or nullptr.
+     */
+    QTreeWidgetItem* drop_folder_at(const QPoint& pos) const;
+
+    /**
+     * @brief Checks whether dropped entries may go into a folder.
+     * @param sources Absolute source paths.
+     * @param folder  Absolute target folder.
+     * @param move    True for a move, false for a copy.
+     * @return True if the drop is valid for every source.
+     */
+    bool can_drop(const QStringList& sources, const QString& folder, bool move) const;
+
+    /**
+     * @brief Extracts local file paths from drag data.
+     * @param data MIME data.
+     * @return Absolute, existing paths (nested duplicates removed).
+     */
+    static QStringList dropped_paths(const QMimeData* data);
+
+    /**
+     * @brief Shows the Move / Copy dialog and performs the transfer, asking about name clashes.
+     * @param sources Absolute source paths.
+     * @param folder  Proposed target folder.
+     * @param move    True to move, false to copy.
+     */
+    void transfer(const QStringList& sources, const QString& folder, bool move);
+
+    /**
+     * @brief Sets the highlighted drop target row and repaints.
+     * @param item Target item or nullptr.
+     */
+    void set_drop_target(QTreeWidgetItem* item);
+
+    /**
+     * @brief Computes the node bounds of a row (icon, name and hint, without the indentation), like a tree path bounds.
+     * @param index Item index.
+     * @return Node rectangle in viewport coordinates.
+     */
+    QRect node_rect(const QModelIndex& index) const;
+
+    /**
+     * @brief Paints the drag image: one unselected row per dragged node, as the reference drag image.
+     * @param items Dragged items.
+     * @return Drag pixmap with a transparent background.
+     */
+    QPixmap drag_pixmap(const QList<QTreeWidgetItem*>& items) const;
+
     /**
      * @brief Fills a directory node with its children.
      * @param item Directory item.
@@ -149,6 +261,7 @@ private:
     QHash<QString, e_change_kind> m_vcs;     ///< Absolute path → change kind.
     QHash<QString, e_dir_mark> m_marks;     ///< Absolute path → explicit mark.
     QStringList m_ignored;                   ///< Absolute ignored paths (directories without trailing '/').
+    QPersistentModelIndex m_drop_target;     ///< Row under the cursor highlighted as drop target during a drag.
 };
 
 } // namespace ts_ide

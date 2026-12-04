@@ -157,7 +157,13 @@ void c_ide_style::drawControl(ControlElement element, const QStyleOption* option
     }
     else if (item->checkType != QStyleOptionMenuItem::NotCheckable && item->checked)
     {
-        c_icon_painter::draw(*painter, QRectF(icon_rect), e_icon::check, enabled ? pal.text : pal.text_disabled);
+        // e_icon::check maps to the commit icon; menus need the plain check mark.
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(QPen(enabled ? pal.text : pal.text_disabled, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter->translate(icon_rect.topLeft());
+        painter->drawPolyline(QPolygonF({ QPointF(3, 8.5), QPointF(6.5, 12), QPointF(13, 4.5) }));
+        painter->restore();
     }
 
     // Label (with mnemonic underline, like IntelliJ) and right-aligned shortcut.

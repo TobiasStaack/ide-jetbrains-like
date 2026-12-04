@@ -3,282 +3,165 @@
  * @brief Implementation of c_editor_area.
  */
 #include "editor/editor_area.h"
-#include <QApplication>
-#include "core/icon_painter.h"
+#include "core/theme.h"
 #include "editor/code_editor.h"
-#include "widgets/flat_button.h"
+#include <QApplication>
 
-#include <QClipboard>
+#include <QDrag>
 #include <QDragEnterEvent>
 #include <QFileInfo>
-#include <QGridLayout>
 #include <QGuiApplication>
-#include <QLabel>
-#include <QPainter>
-#include <QStyle>
-#include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
-#include <QStackedWidget>
+#include <QPainter>
+#include <QTimer>
+#include <QSet>
+#include <QSplitter>
 #include <QTabBar>
 
 #include "editor/editor_options.h"
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace ts_ide
 {
 
-/**
- * @brief Builds the empty-editor page with the shortcut hints.
- * @param parent Owner.
- * @return Page widget.
- */
-static QWidget* create_empty_page(QWidget* parent)
+/// Mime type of a dragged editor tab; the payload is the UTF-8 file path.
+static const QString k_tab_mime = QStringLiteral("application/x-ts-ide-editor-tab");
+
+namespace
 {
-    const palette_t& pal = get_palette();
-    auto* page = new QWidget(parent);
-    auto* outer = new QVBoxLayout(page);
-    outer->addStretch(1);
-    auto* grid = new QGridLayout();
-    grid->setHorizontalSpacing(14);
-    grid->setVerticalSpacing(10);
-    const std::pair<const char*, const char*> hints[] = { { "Search Everywhere", "Double Shift" },
-                                                          { "Go to File", "Ctrl+Shift+N" },
-                                                          { "Recent Files", "Ctrl+E" },
-                                                          { "Run Current File", "Shift+F10" },
-                                                          { "Drop files here to open them", "" } };
-    int row = 0;
-    for (const auto& [label, keys] : hints)
+
+/// Longest side of the editor snapshot shown while dragging a tab outside the editors (220 px in the reference).
+constexpr int c_drag_preview_size = 220;
+
+/// Opacity of the drag image window (the reference sets an alpha mode ratio of 0.1, i.e. 10 % transparency).
+constexpr qreal c_drag_window_opacity = 0.9;
+
+/// Interval of the drag image position updates in milliseconds.
+constexpr int c_drag_update_interval = 10;
+
+/**
+ * @brief Undecorated window that shows the drag image centred on the cursor, like the reference's drag image dialog.
+ */
+class c_drag_image_window : public QWidget
+{
+public:
+    /**
+     * @brief Creates the hidden window.
+     */
+    c_drag_image_window()
+        : QWidget(nullptr, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowTransparentForInput |
+                               Qt::WindowDoesNotAcceptFocus | Qt::NoDropShadowWindowHint)
     {
-        auto* name = new QLabel(QString::fromLatin1(label), page);
-        name->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
-        auto* shortcut = new QLabel(QString::fromLatin1(keys), page);
-        shortcut->setStyleSheet(QStringLiteral("color: %1;").arg(pal.link.name()));
-        if (*keys)
-        {
-            grid->addWidget(name, row, 0, Qt::AlignRight);
-            grid->addWidget(shortcut, row, 1, Qt::AlignLeft);
-        }
-        else
-        {
-            grid->addWidget(name, row, 0, 1, 2, Qt::AlignCenter);
-        }
-        ++row;
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_ShowWithoutActivating);
+        setWindowOpacity(c_drag_window_opacity);
     }
-    auto* center = new QHBoxLayout();
-    center->addStretch(1);
-    center->addLayout(grid);
-    center->addStretch(1);
-    outer->addLayout(center);
-    outer->addStretch(1);
-    return page;
+
+    /**
+     * @brief Sets the shown image and resizes the window to it.
+     * @param image Drag image.
+     */
+    void set_image(const QPixmap& image)
+    {
+        if (image.cacheKey() == m_image.cacheKey())
+        {
+            return;
+        }
+        m_image = image;
+        resize(image.deviceIndependentSize().toSize());
+        update();
+    }
+
+protected:
+    /**
+     * @brief Paints the image.
+     * @param event Unused paint event.
+     */
+    void paintEvent(QPaintEvent* /*event*/) override
+    {
+        QPainter painter(this);
+        painter.drawPixmap(0, 0, m_image);
+    }
+
+private:
+    QPixmap m_image; ///< Shown image.
+};
+
+/**
+ * @brief Finds the editor split that contains a widget.
+ * @param widget Widget or nullptr.
+ * @return Split, or nullptr when the widget is not inside one.
+ */
+c_editor_split* split_containing(QWidget* widget)
+{
+    for (; widget; widget = widget->parentWidget())
+    {
+        if (auto* split = qobject_cast<c_editor_split*>(widget))
+        {
+            return split;
+        }
+    }
+    return nullptr;
 }
+
+} // namespace
 
 c_editor_area::c_editor_area(QWidget* parent) : c_island(parent)
 {
-    const palette_t& pal = get_palette();
     setAcceptDrops(true);
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 8);
     root->setSpacing(0);
+    m_host = new QWidget(this);
+    auto* host_layout = new QVBoxLayout(m_host);
+    host_layout->setContentsMargins(0, 0, 0, 0);
+    host_layout->setSpacing(0);
+    root->addWidget(m_host, 1);
+    m_current = create_split(m_host);
+    host_layout->addWidget(m_current);
 
-    m_tab_row = new QWidget(this);
-    m_tab_row->setFixedHeight(40);
-    auto* row = new QHBoxLayout(m_tab_row);
-    row->setContentsMargins(8, 4, 8, 0);
-    m_tabs = new QTabBar(m_tab_row);
-    m_tabs->setDocumentMode(true);
-    m_tabs->setExpanding(false);
-    m_tabs->setMovable(true);
-    m_tabs->setUsesScrollButtons(true);
-    m_tabs->setElideMode(Qt::ElideNone);
-    m_tabs->setDrawBase(false);
-    m_tabs->setIconSize(QSize(16, 16));
-    m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
-    // EditorTabs of the Islands theme: blue-40 fill / blue-60 border while the editor has focus,
-    // gray-30 / gray-50 otherwise (inactiveUnderlinedTab*). The file icon is a left tab button so the
-    // icon-text gap is IntelliJ's 4 px.
-    m_tabs->setStyleSheet(QStringLiteral(R"(
-        QTabBar { background: transparent; }
-        QTabBar::tab { background: transparent; color: %1; padding: 0px 4px 0px 0px; margin: 2px 2px 6px 0px;
-                       border: 1px solid transparent; border-radius: 6px; height: 26px; }
-        QTabBar::tab:selected { background: #26282C; border: 1px solid #40434A; }
-        QTabBar[active="true"]::tab:selected { background: #233558; border: 1px solid #2E4D89; }
-        QTabBar::tab:hover:!selected { background: %2; }
-        QTabBar::close-button { image: url(:/icons/close_small.svg); subcontrol-position: right; }
-        QTabBar::close-button:hover { background: rgba(255,255,255,23); border-radius: 3px; }
-        QTabBar QToolButton { background: %3; border: none; }
-    )")
-                              .arg(pal.text.name(), QStringLiteral("rgba(255,255,255,23)"), pal.island_bg.name()));
-    m_tabs->setProperty("active", false);
-    connect(qApp, &QApplication::focusChanged, m_tabs, [this](QWidget*, QWidget* now) {
-        if (!now)
-        {
-            return; // window deactivated: keep the state, like IntelliJ
-        }
-        const bool active = isAncestorOf(now);
-        if (active != m_tabs->property("active").toBool())
-        {
-            m_tabs->setProperty("active", active);
-            m_tabs->style()->unpolish(m_tabs);
-            m_tabs->style()->polish(m_tabs);
-            m_tabs->update();
-        }
-    });
-    row->addWidget(m_tabs, 1);
-    m_kebab = new c_flat_button(e_icon::dots_v, {}, e_button_style::ghost, m_tab_row);
-    m_kebab->setFixedSize(26, 26);
-    row->addWidget(m_kebab, 0, Qt::AlignVCenter);
-    root->addWidget(m_tab_row);
-    m_tab_row->hide();
-
-    m_stack = new QStackedWidget(this);
-    m_stack->addWidget(create_empty_page(m_stack));
-    root->addWidget(m_stack, 1);
-
-    connect(m_tabs, &QTabBar::currentChanged, this,
-            [this](int index)
+    connect(qApp, &QApplication::focusChanged, this,
+            [this](QWidget*, QWidget* now)
             {
-                c_code_editor* editor = nullptr;
-                if (index >= 0)
+                if (!now)
                 {
-                    editor = m_tabs->tabData(index).value<c_code_editor*>();
-                    // addTab() emits currentChanged before the tab data is set; open_file() re-emits later.
-                    if (!editor)
+                    return; // Window deactivated: keep the state, like the reference.
+                }
+                for (c_editor_split* split : m_splits)
+                {
+                    const bool active = split->isAncestorOf(now);
+                    split->set_active(active);
+                    if (active)
                     {
-                        return;
+                        set_current_split(split);
                     }
-                    m_stack->setCurrentWidget(editor);
-                    editor->setFocus();
-                    const QTextCursor cursor = editor->textCursor();
-                    emit caret_moved(cursor.blockNumber() + 1, cursor.positionInBlock() + 1);
                 }
-                else
-                {
-                    m_stack->setCurrentIndex(0);
-                }
-                m_tab_row->setVisible(m_tabs->count() > 0);
-                emit current_editor_changed(editor);
             });
-    connect(m_tabs, &QTabBar::tabCloseRequested, this, [this](int index) { close_tab(index); });
-    connect(m_tabs, &QWidget::customContextMenuRequested, this, &c_editor_area::show_tab_menu);
-    connect(m_kebab, &QAbstractButton::clicked, this,
-            [this]() { show_tab_menu(m_tabs->mapFromGlobal(m_kebab->mapToGlobal(QPoint(0, m_kebab->height())))); });
 }
 
 c_code_editor* c_editor_area::open_file(const QString& path)
 {
-    const QString absolute = QFileInfo(path).absoluteFilePath();
-    m_recent.removeAll(absolute);
-    m_recent.prepend(absolute);
-    while (m_recent.size() > 30)
-    {
-        m_recent.removeLast();
-    }
-
-    for (int i = 0; i < m_tabs->count(); ++i)
-    {
-        auto* editor = m_tabs->tabData(i).value<c_code_editor*>();
-        if (editor->file_path() == absolute)
-        {
-            m_tabs->setCurrentIndex(i);
-            return editor;
-        }
-    }
-
-    auto* editor = new c_code_editor(m_stack);
-    if (!editor->load_file(absolute))
-    {
-        delete editor;
-        return nullptr;
-    }
-    editor->set_line_numbers_visible(m_line_numbers);
-    if (m_zoom != 0)
-    {
-        editor->zoom(m_zoom);
-    }
-    m_stack->addWidget(editor);
-    emit editor_created(editor);
-
-    connect(editor, &c_code_editor::caret_moved, this,
-            [this, editor](int line, int column)
-            {
-                if (editor == current_editor())
-                {
-                    emit caret_moved(line, column);
-                }
-            });
-    connect(editor, &c_code_editor::context_menu_requested, this, &c_editor_area::editor_context_menu_requested);
-    connect(editor, &c_code_editor::run_marker_clicked, this,
-            [this, editor](const QPoint& pos) { emit run_marker_clicked(editor->file_path(), pos); });
-    connect(editor->document(), &QTextDocument::modificationChanged, this,
-            [this, editor]() { update_tab_title(editor); });
-
-    const QFileInfo info(absolute);
-    const int index = m_tabs->addTab(info.fileName());
-    if (editor_options_t::current().tab_show_icon)
-    {
-        // Measured in IntelliJ: icon 8 px inside the tab border, title 4 px after the icon.
-        auto* icon = new QLabel(m_tabs);
-        QPixmap pixmap(52, 32);
-        pixmap.setDevicePixelRatio(2.0);
-        pixmap.fill(Qt::transparent);
-        {
-            QPainter painter(&pixmap);
-            c_icon_painter::file_icon(info.fileName()).paint(&painter, QRect(9, 0, 16, 16));
-        }
-        icon->setPixmap(pixmap);
-        icon->setFixedSize(24, 16);
-        icon->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        icon->setAttribute(Qt::WA_TransparentForMouseEvents);
-        icon->setStyleSheet(QStringLiteral("background: transparent;"));
-        m_tabs->setTabButton(index, QTabBar::LeftSide, icon);
-    }
-    m_tabs->setTabData(index, QVariant::fromValue(editor));
-    m_tabs->setTabToolTip(index, absolute);
-
-    auto* close = new c_flat_button(e_icon::close_small, {}, e_button_style::ghost, m_tabs);
-    close->setFixedSize(18, 18);
-    close->set_icon_color(get_palette().text_muted);
-    connect(close, &QAbstractButton::clicked, this,
-            [this, editor]()
-            {
-                for (int i = 0; i < m_tabs->count(); ++i)
-                {
-                    if (m_tabs->tabData(i).value<c_code_editor*>() == editor)
-                    {
-                        close_tab(i);
-                    }
-                }
-            });
-    m_tabs->setTabButton(index, QTabBar::RightSide, close);
-    update_tab_title(editor);
-    if (m_tabs->currentIndex() == index)
-    {
-        emit m_tabs->currentChanged(index);
-    }
-    else
-    {
-        m_tabs->setCurrentIndex(index);
-    }
-    m_tab_row->show();
-    enforce_tab_limit();
-    return editor;
+    return open_in(m_current, QFileInfo(path).absoluteFilePath(), -1, true);
 }
 
 c_code_editor* c_editor_area::current_editor() const
 {
-    const int index = m_tabs->currentIndex();
-    return index >= 0 ? m_tabs->tabData(index).value<c_code_editor*>() : nullptr;
+    return m_current ? m_current->current_editor() : nullptr;
 }
 
 QList<c_code_editor*> c_editor_area::editors() const
 {
     QList<c_code_editor*> list;
-    for (int i = 0; i < m_tabs->count(); ++i)
+    for (const c_editor_split* split : m_splits)
     {
-        list << m_tabs->tabData(i).value<c_code_editor*>();
+        for (int i = 0; i < split->count(); ++i)
+        {
+            list << split->editor_at(i);
+        }
     }
     return list;
 }
@@ -306,12 +189,20 @@ int c_editor_area::save_all()
 
 bool c_editor_area::close_tab(int index)
 {
-    if (index < 0 || index >= m_tabs->count())
+    c_code_editor* editor = editors().value(index);
+    return editor && close_editor(editor);
+}
+
+bool c_editor_area::close_editor(c_code_editor* editor)
+{
+    c_editor_split* split = split_of(editor);
+    if (!split)
     {
         return false;
     }
-    auto* editor = m_tabs->tabData(index).value<c_code_editor*>();
-    if (editor->document()->isModified())
+    // Another view of the same file keeps the document alive, so only the last view asks to save.
+    c_code_editor* twin = twin_of(editor);
+    if (!twin && editor->document()->isModified())
     {
         const auto answer = QMessageBox::question(
             this, tr("Save Changes"), tr("Save changes to %1?").arg(QFileInfo(editor->file_path()).fileName()),
@@ -325,23 +216,22 @@ bool c_editor_area::close_tab(int index)
             emit file_saved(editor->file_path());
         }
     }
-    m_tabs->removeTab(index);
-    m_stack->removeWidget(editor);
-    editor->deleteLater();
-    if (m_tabs->count() == 0)
+    split->take_editor(editor);
+    if (twin)
     {
-        m_stack->setCurrentIndex(0);
-        m_tab_row->hide();
-        emit current_editor_changed(nullptr);
+        editor->document()->setParent(twin);
     }
+    editor->deleteLater();
+    remove_empty_splits();
     return true;
 }
 
 bool c_editor_area::close_all()
 {
-    while (m_tabs->count() > 0)
+    const QList<c_code_editor*> all = editors();
+    for (auto it = all.rbegin(); it != all.rend(); ++it)
     {
-        if (!close_tab(m_tabs->count() - 1))
+        if (!close_editor(*it))
         {
             return false;
         }
@@ -351,10 +241,10 @@ bool c_editor_area::close_all()
 
 void c_editor_area::cycle_tab(bool forward)
 {
-    const int count = m_tabs->count();
+    const int count = m_current ? m_current->count() : 0;
     if (count > 1)
     {
-        m_tabs->setCurrentIndex((m_tabs->currentIndex() + (forward ? 1 : count - 1)) % count);
+        m_current->set_current((m_current->tab_bar()->currentIndex() + (forward ? 1 : count - 1)) % count);
     }
 }
 
@@ -365,12 +255,15 @@ QStringList c_editor_area::recent_files() const
 
 void c_editor_area::reload_from_disk()
 {
+    // Views that share a document reload it once.
+    QSet<const QTextDocument*> reloaded;
     for (c_code_editor* editor : editors())
     {
-        if (editor->document()->isModified())
+        if (editor->document()->isModified() || reloaded.contains(editor->document()))
         {
             continue;
         }
+        reloaded.insert(editor->document());
         const int position = editor->textCursor().position();
         editor->load_file(editor->file_path());
         QTextCursor cursor = editor->textCursor();
@@ -400,17 +293,21 @@ void c_editor_area::apply_options()
 
 void c_editor_area::enforce_tab_limit()
 {
-    // Settings › Editor › Editor Tabs › Tab limit: close the oldest unmodified tabs (never the current one).
+    // Settings › Editor › Editor Tabs › Tab limit, per split like the reference: close the oldest unmodified
+    // tabs (never the current one).
     const int limit = qMax(1, editor_options_t::current().tab_limit);
-    for (int i = 0; m_tabs->count() > limit && i < m_tabs->count();)
+    for (c_editor_split* split : QList<c_editor_split*>(m_splits))
     {
-        auto* editor = m_tabs->tabData(i).value<c_code_editor*>();
-        if (i != m_tabs->currentIndex() && editor && !editor->document()->isModified())
+        for (int i = 0; split->count() > limit && i < split->count();)
         {
-            close_tab(i);
-            continue;
+            c_code_editor* editor = split->editor_at(i);
+            if (i != split->tab_bar()->currentIndex() && editor && !editor->document()->isModified())
+            {
+                close_editor(editor);
+                continue;
+            }
+            ++i;
         }
-        ++i;
     }
 }
 
@@ -430,8 +327,11 @@ bool c_editor_area::line_numbers_visible() const
 
 void c_editor_area::insert_top_widget(QWidget* widget)
 {
-    auto* box = static_cast<QVBoxLayout*>(layout());
-    box->insertWidget(1, widget);
+    m_top_widget = widget;
+    if (m_current)
+    {
+        m_current->set_top_widget(widget);
+    }
 }
 
 void c_editor_area::dragEnterEvent(QDragEnterEvent* event)
@@ -455,63 +355,472 @@ void c_editor_area::dropEvent(QDropEvent* event)
 
 void c_editor_area::update_tab_title(c_code_editor* editor)
 {
-    for (int i = 0; i < m_tabs->count(); ++i)
+    if (c_editor_split* split = split_of(editor))
     {
-        if (m_tabs->tabData(i).value<c_code_editor*>() != editor)
-        {
-            continue;
-        }
-        const editor_options_t& o = editor_options_t::current();
-        const QFileInfo info(editor->file_path());
-        const QString name = o.tab_show_extension || info.completeBaseName().isEmpty() ? info.fileName()
-                                                                                       : info.completeBaseName();
-        // Settings › Editor › Editor Tabs › Mark modified.
-        m_tabs->setTabText(i, o.tab_mark_modified && editor->document()->isModified() ? QLatin1Char('*') + name : name);
+        split->update_tab_title(editor);
     }
 }
 
-void c_editor_area::show_tab_menu(const QPoint& pos)
+c_editor_split* c_editor_area::create_split(QWidget* parent)
 {
-    const int index = m_tabs->tabAt(pos) >= 0 ? m_tabs->tabAt(pos) : m_tabs->currentIndex();
-    QMenu menu(this);
-    QAction* close = menu.addAction(tr("Close\tCtrl+F4"));
-    QAction* others = menu.addAction(tr("Close Other Tabs"));
-    QAction* all = menu.addAction(tr("Close All Tabs"));
-    menu.addSeparator();
-    QAction* copy_path = menu.addAction(tr("Copy Path"));
-    close->setEnabled(index >= 0);
-    others->setEnabled(m_tabs->count() > 1);
-    all->setEnabled(m_tabs->count() > 0);
-    copy_path->setEnabled(index >= 0);
+    auto* split = new c_editor_split(this, parent);
+    m_splits << split;
+    return split;
+}
 
-    QAction* chosen = menu.exec(m_tabs->mapToGlobal(pos));
-    if (!chosen)
+c_code_editor* c_editor_area::create_editor(const QString& path, c_code_editor* share_with)
+{
+    auto* editor = new c_code_editor(this);
+    editor->hide();
+    if (share_with)
+    {
+        editor->share_document(share_with);
+    }
+    else if (!editor->load_file(path))
+    {
+        delete editor;
+        return nullptr;
+    }
+    editor->set_line_numbers_visible(m_line_numbers);
+    if (m_zoom != 0)
+    {
+        editor->zoom(m_zoom);
+    }
+
+    connect(editor, &c_code_editor::caret_moved, this,
+            [this, editor](int line, int column)
+            {
+                if (editor == current_editor())
+                {
+                    emit caret_moved(line, column);
+                }
+            });
+    connect(editor, &c_code_editor::context_menu_requested, this, &c_editor_area::editor_context_menu_requested);
+    connect(editor, &c_code_editor::run_marker_clicked, this,
+            [this, editor](const QPoint& pos) { emit run_marker_clicked(editor->file_path(), pos); });
+    connect(editor->document(), &QTextDocument::modificationChanged, editor,
+            [this, editor]() { update_tab_title(editor); });
+    // A second view of an open file shares the first view's document, which already has code insight attached.
+    if (!share_with)
+    {
+        emit editor_created(editor);
+    }
+    return editor;
+}
+
+c_code_editor* c_editor_area::open_in(c_editor_split* split, const QString& path, int index, bool use_open_split)
+{
+    m_recent.removeAll(path);
+    m_recent.prepend(path);
+    while (m_recent.size() > 30)
+    {
+        m_recent.removeLast();
+    }
+
+    if (const int existing = split->index_of_path(path); existing >= 0)
+    {
+        set_current_split(split);
+        split->set_current(existing);
+        return split->editor_at(existing);
+    }
+    c_code_editor* other = nullptr;
+    for (c_editor_split* candidate : m_splits)
+    {
+        if (const int existing = candidate->index_of_path(path); existing >= 0)
+        {
+            other = candidate->editor_at(existing);
+            if (use_open_split)
+            {
+                set_current_split(candidate);
+                candidate->set_current(existing);
+                other->activateWindow();
+                return other;
+            }
+            break;
+        }
+    }
+
+    c_code_editor* editor = create_editor(path, other);
+    if (!editor)
+    {
+        return nullptr;
+    }
+    set_current_split(split);
+    split->insert_editor(editor, index);
+    enforce_tab_limit();
+    return editor;
+}
+
+c_editor_split* c_editor_area::split_of(const c_code_editor* editor) const
+{
+    for (c_editor_split* split : m_splits)
+    {
+        if (split->index_of(editor) >= 0)
+        {
+            return split;
+        }
+    }
+    return nullptr;
+}
+
+c_code_editor* c_editor_area::twin_of(const c_code_editor* editor) const
+{
+    for (c_code_editor* other : editors())
+    {
+        if (other != editor && other->document() == editor->document())
+        {
+            return other;
+        }
+    }
+    return nullptr;
+}
+
+void c_editor_area::set_current_split(c_editor_split* split)
+{
+    if (!split || split == m_current)
     {
         return;
     }
-    if (chosen == close)
+    m_current = split;
+    split->set_top_widget(m_top_widget);
+    c_code_editor* editor = split->current_editor();
+    emit current_editor_changed(editor);
+    if (editor)
     {
-        close_tab(index);
+        const QTextCursor cursor = editor->textCursor();
+        emit caret_moved(cursor.blockNumber() + 1, cursor.positionInBlock() + 1);
     }
-    else if (chosen == all)
+}
+
+c_editor_split* c_editor_area::split_at(c_editor_split* target, e_drop_zone zone)
+{
+    const Qt::Orientation orientation =
+        zone == e_drop_zone::left || zone == e_drop_zone::right ? Qt::Horizontal : Qt::Vertical;
+    const bool after = zone == e_drop_zone::right || zone == e_drop_zone::bottom;
+    c_editor_split* fresh = create_split(nullptr);
+    auto* parent = qobject_cast<QSplitter*>(target->parentWidget());
+    if (parent && parent->orientation() == orientation)
     {
-        close_all();
+        // Same direction as the enclosing splitter: halve the target and insert the new split next to it.
+        const int index = parent->indexOf(target);
+        QList<int> sizes = parent->sizes();
+        const int half = sizes[index] / 2;
+        sizes[index] -= half;
+        sizes.insert(after ? index + 1 : index, half);
+        parent->insertWidget(after ? index + 1 : index, fresh);
+        parent->setSizes(sizes);
     }
-    else if (chosen == copy_path)
+    else
     {
-        QGuiApplication::clipboard()->setText(m_tabs->tabData(index).value<c_code_editor*>()->file_path());
+        const int extent = orientation == Qt::Horizontal ? target->width() : target->height();
+        auto* splitter = new QSplitter(orientation);
+        splitter->setChildrenCollapsible(false);
+        splitter->setHandleWidth(1);
+        splitter->setStyleSheet(
+            QStringLiteral("QSplitter::handle { background: %1; }").arg(get_palette().separator.name()));
+        replace_node(target, splitter);
+        splitter->addWidget(after ? target : fresh);
+        splitter->addWidget(after ? fresh : target);
+        target->show();
+        splitter->setSizes({ extent / 2, extent - extent / 2 });
     }
-    else if (chosen == others)
+    fresh->show();
+    return fresh;
+}
+
+void c_editor_area::replace_node(QWidget* old, QWidget* replacement)
+{
+    QWidget* parent = old->parentWidget();
+    if (auto* splitter = qobject_cast<QSplitter*>(parent))
     {
-        c_code_editor* keep = m_tabs->tabData(index).value<c_code_editor*>();
-        for (int i = m_tabs->count() - 1; i >= 0; --i)
+        const QList<int> sizes = splitter->sizes();
+        splitter->replaceWidget(splitter->indexOf(old), replacement);
+        splitter->setSizes(sizes);
+    }
+    else if (parent && parent->layout())
+    {
+        delete parent->layout()->replaceWidget(old, replacement);
+    }
+    replacement->show();
+}
+
+void c_editor_area::remove_empty_splits()
+{
+    // Splits disappear when their last tab leaves, like the reference; the main window keeps its last split
+    // for the empty state. Nothing is removed while a tab drag runs because the dragged tab bar is on the stack.
+    if (m_drag.active)
+    {
+        return;
+    }
+    for (c_editor_split* split : QList<c_editor_split*>(m_splits))
+    {
+        QWidget* parent = split->parentWidget();
+        auto* splitter = qobject_cast<QSplitter*>(parent);
+        auto* floating = qobject_cast<c_editor_window*>(parent);
+        if (split->count() > 0 || (!splitter && !floating))
         {
-            if (m_tabs->tabData(i).value<c_code_editor*>() != keep)
+            continue;
+        }
+        m_splits.removeOne(split);
+        if (m_top_widget && m_top_widget->parentWidget() == split)
+        {
+            m_top_widget->hide();
+            m_top_widget->setParent(this);
+        }
+        split->hide();
+        split->setParent(nullptr);
+        split->deleteLater();
+        if (splitter && splitter->count() == 1)
+        {
+            replace_node(splitter, splitter->widget(0));
+            splitter->hide();
+            splitter->deleteLater();
+        }
+        if (floating)
+        {
+            floating->hide();
+            floating->deleteLater();
+        }
+        if (m_current == split)
+        {
+            m_current = nullptr;
+        }
+    }
+    if (!m_current)
+    {
+        // Prefer a split of the main window, which always keeps one.
+        for (c_editor_split* split : m_splits)
+        {
+            if (split->window() == window())
             {
-                close_tab(i);
+                set_current_split(split);
+                break;
             }
         }
     }
+}
+
+void c_editor_area::move_editor(c_code_editor* editor, c_editor_split* to, int index, bool copy)
+{
+    c_editor_split* from = split_of(editor);
+    if (!from || !to)
+    {
+        return;
+    }
+    set_current_split(to);
+    if (from == to)
+    {
+        // Reordering inside one strip; a copy into the same split would be a duplicate tab, so it reorders too.
+        const int current = from->index_of(editor);
+        if (index >= 0 && index != current && index != current + 1)
+        {
+            from->tab_bar()->moveTab(current, index > current ? index - 1 : index);
+        }
+        from->set_current(from->index_of(editor));
+        return;
+    }
+    if (const int existing = to->index_of_path(editor->file_path()); existing >= 0)
+    {
+        // The target already shows the file (sharing the document): activate it and close the source view.
+        to->set_current(existing);
+        if (!copy)
+        {
+            close_editor(editor);
+        }
+    }
+    else if (copy)
+    {
+        to->insert_editor(create_editor(editor->file_path(), editor), index);
+    }
+    else
+    {
+        from->take_editor(editor);
+        to->insert_editor(editor, index);
+    }
+    remove_empty_splits();
+    enforce_tab_limit();
+}
+
+void c_editor_area::split_editor(c_code_editor* editor, e_drop_zone zone, bool copy)
+{
+    if (c_editor_split* from = split_of(editor))
+    {
+        move_editor(editor, split_at(from, zone), -1, copy);
+    }
+}
+
+void c_editor_area::start_tab_drag(c_editor_split* split, int index)
+{
+    c_code_editor* editor = split->editor_at(index);
+    if (!editor || m_drag.active)
+    {
+        return;
+    }
+    auto* mime = new QMimeData();
+    mime->setData(k_tab_mime, editor->file_path().toUtf8());
+    m_drag = { split, editor, false, true, split->tab_bar()->tabRect(index).width() };
+
+    // The reference shows a snapshot of the editor scaled to 220 px outside the editors, and the tab label while
+    // the cursor is over an editor split, both centred on the cursor in a slightly translucent window.
+    const QPixmap snapshot = editor->grab();
+    const QSize logical = snapshot.deviceIndependentSize().toSize();
+    if (!logical.isEmpty())
+    {
+        const qreal dpr = snapshot.devicePixelRatio();
+        const QSize scaled = logical.scaled(c_drag_preview_size, c_drag_preview_size, Qt::KeepAspectRatio);
+        m_drag_preview = snapshot.scaled(scaled * dpr, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        m_drag_preview.setDevicePixelRatio(dpr);
+    }
+    m_drag_label = split->tab_bar()->label_image(index);
+    if (!m_drag_window)
+    {
+        m_drag_window = new c_drag_image_window();
+        connect(this, &QObject::destroyed, m_drag_window, &QObject::deleteLater);
+    }
+    update_drag_image();
+    m_drag_window->show();
+    QTimer follow;
+    follow.setInterval(c_drag_update_interval);
+    connect(&follow, &QTimer::timeout, this, &c_editor_area::update_drag_image);
+    follow.start();
+
+    // The system drag only carries the data; its own image stays empty because the window above draws it.
+    auto* drag = new QDrag(split->tab_bar());
+    drag->setMimeData(mime);
+    QPixmap empty(1, 1);
+    empty.fill(Qt::transparent);
+    drag->setPixmap(empty);
+    drag->exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
+    follow.stop();
+    m_drag_window->hide();
+    m_drag_preview = QPixmap();
+    m_drag_label = QPixmap();
+    const tab_drag_t done = m_drag;
+    m_drag = {};
+    // Released outside every window of the application: the reference opens the tab in a new editor window.
+    if (!done.dropped && done.editor && !QApplication::topLevelAt(QCursor::pos()))
+    {
+        float_editor(done.editor, QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ControlModifier));
+    }
+    remove_empty_splits();
+}
+
+void c_editor_area::update_drag_image()
+{
+    if (!m_drag_window || !m_drag.active)
+    {
+        return;
+    }
+    const QPoint cursor = QCursor::pos();
+    QWidget* under = QApplication::widgetAt(cursor);
+    if (under && under->window() == m_drag_window)
+    {
+        under = nullptr;
+    }
+    auto* window = static_cast<c_drag_image_window*>(m_drag_window);
+    window->set_image(split_containing(under) ? m_drag_label : m_drag_preview);
+    window->move(cursor - QPoint(window->width() / 2, window->height() / 2));
+}
+
+bool c_editor_area::accepts_drop(const QMimeData* mime) const
+{
+    if (mime->hasFormat(k_tab_mime))
+    {
+        return true;
+    }
+    const QList<QUrl> urls = mime->urls();
+    return std::any_of(urls.begin(), urls.end(), [](const QUrl& url) { return url.isLocalFile(); });
+}
+
+e_drop_zone c_editor_area::drop_zone(c_editor_split* split, const QPoint& pos, const QMimeData* mime, bool copy) const
+{
+    const e_drop_zone zone = split->zone_at(pos);
+    if (!mime->hasFormat(k_tab_mime) || !m_drag.active || !m_drag.editor)
+    {
+        return zone;
+    }
+    // Dropping a tab back onto its own editor changes nothing, and splitting off the only tab of a split
+    // would leave an empty split behind.
+    if (m_drag.source == split &&
+        (zone == e_drop_zone::center || (zone != e_drop_zone::tabs && split->count() == 1 && !copy)))
+    {
+        return e_drop_zone::none;
+    }
+    return zone;
+}
+
+void c_editor_area::drop(c_editor_split* split, e_drop_zone zone, int index, const QMimeData* mime, bool copy)
+{
+    c_editor_split* target = split;
+    if (zone != e_drop_zone::tabs && zone != e_drop_zone::center)
+    {
+        target = split_at(split, zone);
+    }
+    if (zone != e_drop_zone::tabs)
+    {
+        index = -1;
+    }
+    if (mime->hasFormat(k_tab_mime) && m_drag.active && m_drag.editor)
+    {
+        m_drag.dropped = true;
+        move_editor(m_drag.editor, target, index, copy);
+        return;
+    }
+    // Files from the project view or other applications (or a tab of another TS IDE instance).
+    QStringList paths;
+    if (mime->hasFormat(k_tab_mime))
+    {
+        paths << QString::fromUtf8(mime->data(k_tab_mime));
+    }
+    for (const QUrl& url : mime->urls())
+    {
+        if (url.isLocalFile())
+        {
+            paths << url.toLocalFile();
+        }
+    }
+    for (const QString& path : paths)
+    {
+        const QFileInfo info(path);
+        if (info.isFile() && open_in(target, info.absoluteFilePath(), index, false) && index >= 0)
+        {
+            ++index;
+        }
+    }
+    remove_empty_splits();
+}
+
+void c_editor_area::float_editor(c_code_editor* editor, bool copy)
+{
+    c_editor_split* from = split_of(editor);
+    if (!from)
+    {
+        return;
+    }
+    auto* window = new c_editor_window(this);
+    c_editor_split* split = create_split(window);
+    window->set_root(split);
+    window->setWindowTitle(QFileInfo(editor->file_path()).fileName());
+    window->resize(from->size());
+    window->move(QCursor::pos() - QPoint(40, 20));
+    window->show();
+    move_editor(editor, split, -1, copy);
+    window->activateWindow();
+}
+
+bool c_editor_area::close_window(c_editor_window* window)
+{
+    for (c_editor_split* split : QList<c_editor_split*>(m_splits))
+    {
+        while (split->window() == window && split->count() > 0)
+        {
+            if (!close_editor(split->editor_at(split->count() - 1)))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 } // namespace ts_ide

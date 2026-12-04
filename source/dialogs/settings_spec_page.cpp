@@ -131,7 +131,7 @@ struct builder_t
         }
         if (s.startsWith(QLatin1Char('@')) && s.endsWith(QLatin1Char('@')))
         {
-            auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:#548AF7;text-decoration:none\">%1</a>")
+            auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">%1</a>")
                                      .arg(s.mid(1, s.size() - 2).toHtmlEscaped()));
             l->setCursor(Qt::PointingHandCursor);
             return l;

@@ -179,6 +179,38 @@ public:
     /** @brief Draws the Bold: section of the Font preview with the bold weight. */
     void set_bold_section(bool on) { m_bold_section = on; refresh_look(); }
 
+    /**
+     * @brief Takes the current text as the applied state; later changes are highlighted against it.
+     */
+    void mark_applied();
+
+    /**
+     * @brief Draws spaces as dim dots and tabs as arrows (Code Style previews).
+     * @param on True shows the whitespace.
+     */
+    void set_show_whitespace(bool on)
+    {
+        m_show_whitespace = on;
+        viewport()->update();
+    }
+
+    /**
+     * @brief Draws the right-margin guide.
+     * @param column Guide column (0 = none).
+     */
+    void set_right_margin(int column)
+    {
+        m_right_margin = column;
+        viewport()->update();
+    }
+
+protected:
+    /**
+     * @brief Paints the text, then the whitespace marks and the right-margin guide on top.
+     * @param event Paint event.
+     */
+    void paintEvent(QPaintEvent* event) override;
+
 private:
     /** @brief Applies font, colours, line height and extra selections. */
     void refresh_look();
@@ -188,6 +220,9 @@ private:
     QList<int> m_changed_lines; ///< Lines highlighted as changed.
     int m_tab_width = 4;        ///< Tab stop in columns.
     bool m_bold_section = false;
+    bool m_show_whitespace = false; ///< Whitespace dots.
+    int m_right_margin = 0;         ///< Right-margin column (0 = none).
+    QString m_applied;              ///< Text of the applied options (changed lines are marked against it).
 };
 
 /**

@@ -20,6 +20,7 @@ c_tool_window::c_tool_window(const QString& title, bool title_chevron, QWidget* 
     m_root->setSpacing(0);
 
     auto* header_widget = new QWidget(this);
+    m_header_widget = header_widget;
     header_widget->setFixedHeight(41);
     m_header = new QHBoxLayout(header_widget);
     m_header->setContentsMargins(4, 6, 8, 3);
@@ -157,6 +158,11 @@ c_flat_button* c_tool_window::kebab_button() const
 c_flat_button* c_tool_window::title_button() const
 {
     return m_title;
+}
+
+QWidget* c_tool_window::header_widget() const
+{
+    return m_header_widget;
 }
 
 } // namespace ts_ide

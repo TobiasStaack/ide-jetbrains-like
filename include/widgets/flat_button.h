@@ -66,6 +66,17 @@ public:
     void set_hover_color(const QColor& color);
 
     /**
+     * @brief Marks a checked toggle as belonging to the focused tool window; only then is it painted blue.
+     * @param active True while the tool window holds the focus.
+     */
+    void set_tool_active(bool active);
+
+    /**
+     * @brief Drops a stale hover state (e.g. after a drag that grabbed the mouse and suppressed the leave event).
+     */
+    void clear_hover();
+
+    /**
      * @brief Sets the left/right padding.
      * @param padding Horizontal padding in pixels.
      */
@@ -126,6 +137,12 @@ protected:
      */
     void leaveEvent(QEvent* event) override;
 
+    /**
+     * @brief Repaints a checked toggle when its window gains or loses activation.
+     * @param event Change event.
+     */
+    void changeEvent(QEvent* event) override;
+
 private:
     e_icon m_icon;                ///< Leading icon.
     e_button_style m_style;       ///< Visual variant.
@@ -140,6 +157,7 @@ private:
     int m_padding = 10;           ///< Horizontal padding.
     bool m_hovered = false;       ///< True while the mouse is over the button.
     QColor m_hover_color;         ///< Hover override (invalid = palette).
+    bool m_tool_active = false;   ///< The tool window of this stripe button holds the focus.
 };
 
 } // namespace ts_ide

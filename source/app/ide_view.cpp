@@ -3,6 +3,7 @@
  * @brief Implementation of c_ide_view.
  */
 #include "app/ide_view.h"
+#include "app/tool_window_layout.h"
 #include "views/usages_view.h"
 #include "lsp/lsp_manager.h"
 #include "lsp/code_insight.h"
@@ -67,32 +68,6 @@ namespace
 {
 
 /**
- * @brief Index of each bottom tool window inside the bottom stack.
- * @param tool Tool window.
- * @return Stack index.
- */
-int bottom_index(e_tool_window tool)
-{
-    switch (tool)
-    {
-    case e_tool_window::run:
-        return 0;
-    case e_tool_window::terminal:
-        return 1;
-    case e_tool_window::problems:
-        return 2;
-    case e_tool_window::git:
-        return 3;
-    case e_tool_window::find:
-        return 4;
-    case e_tool_window::cmake:
-        return 5;
-    default:
-        return -1;
-    }
-}
-
-/**
  * @brief Copies a file or directory recursively.
  * @param from Source.
  * @param to   Destination (must not exist).
@@ -135,36 +110,27 @@ c_ide_view::c_ide_view(c_status_bar* status_bar, QWidget* parent) : QWidget(pare
     build_tool_windows();
     build_tool_strips();
 
-    // Splitter layout: [left column | editor | notifications] over [bottom panel].
-    m_left_column = new QSplitter(Qt::Vertical, this);
-    m_left_column->setHandleWidth(5);
-    m_left_column->addWidget(m_left_top);
-    m_left_column->addWidget(m_structure_window);
-    m_left_column->setChildrenCollapsible(false);
-    m_structure_window->hide();
-
+    // Splitter layout: [left area | editor | right area] over [bottom area].
     m_horizontal = new QSplitter(Qt::Horizontal, this);
     m_horizontal->setHandleWidth(5);
     m_horizontal->setChildrenCollapsible(false);
-    m_horizontal->addWidget(m_left_column);
+    m_horizontal->addWidget(m_layout->left_area());
     m_horizontal->addWidget(m_editors);
-    m_horizontal->addWidget(m_notify_window);
+    m_horizontal->addWidget(m_layout->right_area());
     m_horizontal->setStretchFactor(1, 1);
     m_horizontal->setSizes({ 455, 900, 300 });
-    m_notify_window->hide();
 
     m_vertical = new QSplitter(Qt::Vertical, this);
     m_vertical->setHandleWidth(5);
     m_vertical->setChildrenCollapsible(false);
     m_vertical->addWidget(m_horizontal);
-    m_vertical->addWidget(m_bottom);
+    m_vertical->addWidget(m_layout->bottom_area());
     m_vertical->setStretchFactor(0, 1);
     m_vertical->setSizes({ 640, 320 });
-    m_bottom->hide();
 
-    root->addWidget(m_left_strip);
+    root->addWidget(m_layout->left_stripe());
     root->addWidget(m_vertical, 1);
-    root->addWidget(m_right_strip);
+    root->addWidget(m_layout->right_stripe());
 
     connect_services();
     apply_settings(m_settings);
@@ -205,29 +171,39 @@ void c_ide_view::build_tool_windows()
             });
     connect(expand, &QAbstractButton::clicked, m_tree, &c_project_view::expand_all_nodes);
     connect(collapse, &QAbstractButton::clicked, m_tree, &c_project_view::collapse_all_nodes);
-    connect(m_project_window, &c_tool_window::hide_requested, this,
-            [this]() { activate_tool(e_tool_window::project, true); });
     connect(m_tree, &c_project_view::file_activated, this, [this](const QString& path) { open_file(path); });
     connect(m_tree, &c_project_view::context_menu_requested, this, &c_ide_view::show_tree_menu);
+    connect(m_tree, &c_project_view::files_transferred, m_git, &c_git_service::refresh);
+    connect(m_tree, &c_project_view::paths_moved, this,
+            [this](const QHash<QString, QString>& moves)
+            {
+                // Open editors follow files moved in the Project tree, including files inside moved folders.
+                for (c_code_editor* editor : m_editors->editors())
+                {
+                    const QString path = editor->file_path();
+                    for (auto it = moves.constBegin(); it != moves.constEnd(); ++it)
+                    {
+                        if (path == it.key() || path.startsWith(it.key() + QLatin1Char('/')))
+                        {
+                            editor->set_file_path(it.value() + path.mid(it.key().size()));
+                            // The editor area refreshes the tab title on this signal.
+                            emit editor->document()->modificationChanged(editor->document()->isModified());
+                            break;
+                        }
+                    }
+                }
+            });
 
     // --- Commit ---
     m_commit_window = new c_tool_window(tr("Commit"), false, this);
     m_commit = new c_commit_view(m_git, m_commit_window);
     m_commit_window->set_content(m_commit);
-    connect(m_commit_window, &c_tool_window::hide_requested, this,
-            [this]() { activate_tool(e_tool_window::commit, true); });
     connect(m_commit, &c_commit_view::open_file_requested, this, [this](const QString& path) { open_file(path); });
-
-    m_left_top = new QStackedWidget(this);
-    m_left_top->addWidget(m_project_window);
-    m_left_top->addWidget(m_commit_window);
 
     // --- Structure ---
     m_structure_window = new c_tool_window(tr("Structure"), false, this);
     m_structure = new c_structure_view(m_structure_window);
     m_structure_window->set_content(m_structure);
-    connect(m_structure_window, &c_tool_window::hide_requested, this,
-            [this]() { activate_tool(e_tool_window::structure, true); });
 
     // --- Run: one tab per session, like IntelliJ's Run tool window ---
     m_run_window = new c_tool_window(tr("Run"), false, this);
@@ -280,8 +256,7 @@ void c_ide_view::build_tool_windows()
                 }
                 if (m_run_tabs->count() == 0)
                 {
-                    m_bottom->hide();
-                    sync_strip_buttons();
+                    m_layout->hide_tool(static_cast<int>(e_tool_window::run));
                 }
             });
 
@@ -440,23 +415,6 @@ void c_ide_view::build_tool_windows()
     connect(m_usages, &c_usages_view::location_activated, this,
             [this](const QString& path, int line, int column) { open_file(path, line, column); });
 
-    for (c_tool_window* window : { m_run_window, m_terminal_window, m_problems_window, m_git_window, m_find_window })
-    {
-        connect(window, &c_tool_window::hide_requested, this,
-                [this]()
-                {
-                    m_bottom->hide();
-                    sync_strip_buttons();
-                });
-    }
-
-    m_bottom = new QStackedWidget(this);
-    m_bottom->addWidget(m_run_window);
-    m_bottom->addWidget(m_terminal_window);
-    m_bottom->addWidget(m_problems_window);
-    m_bottom->addWidget(m_git_window);
-    m_bottom->addWidget(m_find_window);
-
     // --- CMake (one console per profile, like the reference) ---
     m_cmake_window = new c_tool_window(tr("CMake"), false, this);
     auto* cmake_view = new c_cmake_tool_window(m_cmake, m_cmake_window);
@@ -476,20 +434,13 @@ void c_ide_view::build_tool_windows()
     connect(m_cmake, &c_cmake_service::configure_started, this,
             [this]()
             {
-                if (!m_bottom->isVisible())
+                if (!m_layout->is_slot_busy(static_cast<int>(e_tool_window::cmake)))
                 {
                     activate_tool(e_tool_window::cmake);
                 }
             });
     connect(m_cmake, &c_cmake_service::profiles_changed, this, [this]() { publish_selection(); });
     connect(m_cmake, &c_cmake_service::notification, this, [this](const QString& text, bool error) { notify(text, error); });
-    connect(m_cmake_window, &c_tool_window::hide_requested, this,
-            [this]()
-            {
-                m_bottom->hide();
-                sync_strip_buttons();
-            });
-    m_bottom->addWidget(m_cmake_window);
 
     // Targets for run configurations come from the CMake File API; macros for argument fields.
     c_run_configuration_store::set_cmake_target_provider(
@@ -543,8 +494,6 @@ void c_ide_view::build_tool_windows()
     m_notify_window->set_content(m_notifications);
     c_flat_button* clear_notifications = m_notify_window->add_action(e_icon::close_small, tr("Clear All"));
     connect(clear_notifications, &QAbstractButton::clicked, m_notifications, &QListWidget::clear);
-    connect(m_notify_window, &c_tool_window::hide_requested, this,
-            [this]() { activate_tool(e_tool_window::notifications, true); });
 
     // --- Editor ---
     m_editors = new c_editor_area(this);
@@ -660,44 +609,47 @@ void c_ide_view::build_tool_windows()
 
 void c_ide_view::build_tool_strips()
 {
-    // IntelliJ islands: left stripe ends 41 px from the window edge, right stripe is 40 px wide.
-    auto make_strip = [this](QWidget*& strip)
-    {
-        const bool left = &strip == &m_left_strip;
-        strip = new QWidget(this);
-        strip->setFixedWidth(left ? 36 : 34);
-        auto* layout = new QVBoxLayout(strip);
-        // Stripe buttons are centred 21 px from the window edge in IntelliJ.
-        layout->setContentsMargins(left ? 5 : 2, 2, left ? 1 : 2, 8);
-        layout->setSpacing(6);
-        return layout;
-    };
-    auto add_button = [this](QVBoxLayout* layout, e_tool_window tool, e_icon icon, const QString& tip)
+    m_layout = new c_tool_window_layout(this);
+    connect(m_layout, &c_tool_window_layout::changed, this, &c_ide_view::sync_strip_buttons);
+
+    auto add_tool = [this](e_tool_window tool, const QString& key, c_tool_window* window, e_tool_slot slot, e_icon icon,
+                           const QString& tip)
     {
         auto* button = new c_flat_button(icon, {}, e_button_style::toggle, this);
         button->setFixedSize(30, 30);
-        button->set_icon_size(20); // IntelliJ stripe icons are the 20x20 variants
-        button->set_hover_color(QColor(255, 255, 255, 41)); // measured: stripe hover is ~16 % white
+        button->set_icon_size(20);                          // The reference stripe icons are the 20x20 variants.
         button->setToolTip(tip);
         button->setCheckable(true);
-        layout->addWidget(button);
         m_strip_buttons.insert(static_cast<int>(tool), button);
         connect(button, &QAbstractButton::clicked, this, [this, tool]() { activate_tool(tool, true); });
-        return button;
+        m_layout->add_tool(static_cast<int>(tool), key, window, button, slot);
     };
 
-    QVBoxLayout* left = make_strip(m_left_strip);
-    add_button(left, e_tool_window::project, e_icon::folder, tr("Project (Alt+1)"));
-    add_button(left, e_tool_window::commit, e_icon::check, tr("Commit (Alt+0)"));
-    auto* separator = new QWidget(m_left_strip);
-    separator->setFixedSize(30, 1);
-    separator->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().separator.name()));
-    left->addWidget(separator);
-    add_button(left, e_tool_window::structure, e_icon::structure, tr("Structure (Alt+7)"));
-    auto* more = new c_flat_button(e_icon::dots_h, {}, e_button_style::ghost, m_left_strip);
+    add_tool(e_tool_window::project, QStringLiteral("project"), m_project_window, e_tool_slot::left, e_icon::folder,
+             tr("Project (Alt+1)"));
+    add_tool(e_tool_window::commit, QStringLiteral("commit"), m_commit_window, e_tool_slot::left, e_icon::check,
+             tr("Commit (Alt+0)"));
+    add_tool(e_tool_window::structure, QStringLiteral("structure"), m_structure_window, e_tool_slot::left_split,
+             e_icon::structure, tr("Structure (Alt+7)"));
+    add_tool(e_tool_window::find, QStringLiteral("find"), m_find_window, e_tool_slot::bottom, e_icon::search,
+             tr("Find (Alt+3)"));
+    add_tool(e_tool_window::run, QStringLiteral("run"), m_run_window, e_tool_slot::bottom, e_icon::services,
+             tr("Run (Alt+4)"));
+    add_tool(e_tool_window::terminal, QStringLiteral("terminal"), m_terminal_window, e_tool_slot::bottom,
+             e_icon::terminal, tr("Terminal (Alt+F12)"));
+    add_tool(e_tool_window::problems, QStringLiteral("problems"), m_problems_window, e_tool_slot::bottom,
+             e_icon::problems, tr("Problems (Alt+6)"));
+    add_tool(e_tool_window::git, QStringLiteral("git"), m_git_window, e_tool_slot::bottom, e_icon::branch,
+             tr("Git (Alt+9)"));
+    add_tool(e_tool_window::cmake, QStringLiteral("cmake"), m_cmake_window, e_tool_slot::bottom, e_icon::hammer,
+             tr("CMake"));
+    add_tool(e_tool_window::notifications, QStringLiteral("notifications"), m_notify_window, e_tool_slot::right,
+             e_icon::bell, tr("Notifications"));
+
+    auto* more = new c_flat_button(e_icon::dots_h, {}, e_button_style::ghost, m_layout->left_stripe());
     more->setFixedSize(30, 30);
     more->setToolTip(tr("More Tool Windows"));
-    left->addWidget(more);
+    m_layout->add_left_extra(more);
     connect(more, &QAbstractButton::clicked, this,
             [this, more]()
             {
@@ -708,17 +660,8 @@ void c_ide_view::build_tool_strips()
                                [this]() { activate_tool(e_tool_window::git); });
                 menu.exec(more->mapToGlobal(QPoint(more->width(), 0)));
             });
-    left->addStretch(1);
-    add_button(left, e_tool_window::find, e_icon::search, tr("Find (Alt+3)"));
-    add_button(left, e_tool_window::run, e_icon::services, tr("Run (Alt+4)"));
-    add_button(left, e_tool_window::terminal, e_icon::terminal, tr("Terminal (Alt+F12)"));
-    add_button(left, e_tool_window::problems, e_icon::problems, tr("Problems (Alt+6)"));
-    add_button(left, e_tool_window::git, e_icon::branch, tr("Git (Alt+9)"));
-    add_button(left, e_tool_window::cmake, e_icon::hammer, tr("CMake"));
 
-    QVBoxLayout* right = make_strip(m_right_strip);
-    add_button(right, e_tool_window::notifications, e_icon::bell, tr("Notifications"));
-    right->addStretch(1);
+    m_layout->restore();
 }
 
 void c_ide_view::connect_services()
@@ -763,8 +706,12 @@ void c_ide_view::open_project(const QString& root)
     }
 
     const bool has_project = !m_root.isEmpty();
-    m_left_column->setVisible(has_project);
-    if (has_project)
+    if (!has_project)
+    {
+        m_layout->hide_tool(static_cast<int>(e_tool_window::project));
+        m_layout->hide_tool(static_cast<int>(e_tool_window::commit));
+    }
+    else
     {
         activate_tool(e_tool_window::project);
     }
@@ -812,97 +759,42 @@ bool c_ide_view::is_enabled(e_menu_state state) const
 
 void c_ide_view::activate_tool(e_tool_window tool, bool toggle)
 {
+    const int id = static_cast<int>(tool);
+    if (toggle && m_layout->is_shown(id))
+    {
+        m_layout->hide_tool(id);
+        return;
+    }
+    m_layout->show_tool(id);
     switch (tool)
     {
-    case e_tool_window::project:
     case e_tool_window::commit:
-    {
-        c_tool_window* window = tool == e_tool_window::project ? m_project_window : m_commit_window;
-        const bool shown = m_left_top->isVisible() && m_left_top->currentWidget() == window;
-        if (shown && toggle)
-        {
-            m_left_top->hide();
-        }
-        else
-        {
-            m_left_column->show();
-            m_left_top->show();
-            m_left_top->setCurrentWidget(window);
-            if (tool == e_tool_window::commit)
-            {
-                m_git->refresh();
-            }
-        }
-        break;
-    }
-    case e_tool_window::structure:
-        if (m_structure_window->isVisible() && toggle)
-        {
-            m_structure_window->hide();
-        }
-        else
-        {
-            m_left_column->show();
-            m_structure_window->show();
-        }
+        m_git->refresh();
         break;
     case e_tool_window::notifications:
-        m_notify_window->setVisible(!(m_notify_window->isVisible() && toggle));
-        m_strip_buttons.value(static_cast<int>(e_tool_window::notifications))->set_badge(QColor());
+        m_strip_buttons.value(id)->set_badge(QColor());
+        break;
+    case e_tool_window::terminal:
+        if (m_terminals->count() == 0)
+        {
+            add_terminal(m_root);
+        }
+        static_cast<c_terminal_view*>(m_terminals->currentWidget())->focus_input();
+        break;
+    case e_tool_window::git:
+        m_git_log->reload();
         break;
     default:
-    {
-        const int index = bottom_index(tool);
-        const bool shown = m_bottom->isVisible() && m_bottom->currentIndex() == index;
-        if (shown && toggle)
-        {
-            m_bottom->hide();
-        }
-        else
-        {
-            m_bottom->setCurrentIndex(index);
-            m_bottom->show();
-            if (tool == e_tool_window::terminal)
-            {
-                if (m_terminals->count() == 0)
-                {
-                    add_terminal(m_root);
-                }
-                static_cast<c_terminal_view*>(m_terminals->currentWidget())->focus_input();
-            }
-            if (tool == e_tool_window::git)
-            {
-                m_git_log->reload();
-            }
-        }
         break;
     }
-    }
-    // Hide the whole left column when both of its parts are hidden.
-    m_left_column->setVisible(m_left_top->isVisible() || m_structure_window->isVisible());
-    sync_strip_buttons();
 }
 
 void c_ide_view::sync_strip_buttons()
 {
-    auto set = [this](e_tool_window tool, bool on)
+    for (auto it = m_strip_buttons.constBegin(); it != m_strip_buttons.constEnd(); ++it)
     {
-        if (c_flat_button* button = m_strip_buttons.value(static_cast<int>(tool)))
-        {
-            button->setChecked(on);
-        }
-    };
-    const bool left = m_left_column->isVisible() && m_left_top->isVisible();
-    set(e_tool_window::project, left && m_left_top->currentWidget() == m_project_window);
-    set(e_tool_window::commit, left && m_left_top->currentWidget() == m_commit_window);
-    set(e_tool_window::structure, m_structure_window->isVisible());
-    for (e_tool_window tool :
-         { e_tool_window::run, e_tool_window::terminal, e_tool_window::problems, e_tool_window::git, e_tool_window::find,
-           e_tool_window::cmake })
-    {
-        set(tool, m_bottom->isVisible() && m_bottom->currentIndex() == bottom_index(tool));
+        it.value()->setChecked(m_layout->is_shown(it.key()));
     }
-    set(e_tool_window::notifications, m_notify_window->isVisible());
     m_strip_buttons.value(static_cast<int>(e_tool_window::project))->setEnabled(!m_root.isEmpty());
     m_strip_buttons.value(static_cast<int>(e_tool_window::commit))->setEnabled(!m_root.isEmpty());
 }
@@ -928,8 +820,8 @@ void c_ide_view::apply_settings(const ide_settings_t& settings)
     m_editors->set_line_numbers_visible(settings.line_numbers);
     m_editors->apply_options(); // Settings › Editor (font, caret, whitespace, soft wraps, tabs …)
     m_status->setVisible(settings.status_bar);
-    m_left_strip->setVisible(settings.tool_strips);
-    m_right_strip->setVisible(settings.tool_strips);
+    m_layout->left_stripe()->setVisible(settings.tool_strips);
+    m_layout->right_stripe()->setVisible(settings.tool_strips);
 }
 
 const ide_settings_t& c_ide_view::settings() const
@@ -961,7 +853,7 @@ void c_ide_view::notify(const QString& text, bool error)
                                             error ? QColor(0xe5, 0x5b, 0x4b) : QColor()));
     m_notifications->insertItem(0, item);
     m_status->show_message(text.section(QLatin1Char('\n'), 0, 0), 6000);
-    if (!m_notify_window->isVisible())
+    if (!m_layout->is_shown(static_cast<int>(e_tool_window::notifications)))
     {
         m_strip_buttons.value(static_cast<int>(e_tool_window::notifications))
             ->set_badge(error ? get_palette().badge : get_palette().accent);
@@ -1731,11 +1623,7 @@ void c_ide_view::close_terminal(int index)
     if (m_terminal_tabs->count() == 0)
     {
         m_terminal_counter = 0;
-        if (m_bottom->currentWidget() == m_terminal_window)
-        {
-            m_bottom->hide();
-            sync_strip_buttons();
-        }
+        m_layout->hide_tool(static_cast<int>(e_tool_window::terminal));
     }
 }
 
@@ -2626,16 +2514,12 @@ bool c_ide_view::handle_action(const QString& id)
     }
     else if (id == QLatin1String("view.hide_tools"))
     {
-        m_left_column->hide();
-        m_bottom->hide();
-        m_notify_window->hide();
-        sync_strip_buttons();
+        m_layout->hide_all();
     }
     else if (id == QLatin1String("view.restore_layout"))
     {
-        m_bottom->hide();
-        m_notify_window->hide();
-        m_structure_window->hide();
+        m_layout->reset();
+        m_layout->hide_all();
         if (!m_root.isEmpty())
         {
             activate_tool(e_tool_window::project);

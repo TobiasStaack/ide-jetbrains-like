@@ -119,7 +119,7 @@ QLabel* inline_comment(const QString& text)
 
 QComboBox* combo(const QStringList& items, const QString& current)
 {
-    auto* c = new QComboBox();
+    auto* c = new settings_ui::c_menu_combo();
     c->addItems(items);
     const int i = c->findText(current);
     c->setCurrentIndex(i >= 0 ? i : 0);
@@ -473,7 +473,7 @@ QWidget* c_editor_settings_pages::build_appearance()
         auto* render = new QCheckBox(tr("Render documentation comments"));
         auto* h = new QHBoxLayout();
         h->addWidget(render);
-        h->addWidget(inline_comment(tr("Also in <a href=\"#\" style=\"color:#548AF7;text-decoration:none\">Reader mode</a>")));
+        h->addWidget(inline_comment(tr("Also in <a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")));
         h->addStretch();
         v->addLayout(h);
         bind(render, QStringLiteral("render_doc"));
@@ -641,7 +641,7 @@ QWidget* c_editor_settings_pages::build_font()
         v->addLayout(h);
     }
     v->addWidget(settings_ui::comment_label(
-        tr("See line height and ligatures also in <a href=\"#\" style=\"color:#548AF7;text-decoration:none\">Reader mode</a>")));
+        tr("See line height and ligatures also in <a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")));
 
     // Collapsible "Typography Settings".
     auto* toggle = new QToolButton();
@@ -678,7 +678,7 @@ QWidget* c_editor_settings_pages::build_font()
 
     auto* line = new QFrame();
     line->setFrameShape(QFrame::VLine);
-    line->setStyleSheet(QStringLiteral("color:#393B40;"));
+    line->setStyleSheet(QStringLiteral("color:#33353B;"));
     outer->addWidget(line);
 
     auto* right = new QWidget();
@@ -750,6 +750,10 @@ bool c_editor_settings_pages::line_numbers() const
 void c_editor_settings_pages::apply()
 {
     preview::c_preview_hub::instance().save_scheme();
+    for (preview::c_code_preview* p : m_style_previews + m_java_previews)
+    {
+        p->mark_applied();
+    }
     editor_options_t o = m_options;
     if (m_font_family)
     {
@@ -796,7 +800,7 @@ void c_editor_settings_pages::apply()
     }
     if (m_indent_style)
     {
-        o.use_tabs = m_indent_style->currentIndex() == 1;
+        o.use_tabs = m_indent_style->isChecked();
         o.indent_size = m_indent_size->value();
         o.tab_width = m_tab_width->value();
         o.clang_format = m_engine_clangformat->isChecked();

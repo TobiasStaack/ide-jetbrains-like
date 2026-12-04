@@ -79,7 +79,32 @@ protected:
      */
     bool eventFilter(QObject* watched, QEvent* event) override;
 
+    /**
+     * @brief Accepts files and folders dragged from outside onto the frame, title bar, stripes or welcome screen.
+     * @param event Drag enter event.
+     */
+    void dragEnterEvent(QDragEnterEvent* event) override;
+
+    /**
+     * @brief Keeps accepting file drags while the mouse moves.
+     * @param event Drag move event.
+     */
+    void dragMoveEvent(QDragMoveEvent* event) override;
+
+    /**
+     * @brief Opens a dropped folder as a project and dropped files in the editor.
+     * @param event Drop event.
+     */
+    void dropEvent(QDropEvent* event) override;
+
 private:
+    /**
+     * @brief Collects the local files and folders of a drag.
+     * @param event Drag or drop event.
+     * @return Absolute local paths (empty when the drag carries no files).
+     */
+    static QStringList dropped_paths(const QDropEvent* event);
+
     /**
      * @brief Central action dispatcher for menus, shortcuts and Search Everywhere.
      * @param id Action identifier.

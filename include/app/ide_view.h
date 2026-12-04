@@ -354,15 +354,11 @@ private:
     QTabBar* m_run_tabs = nullptr;         ///< One tab per run session.
     QStackedWidget* m_run_pages = nullptr; ///< Console pages of the sessions.
 
-    QWidget* m_left_strip = nullptr;            ///< Left tool window bar.
-    QWidget* m_right_strip = nullptr;           ///< Right tool window bar.
-    QHash<int, c_flat_button*> m_strip_buttons; ///< Tool → strip button.
+    class c_tool_window_layout* m_layout = nullptr; ///< Stripes, tool window areas and their drag & drop.
+    QHash<int, c_flat_button*> m_strip_buttons;     ///< Tool → strip button.
 
     QSplitter* m_vertical = nullptr;      ///< Top area / bottom panel.
-    QSplitter* m_horizontal = nullptr;    ///< Left column / editor / right panel.
-    QSplitter* m_left_column = nullptr;   ///< Left top / left bottom.
-    QStackedWidget* m_left_top = nullptr; ///< Project / commit.
-    QStackedWidget* m_bottom = nullptr;   ///< Run / terminal / problems / git.
+    QSplitter* m_horizontal = nullptr;    ///< Left area / editor / right area.
 
     c_tool_window* m_project_window = nullptr;   ///< "Project".
     c_tool_window* m_commit_window = nullptr;    ///< "Commit".

@@ -129,6 +129,10 @@ struct palette_t
     QColor selection_idle { 0x33, 0x35, 0x3b }; ///< Selection without focus.
     QColor menu_bg { 0x26, 0x28, 0x2c };        ///< Popup menu background.
     QColor menu_border { 0x33, 0x35, 0x3b };    ///< Popup menu border.
+    QColor field_border { 0x40, 0x43, 0x4a };   ///< Text field, combo box, spin box and button border.
+    QColor tooltip_bg { 0x33, 0x35, 0x3b };     ///< Tooltip background.
+    QColor tab_selected { 0x23, 0x35, 0x58 };   ///< Selected tab fill (tabbed panes).
+    QColor tab_selected_border { 0x2e, 0x4d, 0x89 }; ///< Selected tab border (tabbed panes).
     QColor banner_bg { 0x23, 0x35, 0x58 };      ///< Editor notification banner fill.
     QColor banner_border { 0x2e, 0x4d, 0x89 };  ///< Editor notification banner border.
     QColor success { 0x6d, 0xb0, 0x83 };        ///< Green check / run icon.

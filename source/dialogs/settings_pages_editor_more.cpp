@@ -44,7 +44,7 @@ namespace
 
 QLabel* link_label(const QString& text)
 {
-    auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:#548AF7;text-decoration:none\">%1</a>")
+    auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">%1</a>")
                              .arg(text.toHtmlEscaped()));
     l->setCursor(Qt::PointingHandCursor);
     return l;
@@ -218,7 +218,7 @@ QWidget* c_editor_settings_pages::build_scheme_font(bool console)
     auto* lig = new QCheckBox(tr("Enable ligatures"));
     g->addWidget(lig, 3, 0, 1, 4);
     g->addWidget(settings_ui::comment_label(tr("See line height and ligatures also in "
-                                               "<a href=\"#\" style=\"color:#548AF7;text-decoration:none\">Reader mode</a>")),
+                                               "<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")),
                  4, 0, 1, 4);
     g->setColumnStretch(4, 1);
     v->addWidget(box);
@@ -379,6 +379,8 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
     dialog->register_page(style, build_code_style(), opts(false, { tr("hard wrap"), tr("line separator") }));
     dialog->register_page(style + QStringLiteral("|C/C++"), build_cpp_style(),
                           opts(false, { tr("indent"), tr("braces"), tr("clang-format") }));
+    dialog->register_page(style + QStringLiteral("|Java"), build_java_style(),
+                          opts(false, { tr("indent"), tr("braces"), tr("wrapping"), tr("blank lines") }));
     const QString tabs_indents = QStringLiteral(R"([ ] Use tab character
   [ ] Smart tabs
 Tab size: ¦ {4}

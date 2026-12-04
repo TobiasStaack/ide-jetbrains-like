@@ -1351,6 +1351,10 @@ bool c_ide_view::is_enabled(e_menu_state state) const
         return m_editors->current_editor() != nullptr;
     case e_menu_state::never:
         return false;
+    case e_menu_state::in_repo:
+        return !m_root.isEmpty() && m_git && m_git->is_repository();
+    case e_menu_state::no_repo:
+        return !m_root.isEmpty() && (!m_git || !m_git->is_repository());
     }
     return false;
 }

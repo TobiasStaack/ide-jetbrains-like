@@ -64,7 +64,7 @@ const QString c_git_add = QStringLiteral("editor_menu.git_add");
 menu_entry_t item(const QString& id, const QString& text, const char* shortcut = "", st state = st::always,
                   e_icon icon = e_icon::none)
 {
-    return { id, text, QString::fromUtf8(shortcut), state, icon, {} };
+    return { id, text, QString::fromUtf8(shortcut), state, icon, {}, {} };
 }
 
 /**
@@ -97,7 +97,7 @@ menu_entry_t sep()
  */
 menu_entry_t sub(const QString& text, std::vector<menu_entry_t> children, e_icon icon = e_icon::none)
 {
-    return { QString(), text, QString(), st::always, icon, std::move(children) };
+    return { QString(), text, QString(), st::always, icon, std::move(children), {} };
 }
 
 /**

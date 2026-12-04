@@ -3,8 +3,16 @@
         <file alias="add.svg">icons/add.svg</file>
         <file alias="add@20.svg">icons/add@20.svg</file>
         <file alias="add_file.svg">icons/add_file.svg</file>
+        <file alias="back.svg">icons/back.svg</file>
+        <file alias="back_light.svg">icons/back_light.svg</file>
         <file alias="bookmarks.svg">icons/bookmarks.svg</file>
         <file alias="bookmarks@20.svg">icons/bookmarks@20.svg</file>
+        <file alias="forward.svg">icons/forward.svg</file>
+        <file alias="forward_light.svg">icons/forward_light.svg</file>
+        <file alias="merge.svg">icons/merge.svg</file>
+        <file alias="merge_light.svg">icons/merge_light.svg</file>
+        <file alias="patch.svg">icons/patch.svg</file>
+        <file alias="patch_light.svg">icons/patch_light.svg</file>
         <file alias="todo.svg">icons/todo.svg</file>
         <file alias="todo@20.svg">icons/todo@20.svg</file>
         <file alias="services.svg">icons/services.svg</file>

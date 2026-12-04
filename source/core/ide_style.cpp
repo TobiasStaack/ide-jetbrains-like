@@ -406,7 +406,8 @@ void c_ide_style::drawControl(ControlElement element, const QStyleOption* option
     if (selected)
     {
         QPainterPath path;
-        path.addRoundedRect(QRectF(r.adjusted(k_selection_inset, 0, -k_selection_inset, 0)), 4, 4);
+        // IdeaMenuUI.paintRoundSelection: PopupMenu.Selection.outerInsets (1, 7) and arc diameter 8.
+        path.addRoundedRect(QRectF(r.adjusted(k_selection_inset, 1, -k_selection_inset, -1)), 4, 4);
         painter->fillPath(path, pal.selection);
     }
 

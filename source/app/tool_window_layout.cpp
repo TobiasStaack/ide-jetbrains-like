@@ -271,8 +271,9 @@ QWidget* c_tool_window_layout::make_stripe(bool left)
     auto* stripe = new QWidget(m_host);
     stripe->setFixedWidth(left ? 36 : 34);
     auto* layout = new QVBoxLayout(stripe);
-    // Stripe buttons are centred 21 px from the window edge in the reference.
-    layout->setContentsMargins(left ? 5 : 2, 2, left ? 1 : 2, 8);
+    // Stripe buttons are centred 21 px from the window edge in the reference; on the right their centre lies 20 px
+    // from the island edge.
+    layout->setContentsMargins(left ? 5 : 1, 2, left ? 1 : 3, 8);
     layout->setSpacing(10); // The reference stacks 40 px cells: 30 px buttons, 10 px apart.
 
     auto make_group = [layout](e_tool_slot slot, QVBoxLayout** groups)

@@ -138,6 +138,43 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     m_menus = new c_menu_factory(
         [this](const QString& id) { dispatch(id); }, [this](e_menu_state state)
         { return m_pages->currentWidget() == m_ide ? m_ide->is_enabled(state) : state == e_menu_state::always; }, this);
+    // Dynamic main menu groups: the reference RunnerActions ("Run '<configuration>'") and $LRU (recent projects).
+    m_menus->set_dynamic_provider(
+        [this](const QString& id)
+        {
+            std::vector<menu_entry_t> entries;
+            const auto entry =
+                [](const QString& action, const QString& text, const QString& shortcut, e_menu_state state, e_icon icon)
+            { return menu_entry_t { action, text, shortcut, state, icon, {}, {} }; };
+            if (id == QLatin1String("dynamic:recent_projects"))
+            {
+                for (const QString& path : std::as_const(m_recent_projects))
+                {
+                    QString name = QFileInfo(path).fileName();
+                    name.replace(QLatin1Char('&'), QLatin1String("&&"));
+                    entries.push_back(entry(QStringLiteral("file.open_recent:") + path, name, QString(),
+                                            e_menu_state::always, e_icon::none));
+                }
+            }
+            else if (id == QLatin1String("dynamic:run_configurations"))
+            {
+                QString name = m_ide->configurations().selected();
+                if (name.isEmpty())
+                {
+                    name = tr("Current File");
+                }
+                name.replace(QLatin1Char('&'), QLatin1String("&&"));
+                entries.push_back(entry(QStringLiteral("run.run"), tr("&Run '%1'").arg(name),
+                                        QStringLiteral("Shift+F10"), e_menu_state::needs_project, e_icon::run));
+                entries.push_back(entry(QStringLiteral("run.debug"), tr("&Debug '%1'").arg(name),
+                                        QStringLiteral("Shift+F9"), e_menu_state::needs_project, e_icon::debug));
+                entries.push_back(entry(QStringLiteral("run.coverage"), tr("Run '%1' with Co&verage").arg(name),
+                                        QString(), e_menu_state::needs_project, e_icon::none));
+                entries.push_back(entry(QStringLiteral("run.valgrind"), tr("Run '%1' with Valgrind Memcheck").arg(name),
+                                        QString(), e_menu_state::never, e_icon::none));
+            }
+            return entries;
+        });
     m_menus->populate_menu_bar(m_title->menu_bar());
     m_menus->bind_shortcuts(this);
     m_ide->set_menu_factory(m_menus);
@@ -625,6 +662,10 @@ void c_main_window::dispatch(const QString& id)
         {
             open_path(file);
         }
+    }
+    else if (id.startsWith(QLatin1String("file.open_recent:")))
+    {
+        open_path(id.mid(int(sizeof("file.open_recent:")) - 1));
     }
     else if (id == QLatin1String("file.new_project"))
     {

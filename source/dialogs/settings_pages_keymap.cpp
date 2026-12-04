@@ -62,7 +62,7 @@ struct keymap_state_t
             return it.value();
         }
         const QString d = defaults.value(id);
-        return d.isEmpty() ? QStringList() : QStringList { d };
+        return d.isEmpty() ? QStringList() : d.split(QLatin1Char('|'));
     }
 };
 
@@ -518,7 +518,7 @@ void register_keymap_page(c_settings_dialog* dialog)
             {
                 const QString def = item->data(0, role_default).toString();
                 const QStringList cur = state->shortcuts(id);
-                modified = cur != (def.isEmpty() ? QStringList() : QStringList { def });
+                modified = cur != (def.isEmpty() ? QStringList() : def.split(QLatin1Char('|')));
             }
             for (int i = 0; i < item->childCount(); ++i)
             {
@@ -690,7 +690,7 @@ void register_keymap_page(c_settings_dialog* dialog)
         // Normalise: an override equal to the default is no override.
         const QString def = state->defaults.value(id);
         if (state->overrides.contains(id) &&
-            state->overrides.value(id) == (def.isEmpty() ? QStringList() : QStringList { def }))
+            state->overrides.value(id) == (def.isEmpty() ? QStringList() : def.split(QLatin1Char('|'))))
         {
             state->overrides.remove(id);
         }

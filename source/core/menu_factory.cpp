@@ -19,14 +19,31 @@ namespace ts_ide
 /// Property name storing the e_menu_state of an action.
 static const char* const k_state_property = "ts_menu_state";
 static const char* const k_id_property = "ts_menu_id";
+/// Property name marking actions inserted for a dynamic placeholder.
+static const char* const k_dynamic_property = "ts_menu_dynamic";
+/// Property name storing the e_menu_state visibility rule of an action.
+static const char* const k_visible_property = "ts_menu_visible";
 static const char* const k_text_property = "ts_menu_text";
 static const char* const k_default_property = "ts_menu_default_shortcut";
 
 /** @brief Menu label with the effective (keymap) shortcut after a tab. */
 static QString menu_label(const QString& id, const QString& text, const QString& default_shortcut)
 {
+    // Only the primary shortcut is shown; an empty primary keeps alternative bindings hidden from the menu.
     const QStringList shortcuts = keymap::shortcuts(id, default_shortcut);
-    return shortcuts.isEmpty() ? text : text + QLatin1Char('\t') + shortcuts.first();
+    return shortcuts.isEmpty() || shortcuts.first().isEmpty() ? text : text + QLatin1Char('\t') + shortcuts.first();
+}
+
+/**
+ * @brief Converts a shortcut in the reference notation into one QKeySequence parses.
+ * @param shortcut Shortcut text, e.g. "Ctrl+NumPad +".
+ * @return The key sequence.
+ */
+static QKeySequence key_sequence(QString shortcut)
+{
+    // The reference writes keypad keys as "NumPad +"; Qt uses the "Num+" modifier prefix.
+    shortcut.replace(QLatin1String("NumPad "), QLatin1String("Num+"));
+    return QKeySequence(shortcut);
 }
 
 c_menu_factory::c_menu_factory(action_handler_t handler, state_query_t query, QObject* parent)
@@ -46,6 +63,45 @@ void c_menu_factory::populate(QMenu* menu, const std::vector<menu_entry_t>& entr
         }
 
         QAction* action = nullptr;
+        if (entry.id.startsWith(QLatin1String("dynamic:")))
+        {
+            // Invisible anchor; the provider's entries are inserted before it whenever the menu opens.
+            QAction* anchor = menu->addAction(QString());
+            anchor->setVisible(false);
+            const QString id = entry.id;
+            const std::vector<menu_entry_t> fallback = entry.children; // Static entries; also carry the shortcuts.
+            connect(menu, &QMenu::aboutToShow, this,
+                    [this, menu, anchor, id, fallback]()
+                    {
+                        for (QAction* old : menu->actions())
+                        {
+                            if (old->property(k_dynamic_property).toString() == id)
+                            {
+                                menu->removeAction(old);
+                                old->deleteLater();
+                            }
+                        }
+                        QMenu scratch;
+                        populate(&scratch, m_dynamic ? m_dynamic(id) : fallback);
+                        for (QAction* fresh : scratch.actions())
+                        {
+                            fresh->setParent(menu);
+                            if (fresh->menu())
+                            {
+                                fresh->menu()->setParent(menu, fresh->menu()->windowFlags());
+                            }
+                            fresh->setProperty(k_dynamic_property, id);
+                            scratch.removeAction(fresh);
+                            menu->insertAction(anchor, fresh);
+                            const QVariant state = fresh->property(k_state_property);
+                            if (state.isValid() && m_query)
+                            {
+                                fresh->setEnabled(m_query(static_cast<e_menu_state>(state.toInt())));
+                            }
+                        }
+                    });
+            continue;
+        }
         if (entry.id == QLatin1String("tools.external_tools"))
         {
             // Tools > External Tools: filled from Settings > Tools > External Tools every time it opens.
@@ -124,11 +180,19 @@ void c_menu_factory::populate(QMenu* menu, const std::vector<menu_entry_t>& entr
                     });
         }
 
-        if (entry.icon != e_icon::none)
+        if (!entry.svg.isEmpty())
+        {
+            action->setIcon(c_icon_painter::svg_icon(entry.svg));
+        }
+        else if (entry.icon != e_icon::none)
         {
             action->setIcon(c_icon_painter::make_icon(entry.icon));
         }
         action->setProperty(k_state_property, static_cast<int>(entry.state));
+        if (entry.visible_when != e_menu_state::always)
+        {
+            action->setProperty(k_visible_property, static_cast<int>(entry.visible_when));
+        }
     }
 
     // Re-evaluate enablement every time the menu opens.
@@ -148,6 +212,12 @@ void c_menu_factory::populate(QMenu* menu, const std::vector<menu_entry_t>& entr
                     {
                         action->setEnabled(m_query(static_cast<e_menu_state>(state.toInt())));
                     }
+                    // Context-dependent reference entries are hidden instead of disabled.
+                    const QVariant visible = action->property(k_visible_property);
+                    if (visible.isValid() && m_query)
+                    {
+                        action->setVisible(m_query(static_cast<e_menu_state>(visible.toInt())));
+                    }
                 }
             });
 }
@@ -166,6 +236,11 @@ void c_menu_factory::populate_menu_bar(QMenuBar* bar)
         QMenu* menu = bar->addMenu(top.title);
         populate(menu, top.entries);
     }
+}
+
+void c_menu_factory::set_dynamic_provider(dynamic_provider_t provider)
+{
+    m_dynamic = std::move(provider);
 }
 
 void c_menu_factory::bind_shortcuts(QWidget* window)
@@ -251,14 +326,15 @@ void c_menu_factory::bind_entries(QWidget* window, const std::vector<menu_entry_
             }
             used.insert(shortcut);
             auto* action = new QAction(window);
-            action->setShortcut(QKeySequence(shortcut));
+            action->setShortcut(key_sequence(shortcut));
             action->setShortcutContext(Qt::WindowShortcut);
             const QString id = entry.id;
             const e_menu_state state = entry.state;
+            const e_menu_state visible = entry.visible_when;
             connect(action, &QAction::triggered, this,
-                    [this, id, state]()
+                    [this, id, state, visible]()
                     {
-                        if (m_handler && (!m_query || m_query(state)))
+                        if (m_handler && (!m_query || (m_query(state) && m_query(visible))))
                         {
                             m_handler(id);
                         }

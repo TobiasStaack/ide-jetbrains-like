@@ -32,6 +32,8 @@ public:
     using action_handler_t = std::function<void(const QString& id)>;
     /// Callback deciding whether entries with the given state are enabled.
     using state_query_t = std::function<bool(e_menu_state state)>;
+    /// Callback returning the current entries of a dynamic placeholder (id "dynamic:<name>").
+    using dynamic_provider_t = std::function<std::vector<menu_entry_t>(const QString& id)>;
 
     /**
      * @brief Creates the factory.
@@ -70,6 +72,15 @@ public:
      */
     void bind_shortcuts(QWidget* window);
 
+    /**
+     * @brief Sets the provider of dynamic entries (Run configurations, Recent Projects).
+     *
+     * Entries whose id starts with "dynamic:" are placeholders; each time their menu opens, the provider's entries
+     * are inserted in their place, like the reference's dynamic action groups.
+     * @param provider Provider callback.
+     */
+    void set_dynamic_provider(dynamic_provider_t provider);
+
 private:
     /**
      * @brief Recursively registers shortcuts of an entry list.
@@ -83,6 +94,7 @@ private:
     QList<QPointer<QAction>> m_bound; ///< Window shortcut actions created by bind_shortcuts().
     bool m_rebind_connected = false;  ///< Keymap change notifications are connected.
     state_query_t m_query;      ///< Enablement query.
+    dynamic_provider_t m_dynamic; ///< Provider of dynamic entries.
 };
 
 } // namespace ts_ide

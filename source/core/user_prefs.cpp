@@ -77,7 +77,8 @@ QStringList shortcuts(const QString& id, const QString& default_shortcut)
             return it.value();
         }
     }
-    return default_shortcut.isEmpty() ? QStringList() : QStringList { default_shortcut };
+    // Menu defaults list alternative shortcuts separated by '|'; the first one is the displayed primary.
+    return default_shortcut.isEmpty() ? QStringList() : default_shortcut.split(QLatin1Char('|'));
 }
 
 void set_shortcuts(const QString& id, const QStringList& list)

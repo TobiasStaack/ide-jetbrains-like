@@ -23,7 +23,9 @@ enum class e_menu_state
     always,        ///< Always enabled.
     needs_project, ///< Enabled only while a project is open.
     needs_editor,  ///< Enabled only while a file is open in the editor.
-    never          ///< Always disabled (feature not available).
+    never,         ///< Always disabled (feature not available).
+    in_repo,       ///< Shown only while the open project is a Git repository (like the reference VCS groups).
+    no_repo        ///< Shown only while the open project is not under version control.
 };
 
 /**
@@ -37,6 +39,8 @@ struct menu_entry_t
     e_menu_state state = e_menu_state::always; ///< Enablement rule.
     e_icon icon = e_icon::none;                ///< Optional leading icon.
     std::vector<menu_entry_t> children;        ///< Sub-menu entries (non-empty = sub-menu).
+    QString svg;                               ///< Optional bundled SVG icon name; takes precedence over icon.
+    e_menu_state visible_when = e_menu_state::always; ///< Visibility rule (the reference hides context actions).
 };
 
 /**

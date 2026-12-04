@@ -4,9 +4,9 @@
  */
 #pragma once
 
-#include "settings_pages_binder.h"
 #include "core/theme.h"
 #include "dialogs/settings_ui.h"
+#include "settings_pages_binder.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -125,8 +125,8 @@ public:
     }
 
     /** @brief "Label: ◉ a ◯ b" radio row; fallback is the index of the default choice. */
-    std::vector<QRadioButton*> radios(const QString& label, const QStringList& choices, const QString& key, int fallback,
-                                      int level = 0, bool vertical = false)
+    std::vector<QRadioButton*> radios(const QString& label, const QStringList& choices, const QString& key,
+                                      int fallback, int level = 0, bool vertical = false)
     {
         std::vector<QRadioButton*> buttons;
         for (const QString& choice : choices)
@@ -226,7 +226,8 @@ public:
         if (!note.isEmpty())
         {
             auto* n = new QLabel(note, m_page);
-            n->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+            on_theme_changed(n, [=]()
+                             { n->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name())); });
             widgets << n;
         }
         line(QString(), widgets, level);
@@ -236,9 +237,15 @@ public:
     /** @brief Link-styled label (opens url if given). */
     QLabel* link(const QString& text, const QString& url = {})
     {
-        auto* l = new QLabel(QStringLiteral("<a href=\"%1\" style=\"color:%2; text-decoration:none;\">%3</a>")
-                                 .arg(url.isEmpty() ? QStringLiteral("#") : url, get_palette().link.name(), text.toHtmlEscaped()),
-                             m_page);
+        auto* l = new QLabel(m_page);
+        on_theme_changed(l,
+                         [=]()
+                         {
+                             l->setText(
+                                 QStringLiteral("<a href=\"%1\" style=\"color:%2; text-decoration:none;\">%3</a>")
+                                     .arg(url.isEmpty() ? QStringLiteral("#") : url, get_palette().link.name(),
+                                          text.toHtmlEscaped()));
+                         });
         l->setOpenExternalLinks(!url.isEmpty());
         return l;
     }
@@ -277,7 +284,13 @@ public:
         if (!empty_text.isEmpty())
         {
             auto* hint = new QLabel(empty_text, tree->viewport());
-            hint->setStyleSheet(QStringLiteral("color: %1; background: transparent;").arg(get_palette().text_muted.name()));
+            on_theme_changed(
+                hint,
+                [=]()
+                {
+                    hint->setStyleSheet(
+                        QStringLiteral("color: %1; background: transparent;").arg(get_palette().text_muted.name()));
+                });
             hint->setAlignment(Qt::AlignCenter);
             hint->setAttribute(Qt::WA_TransparentForMouseEvents);
             auto place = [hint, tree]() { hint->setGeometry(tree->viewport()->rect()); };

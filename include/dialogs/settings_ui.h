@@ -8,6 +8,8 @@
 #include <QComboBox>
 #include <QMap>
 #include <QString>
+#include <QTabWidget>
+#include <QVector>
 
 class QCheckBox;
 class QFormLayout;
@@ -152,6 +154,71 @@ private:
     bool m_flat = false;           ///< Plain value text without frame and arrow.
     QMap<int, QString> m_sections; ///< Popup section headers by the item they precede.
     QMap<int, QString> m_suffixes; ///< Grey suffixes by item.
+};
+
+/**
+ * @brief Tabbed pane whose tabs wrap into further rows when they do not fit, like the reference tabbed panes
+ *        (wrap tab layout) instead of clipping the last tab behind scroll arrows.
+ *
+ * The QTabBar is hidden; the widget paints the tab rows itself in the look of the global QTabBar style sheet.
+ */
+class c_wrapping_tab_widget : public QTabWidget
+{
+public:
+    /**
+     * @brief Creates the widget.
+     * @param parent Parent widget.
+     */
+    explicit c_wrapping_tab_widget(QWidget* parent = nullptr);
+
+    /**
+     * @brief Returns the minimum size (one tab wide, the header for that width high).
+     * @return Minimum size.
+     */
+    QSize minimumSizeHint() const override;
+
+protected:
+    /** @brief Paints the tab rows and the separator below them. */
+    void paintEvent(QPaintEvent* event) override;
+    /** @brief Re-wraps the tabs and places the pages below them. */
+    void resizeEvent(QResizeEvent* event) override;
+    /** @brief Places the pages after the base class laid them out. */
+    void showEvent(QShowEvent* event) override;
+    /** @brief Places the pages after layout requests and font / style changes. */
+    bool event(QEvent* event) override;
+    /** @brief Selects the clicked tab. */
+    void mousePressEvent(QMouseEvent* event) override;
+    /** @brief Tracks the hovered tab. */
+    void mouseMoveEvent(QMouseEvent* event) override;
+    /** @brief Clears the hovered tab. */
+    void leaveEvent(QEvent* event) override;
+    /** @brief Re-wraps the tabs. */
+    void tabInserted(int index) override;
+    /** @brief Re-wraps the tabs. */
+    void tabRemoved(int index) override;
+
+private:
+    /**
+     * @brief Computes the tab rectangles for a width.
+     * @param width  Available width.
+     * @param height Receives the header height (tab rows plus the gap above the separator).
+     * @return One rectangle per tab.
+     */
+    QVector<QRect> tab_rects(int width, int* height) const;
+
+    /** @brief Recomputes the tab rectangles and moves the page stack below the header. */
+    void relayout();
+
+    /**
+     * @brief Returns the tab under a point.
+     * @param pos Widget position.
+     * @return Tab index or -1.
+     */
+    int tab_at(const QPoint& pos) const;
+
+    QVector<QRect> m_rects; ///< Tab rectangles of the current layout.
+    int m_header = 0;       ///< Header height (tab rows and gap, without the separator).
+    int m_hover = -1;       ///< Hovered tab or -1.
 };
 
 } // namespace ts_ide::settings_ui

@@ -3,28 +3,32 @@
  * @brief Implementation of c_project_view.
  */
 #include "views/project_view.h"
-#include "dialogs/settings_pages_appearance.h"
-#include "dialogs/file_transfer_dialog.h"
 #include "core/icon_painter.h"
+#include "dialogs/file_transfer_dialog.h"
+#include "dialogs/settings_pages_appearance.h"
 
+#include <QApplication>
 #include <QDir>
 #include <QDrag>
 #include <QDragEnterEvent>
 #include <QFile>
-#include <QMessageBox>
-#include <QMimeData>
-#include <QPushButton>
-#include <QUrl>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QHelpEvent>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
-#include <QApplication>
+#include <QPushButton>
 #include <QStyledItemDelegate>
 #include <QTimer>
+#include <QToolTip>
+#include <QUrl>
 #include <algorithm>
+#include <vector>
 
 namespace ts_ide
 {
@@ -134,6 +138,64 @@ bool copy_modifier_held(Qt::KeyboardModifiers modifiers)
 #endif
 }
 
+/// SearchMatch.startBackground / endBackground of the Islands theme (speed search matches).
+const QColor c_search_match_background(0xba, 0x97, 0x52);
+/// Tree.hoverBackground (selection-bg-hovered) of the Islands theme.
+const QColor c_tree_hover_background(255, 255, 255, 0x10);
+/// SpeedSearch.background (tool-window-bg).
+const QColor c_speed_search_background(0x19, 0x1a, 0x1c);
+/// SpeedSearch.borderColor (control-border).
+const QColor c_speed_search_border(0x40, 0x43, 0x4a);
+/// SpeedSearch.foreground.
+const QColor c_speed_search_foreground(0xbb, 0xbb, 0xbb);
+/// SpeedSearch.errorForeground (text-error), used while nothing matches.
+const QColor c_speed_search_error(0xf5, 0x7e, 0x84);
+
+/**
+ * @brief The reference speed search popup: a borderless search field with a leading search icon in a 1 px box.
+ */
+class c_speed_search_popup : public QWidget
+{
+public:
+    using QWidget::QWidget;
+
+    /**
+     * @brief Sets the shown text and whether it matches anything, and resizes the popup.
+     * @param text    Typed text.
+     * @param matched False paints the text in SpeedSearch.errorForeground.
+     */
+    void set_text(const QString& text, bool matched)
+    {
+        m_text = text;
+        m_matched = matched;
+        const QFontMetrics fm(font());
+        // SearchField.getPreferredSize(): text width + 10 + margins, plus the 16 px icon and its 10 px gap.
+        resize(1 + 6 + 16 + 10 + fm.horizontalAdvance(text) + 10 + 6 + 1, 28);
+        update();
+    }
+
+protected:
+    /**
+     * @brief Paints the box, the search icon and the text.
+     * @param event Paint event.
+     */
+    void paintEvent(QPaintEvent* event) override
+    {
+        Q_UNUSED(event);
+        QPainter painter(this);
+        painter.fillRect(rect(), c_speed_search_background);
+        painter.setPen(c_speed_search_border);
+        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+        c_icon_painter::draw_svg(painter, QRectF(7, (height() - 16) / 2.0, 16, 16), QStringLiteral("search"));
+        painter.setPen(m_matched ? c_speed_search_foreground : c_speed_search_error);
+        painter.drawText(rect().adjusted(1 + 6 + 16 + 10, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, m_text);
+    }
+
+private:
+    QString m_text;        ///< Typed text.
+    bool m_matched = true; ///< Whether a row matches.
+};
+
 /**
  * @brief Delegate drawing "name  muted-hint" like the root node "ts-ide ~/git/ts-ide".
  */
@@ -171,14 +233,32 @@ public:
         const QVariant fg = index.data(Qt::ForegroundRole);
         painter->setPen(fg.isValid() ? fg.value<QBrush>().color() : get_palette().text);
         const QFontMetrics fm(opt.font);
-        painter->drawText(QRect(text_x, r.top(), r.right() - text_x, r.height()), Qt::AlignVCenter | Qt::AlignLeft, text);
+        painter->drawText(QRect(text_x, r.top(), r.right() - text_x, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                          text);
+        // Speed search matches as in the reference UIUtil.drawSearchMatch(): a rounded SearchMatch.startBackground
+        // fill from y 2 to height - 2 (arc 5) with the matched characters repainted in black on top.
+        const auto* view = qobject_cast<const c_project_view*>(opt.widget);
+        const QList<QPair<int, int>> fragments = view ? view->speed_search_fragments(text) : QList<QPair<int, int>>();
+        for (const QPair<int, int>& fragment : fragments)
+        {
+            const int x1 = text_x + fm.horizontalAdvance(text.left(fragment.first));
+            const int width = fm.horizontalAdvance(text.mid(fragment.first, fragment.second));
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(c_search_match_background);
+            painter->drawRoundedRect(QRectF(x1, r.top() + 2, width, r.height() - 4), 2.5, 2.5);
+            painter->setPen(Qt::black);
+            painter->drawText(QRect(x1, r.top(), width + 4, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                              text.mid(fragment.first, fragment.second));
+        }
         const QString hint = index.data(k_hint_role).toString();
         if (!hint.isEmpty())
         {
             const int hint_x = text_x + fm.horizontalAdvance(text) + 8;
             painter->setFont(option.font);
             painter->setPen(get_palette().text_muted);
-            painter->drawText(QRect(hint_x, r.top(), r.right() - hint_x, r.height()), Qt::AlignVCenter | Qt::AlignLeft, hint);
+            painter->drawText(QRect(hint_x, r.top(), r.right() - hint_x, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                              hint);
         }
         painter->restore();
     }
@@ -207,12 +287,26 @@ c_project_view::c_project_view(QWidget* parent) : QTreeWidget(parent)
     // Tree.border insets of the Islands theme (QTreeView resets viewport margins, so use QSS padding).
     // Selection is painted by drawRow() as one rounded bar; the stylesheet must not add its own.
     setStyleSheet(QStringLiteral("QTreeView { padding: 4px 0px 0px 12px; }"
-                                 "QTreeView::item:selected, QTreeView::branch:selected { background: transparent; }"));
+                                 "QTreeView::item:selected, QTreeView::branch:selected, QTreeView::item:hover,"
+                                 " QTreeView::branch:hover { background: transparent; }"));
+    // Selection and hover are painted by drawRow() only; the style must not fill the branch column with Highlight.
+    QPalette tree_palette = palette();
+    tree_palette.setColor(QPalette::Highlight, Qt::transparent);
+    setPalette(tree_palette);
     setIconSize(QSize(16, 16));
     setUniformRowHeights(true);
     setAnimated(false);
     setFrameShape(QFrame::NoFrame);
     setItemDelegate(new c_project_delegate(this));
+    // The file status colours are palette colours stored in the items.
+    connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, this,
+            [this]()
+            {
+                for (QTreeWidgetItemIterator it(this); *it; ++it)
+                {
+                    apply_vcs_color(*it);
+                }
+            });
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     // Drag & drop is handled by the view itself; the model never rearranges items.
@@ -225,6 +319,7 @@ c_project_view::c_project_view(QWidget* parent) : QTreeWidget(parent)
     setAutoExpandDelay(-1);
     setAutoScroll(true);
     setContextMenuPolicy(Qt::CustomContextMenu);
+    setMouseTracking(true);
     setFont(ui_font());
 
     m_watcher = new QFileSystemWatcher(this);
@@ -241,6 +336,20 @@ c_project_view::c_project_view(QWidget* parent) : QTreeWidget(parent)
                 if (!item->data(0, k_dir_role).toBool() && !item->data(0, k_path_role).toString().isEmpty())
                 {
                     emit file_activated(item->data(0, k_path_role).toString());
+                }
+            });
+    connect(this, &QTreeWidget::itemClicked, this,
+            [this](QTreeWidgetItem* item)
+            {
+                const bool directory = item->data(0, k_dir_role).toBool();
+                const QString path = item->data(0, k_path_role).toString();
+                if (directory && m_single_click_directories)
+                {
+                    item->setExpanded(!item->isExpanded());
+                }
+                else if (!directory && !path.isEmpty() && m_single_click_files)
+                {
+                    emit file_activated(path);
                 }
             });
     connect(this, &QWidget::customContextMenuRequested, this,
@@ -275,10 +384,10 @@ void c_project_view::set_root(const QString& root)
             for (auto it = marks.begin(); it != marks.end(); ++it)
             {
                 const QString kind = it.value().toString();
-                const e_dir_mark mark = kind == QLatin1String("excluded") ? e_dir_mark::excluded
+                const e_dir_mark mark = kind == QLatin1String("excluded")  ? e_dir_mark::excluded
                                         : kind == QLatin1String("library") ? e_dir_mark::library
                                         : kind == QLatin1String("sources") ? e_dir_mark::sources
-                                                                          : e_dir_mark::none;
+                                                                           : e_dir_mark::none;
                 m_marks.insert(QDir(m_root).filePath(it.key()), mark); // none = explicit "cancel exclusion"
             }
         }
@@ -293,13 +402,7 @@ void c_project_view::set_root(const QString& root)
     root_item->setData(0, k_hint_role, hint);
     {
         // IntelliJ's module icon (folder with blue square) for the project root.
-        QPixmap pixmap(32, 32);
-        pixmap.setDevicePixelRatio(2.0);
-        pixmap.fill(Qt::transparent);
-        QPainter painter(&pixmap);
-        c_icon_painter::draw_svg(painter, QRectF(0, 0, 16, 16), QStringLiteral("node_module"));
-        painter.end();
-        root_item->setIcon(0, QIcon(pixmap));
+        root_item->setIcon(0, c_icon_painter::svg_icon(QStringLiteral("node_module")));
     }
     QFont bold = font();
     bold.setWeight(QFont::DemiBold);
@@ -310,6 +413,7 @@ void c_project_view::set_root(const QString& root)
     auto* scratches = new QTreeWidgetItem(QStringList(tr("Scratches and Consoles")));
     scratches->setIcon(0, c_icon_painter::make_icon(e_icon::scratch));
     addTopLevelItem(scratches);
+    scratches->setHidden(!m_show_scratches);
 }
 
 void c_project_view::refresh()
@@ -433,24 +537,108 @@ void c_project_view::expand_all_nodes()
     }
 }
 
+void c_project_view::expand_selected()
+{
+    // Depth-first like the reference TreeUtil.promiseExpandRecursively(): every directory below the selection is
+    // loaded and expanded. Virtual nodes (Scratches and Consoles) are not directories and stay as they are.
+    const QList<QTreeWidgetItem*> selection = selectedItems();
+    std::vector<QTreeWidgetItem*> pending(selection.cbegin(), selection.cend());
+    while (!pending.empty())
+    {
+        QTreeWidgetItem* item = pending.back();
+        pending.pop_back();
+        if (!item->data(0, k_dir_role).toBool())
+        {
+            continue;
+        }
+        item->setExpanded(true); // Loads the children through populate().
+        for (int i = 0; i < item->childCount(); ++i)
+        {
+            pending.push_back(item->child(i));
+        }
+    }
+    if (QTreeWidgetItem* current = currentItem())
+    {
+        scrollToItem(current);
+    }
+}
+
+void c_project_view::set_open_files_with_single_click(bool enabled)
+{
+    m_single_click_files = enabled;
+}
+
+bool c_project_view::open_files_with_single_click() const
+{
+    return m_single_click_files;
+}
+
+void c_project_view::set_open_directories_with_single_click(bool enabled)
+{
+    m_single_click_directories = enabled;
+}
+
+bool c_project_view::open_directories_with_single_click() const
+{
+    return m_single_click_directories;
+}
+
+void c_project_view::set_scratches_visible(bool visible)
+{
+    m_show_scratches = visible;
+    // The scratches node is the last top-level item after the project root.
+    for (int i = 1; i < topLevelItemCount(); ++i)
+    {
+        topLevelItem(i)->setHidden(!visible);
+    }
+}
+
+bool c_project_view::scratches_visible() const
+{
+    return m_show_scratches;
+}
+
 void c_project_view::drawRow(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
     QStyleOptionViewItem opt = option;
     const bool drop_target = m_drop_target.isValid() && QModelIndex(m_drop_target) == index.siblingAtColumn(0);
-    if (selectionModel()->isSelected(index))
+    const bool selected = selectionModel()->isSelected(index);
+    const bool hovered = !selected && m_hover.isValid() && QModelIndex(m_hover) == index.siblingAtColumn(0);
+    if (selected || hovered)
     {
-        // selection-bg-active (#2A4371) while the tree has focus, selection-bg-inactive (#33353B) otherwise.
-        const QColor color = hasFocus() ? get_palette().selection : get_palette().selection_idle;
-        // Ends 12 px before the island edge plus the (overlay) scrollbar column, as in IntelliJ.
-        const QRect bar(viewport()->rect().left() + 2, option.rect.top(), viewport()->width() - 13, option.rect.height());
+        // The reference DefaultTreeUI: selection-bg-active (#2A4371) while the tree has focus, selection-bg-inactive
+        // (#33353B) otherwise, and Tree.hoverBackground for the hovered row. The bar spans from the tree insets
+        // (where depth 1 chevrons start) to HORIZONTAL_SELECTION_OFFSET (12 px) before the right edge, with
+        // Tree.Selection.arc 8; adjacent selected rows join into one block with square inner corners.
+        const QColor color =
+            hovered ? c_tree_hover_background : (hasFocus() ? get_palette().selection : get_palette().selection_idle);
+        const QRect bar(viewport()->rect().left(), option.rect.top(), viewport()->width() - 12, option.rect.height());
+        const bool join_top = selected && selectionModel()->isSelected(indexAbove(index.siblingAtColumn(0)));
+        const bool join_bottom = selected && selectionModel()->isSelected(indexBelow(index.siblingAtColumn(0)));
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
         painter->setPen(Qt::NoPen);
         painter->setBrush(color);
-        painter->drawRoundedRect(QRectF(bar), 4, 4);
+        if (join_top && join_bottom)
+        {
+            painter->drawRect(bar);
+        }
+        else
+        {
+            painter->drawRoundedRect(QRectF(bar), 4, 4);
+            if (join_top)
+            {
+                painter->drawRect(QRect(bar.left(), bar.top(), bar.width(), 8));
+            }
+            if (join_bottom)
+            {
+                painter->drawRect(QRect(bar.left(), bar.bottom() - 7, bar.width(), 8));
+            }
+        }
         painter->restore();
         opt.state &= ~QStyle::State_Selected; // the item itself must not paint a second background
     }
+    opt.state &= ~QStyle::State_MouseOver;
     QTreeWidget::drawRow(painter, opt, index);
     if (drop_target)
     {
@@ -535,9 +723,10 @@ void c_project_view::drawBranches(QPainter* painter, const QRect& rect, const QM
         return;
     }
     // Tree.collapsedIcon / Tree.expandedIcon of the Islands theme (expui chevrons, untinted).
-    const QRectF arrow(rect.right() - 18, rect.center().y() - 7.5, 16, 16);
+    const QRectF arrow(rect.right() - 18, rect.top() + (rect.height() - 16) / 2, 16, 16);
     c_icon_painter::draw_svg(*painter, arrow,
-                             item->isExpanded() ? QStringLiteral("tree_chevron_down") : QStringLiteral("tree_chevron_right"));
+                             item->isExpanded() ? QStringLiteral("tree_chevron_down")
+                                                : QStringLiteral("tree_chevron_right"));
 }
 
 void c_project_view::keyPressEvent(QKeyEvent* event)
@@ -555,7 +744,210 @@ void c_project_view::keyPressEvent(QKeyEvent* event)
         }
         return;
     }
+    // Speed search: typing in the tree opens the reference popup and selects the next visible matching row.
+    const Qt::KeyboardModifiers mods = event->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier);
+    if (!m_search.isEmpty())
+    {
+        switch (event->key())
+        {
+        case Qt::Key_Escape:
+            close_speed_search();
+            return;
+        case Qt::Key_Backspace:
+            m_search.chop(1);
+            if (m_search.isEmpty())
+            {
+                close_speed_search();
+            }
+            else
+            {
+                speed_search_find(currentIndex(), 1, true);
+            }
+            return;
+        case Qt::Key_Up:
+            speed_search_find(currentIndex(), -1, false);
+            return;
+        case Qt::Key_Down:
+            speed_search_find(currentIndex(), 1, false);
+            return;
+        default:
+            break;
+        }
+    }
+    const QString typed = event->text();
+    if (mods == Qt::NoModifier && !typed.isEmpty() && typed.at(0).isPrint() &&
+        (!m_search.isEmpty() || !typed.at(0).isSpace()))
+    {
+        m_search += typed;
+        speed_search_find(currentIndex().isValid() ? currentIndex() : model()->index(0, 0), 1, true);
+        return;
+    }
+    if (!m_search.isEmpty() && event->key() != Qt::Key_Shift)
+    {
+        close_speed_search();
+    }
     QTreeWidget::keyPressEvent(event);
+}
+
+QList<QPair<int, int>> c_project_view::speed_search_fragments(const QString& name) const
+{
+    QList<QPair<int, int>> fragments;
+    if (m_search.isEmpty() || name.isEmpty())
+    {
+        return fragments;
+    }
+    // A contiguous match wins; otherwise the characters are matched in order and grouped into runs, which is how the
+    // reference matcher highlights "cmk" in "cmake".
+    const int at = name.indexOf(m_search, 0, Qt::CaseInsensitive);
+    if (at >= 0)
+    {
+        fragments.append({ at, static_cast<int>(m_search.size()) });
+        return fragments;
+    }
+    int position = 0;
+    for (const QChar c : m_search)
+    {
+        const int found = name.indexOf(c, position, Qt::CaseInsensitive);
+        if (found < 0)
+        {
+            return {};
+        }
+        if (!fragments.isEmpty() && fragments.last().first + fragments.last().second == found)
+        {
+            ++fragments.last().second;
+        }
+        else
+        {
+            fragments.append({ found, 1 });
+        }
+        position = found + 1;
+    }
+    return fragments;
+}
+
+void c_project_view::speed_search_find(const QModelIndex& from, int direction, bool inclusive)
+{
+    QModelIndex found;
+    QModelIndex index = from;
+    if (index.isValid() && !inclusive)
+    {
+        index = direction > 0 ? indexBelow(index) : indexAbove(index);
+    }
+    for (; index.isValid(); index = direction > 0 ? indexBelow(index) : indexAbove(index))
+    {
+        if (!speed_search_fragments(index.data(Qt::DisplayRole).toString()).isEmpty())
+        {
+            found = index;
+            break;
+        }
+    }
+    if (!found.isValid() && inclusive)
+    {
+        // Wraps around once, like the reference when typing.
+        for (index = model()->index(0, 0); index.isValid() && index != from; index = indexBelow(index))
+        {
+            if (!speed_search_fragments(index.data(Qt::DisplayRole).toString()).isEmpty())
+            {
+                found = index;
+                break;
+            }
+        }
+    }
+    if (found.isValid())
+    {
+        setCurrentIndex(found);
+        scrollTo(found);
+    }
+    if (!m_search_popup)
+    {
+        m_search_popup = new c_speed_search_popup(window());
+        m_search_popup->setFont(font());
+    }
+    // The popup sits right above the visible part of the tree, aligned with its left edge.
+    auto* popup = static_cast<c_speed_search_popup*>(m_search_popup);
+    popup->set_text(m_search,
+                    found.isValid() ||
+                        (from.isValid() && !speed_search_fragments(from.data(Qt::DisplayRole).toString()).isEmpty()));
+    const QPoint origin = mapTo(window(), QPoint(0, 0));
+    popup->move(origin.x(), std::max(0, origin.y() - popup->height()));
+    popup->show();
+    popup->raise();
+    viewport()->update();
+}
+
+void c_project_view::close_speed_search()
+{
+    m_search.clear();
+    if (m_search_popup)
+    {
+        m_search_popup->hide();
+    }
+    viewport()->update();
+}
+
+QModelIndex c_project_view::hovered_index() const
+{
+    return m_hover;
+}
+
+void c_project_view::mouseMoveEvent(QMouseEvent* event)
+{
+    const QModelIndex index = indexAt(event->position().toPoint()).siblingAtColumn(0);
+    if (index != QModelIndex(m_hover))
+    {
+        m_hover = index;
+        viewport()->update();
+    }
+    QTreeWidget::mouseMoveEvent(event);
+}
+
+void c_project_view::mousePressEvent(QMouseEvent* event)
+{
+    if (!m_search.isEmpty())
+    {
+        close_speed_search();
+    }
+    QTreeWidget::mousePressEvent(event);
+}
+
+void c_project_view::focusOutEvent(QFocusEvent* event)
+{
+    if (!m_search.isEmpty())
+    {
+        close_speed_search();
+    }
+    QTreeWidget::focusOutEvent(event);
+}
+
+bool c_project_view::viewportEvent(QEvent* event)
+{
+    if (event->type() == QEvent::Leave && m_hover.isValid())
+    {
+        m_hover = QPersistentModelIndex();
+        viewport()->update();
+    }
+    else if (event->type() == QEvent::ToolTip)
+    {
+        // The reference expands a truncated node over the edge; a tooltip with the full name stands in for it.
+        auto* help = static_cast<QHelpEvent*>(event);
+        const QModelIndex index = indexAt(help->pos());
+        if (index.isValid() && node_rect(index).right() > viewport()->width() - 12)
+        {
+            QString text = index.data(Qt::DisplayRole).toString();
+            const QString hint = index.data(k_hint_role).toString();
+            if (!hint.isEmpty())
+            {
+                text += QStringLiteral("  ") + hint;
+            }
+            QToolTip::showText(help->globalPos(), text, viewport());
+        }
+        else
+        {
+            QToolTip::hideText();
+        }
+        return true;
+    }
+    return QTreeWidget::viewportEvent(event);
 }
 
 QStringList c_project_view::mimeTypes() const
@@ -988,16 +1380,16 @@ void c_project_view::apply_vcs_color(QTreeWidgetItem* item) const
         {
         case e_change_kind::modified:
         case e_change_kind::renamed:
-            color = QColor(0x70, 0xae, 0xff);
+            color = get_palette().vcs_modified;
             break;
         case e_change_kind::added:
-            color = QColor(0x73, 0xbd, 0x79);
+            color = get_palette().vcs_added;
             break;
         case e_change_kind::deleted:
-            color = QColor(0x6f, 0x73, 0x7a);
+            color = get_palette().vcs_deleted;
             break;
         case e_change_kind::untracked:
-            color = QColor(0xe8, 0x8f, 0x89);
+            color = get_palette().vcs_unknown;
             break;
         case e_change_kind::conflicted:
             color = QColor(0xde, 0x6a, 0x66);
@@ -1006,12 +1398,12 @@ void c_project_view::apply_vcs_color(QTreeWidgetItem* item) const
     }
     else if (!path.isEmpty() && mark_of(path) == e_dir_mark::excluded)
     {
-        color = QColor(0xd6, 0x9a, 0x6b); // excluded roots, like the reference' cmake-build-* directories
+        color = get_palette().vcs_ignored; // excluded roots, like the reference' cmake-build-* directories
     }
     else if (std::any_of(m_ignored.begin(), m_ignored.end(), [&path](const QString& ignored)
                          { return path == ignored || path.startsWith(ignored + QLatin1Char('/')); }))
     {
-        color = QColor(0xd6, 0x9a, 0x6b); // FILESTATUS_IDEA_FILESTATUS_IGNORED
+        color = get_palette().vcs_ignored; // FILESTATUS_IDEA_FILESTATUS_IGNORED
     }
     else if (item->data(0, k_dir_role).toBool() &&
              ide_option(QStringLiteral("vcs/show_dirty_recursively"), false).toBool())
@@ -1022,7 +1414,7 @@ void c_project_view::apply_vcs_color(QTreeWidgetItem* item) const
         {
             if (change.value() != e_change_kind::untracked && change.key().startsWith(path + QLatin1Char('/')))
             {
-                color = QColor(0x70, 0xae, 0xff);
+                color = get_palette().vcs_modified;
                 break;
             }
         }

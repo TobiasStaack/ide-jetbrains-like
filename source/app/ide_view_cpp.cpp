@@ -69,9 +69,9 @@ void convert_indents(c_code_editor* editor, bool to_spaces)
             {
                 width = c == QLatin1Char('\t') ? (width / 4 + 1) * 4 : width + 1;
             }
-            const QString replacement = to_spaces ? QString(width, QLatin1Char(' '))
-                                                  : QString(width / 4, QLatin1Char('\t')) +
-                                                        QString(width % 4, QLatin1Char(' '));
+            const QString replacement =
+                to_spaces ? QString(width, QLatin1Char(' '))
+                          : QString(width / 4, QLatin1Char('\t')) + QString(width % 4, QLatin1Char(' '));
             if (replacement != indent)
             {
                 QTextCursor c(block);
@@ -92,8 +92,8 @@ void convert_indents(c_code_editor* editor, bool to_spaces)
  */
 QString context_line(c_code_editor* editor)
 {
-    static const QRegularExpression header(
-        QStringLiteral(R"(^\s*(?:template\s*<.*>\s*)?(?:class|struct|namespace|[\w:<>,\*&\s~]+\s*\([^;]*\)\s*(?:const)?\s*(?:noexcept)?\s*(?:override)?\s*\{?\s*$))"));
+    static const QRegularExpression header(QStringLiteral(
+        R"(^\s*(?:template\s*<.*>\s*)?(?:class|struct|namespace|[\w:<>,\*&\s~]+\s*\([^;]*\)\s*(?:const)?\s*(?:noexcept)?\s*(?:override)?\s*\{?\s*$))"));
     int depth = 0;
     for (QTextBlock block = editor->textCursor().block(); block.isValid(); block = block.previous())
     {
@@ -136,7 +136,7 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
         menu->addAction(c_icon_painter::make_icon(e_icon::file_generic), info.fileName(), this,
                         [path = info.absoluteFilePath()]()
                         { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath())); });
-        for (QDir dir = info.dir();; )
+        for (QDir dir = info.dir();;)
         {
             const QString path = dir.absolutePath();
             menu->addAction(c_icon_painter::make_icon(e_icon::folder), QDir::toNativeSeparators(path), this,
@@ -153,8 +153,7 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
         QMenu* menu = new QMenu(tr("Select In"), this);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         menu->addAction(tr("1. Project View"), this, [this]() { handle_action(QStringLiteral("view.project")); });
-        menu->addAction(tr("2. Explorer"), this,
-                        [path = editor->file_path()]()
+        menu->addAction(tr("2. Explorer"), this, [path = editor->file_path()]()
                         { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath())); });
         menu->addAction(tr("3. Terminal"), this, [this]() { handle_action(QStringLiteral("view.terminal")); });
         menu->popup(editor->mapToGlobal(editor->cursorRect().bottomLeft()));
@@ -196,9 +195,9 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
             r.close();
             QProcess git;
             git.setWorkingDirectory(dir.path());
-            git.start(QStringLiteral("git"), { QStringLiteral("diff"), QStringLiteral("--no-index"),
-                                               QStringLiteral("--no-color"), QStringLiteral("Clipboard"),
-                                               QFileInfo(right).fileName() });
+            git.start(QStringLiteral("git"),
+                      { QStringLiteral("diff"), QStringLiteral("--no-index"), QStringLiteral("--no-color"),
+                        QStringLiteral("Clipboard"), QFileInfo(right).fileName() });
             git.waitForFinished(10000);
             const QString diff = QString::fromUtf8(git.readAllStandardOutput());
             if (diff.isEmpty())
@@ -253,22 +252,22 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
         for (const auto& entry : entries)
         {
             const e_cpp_generate kind = entry.kind;
-            QAction* action = menu->addAction(tr(entry.text), this,
-                                              [this, editor, kind]()
-                                              {
-                                                  if (kind == e_cpp_generate::definitions ||
-                                                      kind == e_cpp_generate::missing_members ||
-                                                      kind == e_cpp_generate::overriding)
-                                                  {
-                                                      m_insight->handle_action(QStringLiteral("code.generate"));
-                                                      return;
-                                                  }
-                                                  QString error;
-                                                  if (!cpp_generate(editor, kind, error))
-                                                  {
-                                                      notify(error, true);
-                                                  }
-                                              });
+            QAction* action =
+                menu->addAction(tr(entry.text), this,
+                                [this, editor, kind]()
+                                {
+                                    if (kind == e_cpp_generate::definitions ||
+                                        kind == e_cpp_generate::missing_members || kind == e_cpp_generate::overriding)
+                                    {
+                                        m_insight->handle_action(QStringLiteral("code.generate"));
+                                        return;
+                                    }
+                                    QString error;
+                                    if (!cpp_generate(editor, kind, error))
+                                    {
+                                        notify(error, true);
+                                    }
+                                });
             const bool clangd = kind == e_cpp_generate::definitions || kind == e_cpp_generate::missing_members ||
                                 kind == e_cpp_generate::overriding;
             action->setEnabled(clangd || in_class);
@@ -279,14 +278,16 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
     {
         const QString build_dir = active_build_directory(m_cmake);
         const QString source = editor->file_path();
-        const QString output = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
-                                   .filePath(QStringLiteral("ts_ide_asm_%1.s").arg(QFileInfo(source).completeBaseName()));
+        const QString output =
+            QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                .filePath(QStringLiteral("ts_ide_asm_%1.s").arg(QFileInfo(source).completeBaseName()));
         QString program;
         QStringList arguments;
         QString directory;
         if (!cpp_is_source(source) || !cpp_assembly_command(source, build_dir, output, program, arguments, directory))
         {
-            notify(tr("Show Assembly: %1 has no compile command in the active CMake profile (reload the CMake project first)")
+            notify(tr("Show Assembly: %1 has no compile command in the active CMake profile (reload the CMake project "
+                      "first)")
                        .arg(QFileInfo(source).fileName()),
                    true);
             return true;
@@ -341,8 +342,9 @@ void c_ide_view::update_target_banner(c_code_editor* editor)
     const int listed = cpp_in_compile_database(path, active_build_directory(m_cmake));
     if (listed == 0)
     {
-        editor->set_banner(tr("This file does not belong to any project target; code insight features might not work properly."),
-                           tr("Fix..."));
+        editor->set_banner(
+            tr("This file does not belong to any project target; code insight features might not work properly."),
+            tr("Fix..."));
     }
     else
     {
@@ -352,7 +354,8 @@ void c_ide_view::update_target_banner(c_code_editor* editor)
 
 void c_ide_view::fix_target_membership(c_code_editor* editor)
 {
-    const std::vector<cmake_declared_target_t> targets = cmake_declared_targets(m_cmake ? m_cmake->source_directory() : m_root);
+    const std::vector<cmake_declared_target_t> targets =
+        cmake_declared_targets(m_cmake ? m_cmake->source_directory() : m_root);
     QMenu* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addSection(tr("Add to Target"));
@@ -374,7 +377,8 @@ void c_ide_view::fix_target_membership(c_code_editor* editor)
                             }
                             else
                             {
-                                notify(tr("Could not add %1 to target %2").arg(QFileInfo(path).fileName(), target.name), true);
+                                notify(tr("Could not add %1 to target %2").arg(QFileInfo(path).fileName(), target.name),
+                                       true);
                             }
                         });
     }

@@ -3,15 +3,15 @@
  * @brief Implementation of c_main_window.
  */
 #include "app/main_window.h"
-#include "dialogs/settings_pages_appearance.h"
-#include "cmake/cmake_service.h"
 #include "app/ide_view.h"
 #include "app/projects_panel.h"
 #include "app/welcome_panel.h"
+#include "cmake/cmake_service.h"
 #include "core/icon_painter.h"
 #include "core/menu_factory.h"
 #include "dialogs/new_project_dialog.h"
 #include "dialogs/settings_dialog.h"
+#include "dialogs/settings_pages_appearance.h"
 #include "views/search_everywhere.h"
 #include "widgets/flat_button.h"
 #include "widgets/status_bar.h"
@@ -46,8 +46,14 @@
 namespace ts_ide
 {
 
-/// Width of the invisible resize border in pixels.
+/// Width of the invisible resize grip in pixels, measured from the window edge.
 static constexpr int k_border = 5;
+
+/// Width of the painted frame border (Window.undecorated.border insets) in pixels.
+static constexpr int c_frame_border = 1;
+
+/// Frame border colour, the same for active and inactive windows (Window.undecorated.border).
+static constexpr QRgb c_frame_border_color = 0x5A5D63;
 
 c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
 {
@@ -56,6 +62,13 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     setMouseTracking(true);
     setAcceptDrops(true);
     resize(1400, 1000);
+    // The project gradient is blended into the frame colour of the theme; rebuild it when the theme changes.
+    connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, this,
+            [this]()
+            {
+                m_gradient = QImage();
+                m_gradient_center = -1;
+            });
 
     QSettings store(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
     m_recent_projects = store.value(QStringLiteral("recent_projects")).toStringList();
@@ -64,10 +77,16 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
                             m_recent_projects.end());
 
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(k_border - 4, 0, k_border - 4, 0);
+    m_root_layout = root;
+    update_frame_margins();
     root->setSpacing(0);
 
-    m_title = new c_title_bar(this);
+    {
+        // The title bar is the reference's main toolbar, which has its own colours in the "Light" theme.
+        const c_header_palette_scope header;
+        m_title = new c_title_bar(this);
+    }
+    install_header_palette(m_title);
     root->addWidget(m_title);
 
     m_status = new c_status_bar(this);
@@ -152,6 +171,9 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     connect(m_title, &c_title_bar::vcs_menu_requested, m_ide, &c_ide_view::show_vcs_menu);
     connect(m_title, &c_title_bar::run_config_menu_requested, m_ide, &c_ide_view::show_run_config_menu);
     connect(m_title, &c_title_bar::run_requested, this, [this]() { dispatch(QStringLiteral("run.run")); });
+    connect(m_title, &c_title_bar::rerun_requested, this, [this]() { dispatch(QStringLiteral("run.rerun")); });
+    connect(m_title, &c_title_bar::debug_requested, this, [this]() { dispatch(QStringLiteral("run.debug")); });
+    connect(m_title, &c_title_bar::stop_requested, this, [this]() { dispatch(QStringLiteral("run.stop")); });
     connect(m_title, &c_title_bar::build_requested, this, [this]() { dispatch(QStringLiteral("build.build")); });
     connect(m_title, &c_title_bar::more_requested, this,
             [this](const QPoint& pos)
@@ -165,7 +187,7 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
                                 [this]() { dispatch(QStringLiteral("build.build")); });
                 menu->addAction(tr("Rebuild Project\tCtrl+Shift+F9"), this,
                                 [this]() { dispatch(QStringLiteral("build.rebuild")); });
-                menu->addAction(c_icon_painter::make_icon(e_icon::run, get_palette().success),
+                menu->addAction(c_icon_painter::make_icon(e_icon::run, &palette_t::success),
                                 tr("Run Current File\tCtrl+Shift+F10"), this,
                                 [this]() { dispatch(QStringLiteral("run.current_file")); });
                 menu->popup(pos);
@@ -193,7 +215,7 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
                 }
                 else
                 {
-                    m_ide->activate_tool(e_tool_window::project);
+                    m_ide->reveal_in_project(path);
                 }
             });
     connect(m_status, &c_status_bar::branch_clicked, this,
@@ -234,11 +256,8 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     connect(welcome_panel, &c_welcome_panel::theme_requested, this,
             [this](const QPoint& pos)
             {
-                QMenu menu(this);
-                QAction* dark = menu.addAction(QStringLiteral("Islands Dark"));
-                dark->setCheckable(true);
-                dark->setChecked(true);
-                menu.exec(pos - QPoint(0, menu.sizeHint().height()));
+                // The popup opens above the welcome screen's theme button.
+                show_theme_switcher(this, pos - QPoint(0, 30 + 26 * static_cast<int>(themes().size())));
             });
     connect(welcome_panel, &c_welcome_panel::keymap_requested, this,
             [this](const QPoint& pos)
@@ -348,7 +367,8 @@ void c_main_window::show_ide(const QString& root)
     m_ide->open_project(root);
     m_search->set_root(root);
     m_title->set_project(root.isEmpty() ? tr("Light Edit") : QFileInfo(root).fileName());
-    setWindowTitle(root.isEmpty() ? QStringLiteral("TS IDE") : QFileInfo(root).fileName() + QStringLiteral(" - TS IDE"));
+    // The reference's frame title is "<project> – <file>" without the product name; ide_view adds the file part.
+    setWindowTitle(root.isEmpty() ? QStringLiteral("TS IDE") : QFileInfo(root).fileName());
     if (!root.isEmpty())
     {
         remember_project(root);
@@ -369,7 +389,7 @@ void c_main_window::show_welcome()
     m_status->show_message(QString());
     m_status->setVisible(true);
     m_projects->set_recent_projects(m_recent_projects);
-    setWindowTitle(QStringLiteral("TS IDE Home"));
+    setWindowTitle(QStringLiteral("Welcome to TS IDE")); // The reference's welcome frame title.
 }
 
 void c_main_window::remember_project(const QString& root)
@@ -449,13 +469,14 @@ QColor project_color(const QString& path)
 class c_click_filter : public QObject
 {
 public:
-    c_click_filter(QObject* parent, std::function<void()> on_click) : QObject(parent), m_on_click(std::move(on_click)) {}
+    c_click_filter(QObject* parent, std::function<void()> on_click) : QObject(parent), m_on_click(std::move(on_click))
+    {
+    }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override
     {
-        if (event->type() == QEvent::MouseButtonRelease &&
-            static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
+        if (event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
         {
             m_on_click();
             return true;
@@ -509,12 +530,14 @@ protected:
         font.setBold(m_current);
         painter.setFont(font);
         painter.setPen(p.text);
-        painter.drawText(QRect(x, y, width() - x - 10, 16), Qt::AlignLeft | Qt::AlignVCenter, QFileInfo(m_path).fileName());
+        painter.drawText(QRect(x, y, width() - x - 10, 16), Qt::AlignLeft | Qt::AlignVCenter,
+                         QFileInfo(m_path).fileName());
         font.setBold(false);
         font.setPixelSize(12);
         painter.setFont(font);
         painter.setPen(p.text_muted);
-        const QString shown = QFontMetrics(font).elidedText(QDir::toNativeSeparators(m_path), Qt::ElideMiddle, width() - x - 10);
+        const QString shown =
+            QFontMetrics(font).elidedText(QDir::toNativeSeparators(m_path), Qt::ElideMiddle, width() - x - 10);
         painter.drawText(QRect(x, y + 16, width() - x - 10, 16), Qt::AlignLeft | Qt::AlignVCenter, shown);
         if (!m_branch.isEmpty())
         {
@@ -648,6 +671,11 @@ void c_main_window::dispatch(const QString& id)
     {
         open_settings();
     }
+    else if (id == QLatin1String("view.quick_switch_scheme"))
+    {
+        // The reference centres the Quick Switch popup on the frame.
+        show_theme_switcher(this, mapToGlobal(rect().center() - QPoint(100, 120)));
+    }
     else if (id == QLatin1String("file.plugins"))
     {
         open_settings(tr("Plugins"));
@@ -707,10 +735,99 @@ void c_main_window::dispatch(const QString& id)
     }
 }
 
+QImage c_main_window::gradient_texture(int center, int right, int height) const
+{
+    // RecentProject.Color2.MainToolbarGradientStart (the orange project badge), blended into the frame background
+    // at 85 % like the reference.
+    // Without islands the gradient only covers the main toolbar.
+    const QColor main = get_palette().islands ? get_palette().window_bg : get_palette().header_bg;
+    const QColor project(0x5e, 0x47, 0x24);
+    const auto blend = [](const QColor& a, const QColor& b, double t)
+    {
+        return QColor(qRound(a.red() + (b.red() - a.red()) * t), qRound(a.green() + (b.green() - a.green()) * t),
+                      qRound(a.blue() + (b.blue() - a.blue()) * t));
+    };
+    const QColor center_color = blend(main, project, 0.85);
+    const int width = center + right;
+    QImage image(width, height, QImage::Format_RGB32);
+    for (int y = 0; y < height; ++y)
+    {
+        const double fade = (y + 0.5) / height;
+        auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+        for (int x = 0; x < width; ++x)
+        {
+            const double px = x + 0.5;
+            const QColor horizontal = px < center ? blend(main, center_color, px / center)
+                                                  : blend(center_color, main, qMin(1.0, (px - center) / right));
+            line[x] = blend(horizontal, main, fade).rgb();
+        }
+    }
+    return image;
+}
+
 void c_main_window::paintEvent(QPaintEvent* /*event*/)
 {
     QPainter painter(this);
-    painter.fillRect(rect(), get_palette().window_bg);
+    const palette_t& pal = get_palette();
+    painter.fillRect(rect(), pal.window_bg);
+    const QRect header = m_title ? m_title->geometry() : QRect();
+    painter.fillRect(header, pal.header_bg);
+    if (!pal.islands)
+    {
+        // Without islands a divider line separates the main toolbar from the tool windows.
+        painter.fillRect(QRect(header.left(), header.bottom(), header.width(), 1), pal.divider);
+    }
+    // The reference paints the project gradient behind every frame component (toolbar, stripes, status bar and the
+    // gaps between the islands), 600 x 300 px in Islands, centred on the project widget.
+    const int badge = m_title ? m_title->gradient_center_x() : -1;
+    if (badge < 0 || m_pages->currentWidget() != m_ide)
+    {
+        paint_frame_border(painter);
+        return;
+    }
+    const int center = m_title->mapTo(this, QPoint(badge, 0)).x();
+    if (m_gradient.isNull() || m_gradient_center != center)
+    {
+        m_gradient = gradient_texture(center, 600, 300);
+        m_gradient_center = center;
+    }
+    // An inactive frame shows the gradient at Island.inactiveAlpha over the plain background.
+    painter.setOpacity(isActiveWindow() ? 1.0 : 0.5);
+    if (!pal.islands)
+    {
+        painter.setClipRect(header.adjusted(0, 0, 0, -1));
+    }
+    painter.drawImage(0, 0, m_gradient);
+    painter.setClipping(false);
+    paint_frame_border(painter);
+}
+
+void c_main_window::paint_frame_border(QPainter& painter) const
+{
+    if (!has_frame_border())
+    {
+        return;
+    }
+    painter.setOpacity(1.0);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(c_frame_border_color));
+    const QRect r = rect();
+    painter.drawRect(0, 0, r.width(), c_frame_border);
+    painter.drawRect(0, r.height() - c_frame_border, r.width(), c_frame_border);
+    painter.drawRect(0, 0, c_frame_border, r.height());
+    painter.drawRect(r.width() - c_frame_border, 0, c_frame_border, r.height());
+}
+
+bool c_main_window::has_frame_border() const
+{
+    // The reference drops the undecorated border while the frame is maximized or in full screen.
+    return !(windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen));
+}
+
+void c_main_window::update_frame_margins()
+{
+    const int margin = has_frame_border() ? c_frame_border : 0;
+    m_root_layout->setContentsMargins(margin, margin, margin, margin);
 }
 
 void c_main_window::closeEvent(QCloseEvent* event)
@@ -747,6 +864,15 @@ void c_main_window::closeEvent(QCloseEvent* event)
 
 void c_main_window::changeEvent(QEvent* event)
 {
+    if (event->type() == QEvent::WindowStateChange)
+    {
+        update_frame_margins();
+        update();
+    }
+    if (event->type() == QEvent::ActivationChange)
+    {
+        update(); // The project gradient is dimmed while the window is inactive.
+    }
     if (event->type() == QEvent::ActivationChange && !isActiveWindow() && m_pages->currentWidget() == m_ide &&
         m_ide->settings().autosave && !QApplication::activeModalWidget() && !QApplication::activePopupWidget())
     {
@@ -850,6 +976,18 @@ bool c_main_window::eventFilter(QObject* watched, QEvent* event)
     else if (event->type() == QEvent::MouseButtonPress)
     {
         m_shift_clean = false;
+        // The resize grip extends over the children along the edges, as the frame border is only 1 px wide.
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        auto* widget = qobject_cast<QWidget*>(watched);
+        if (mouse->button() == Qt::LeftButton && widget && widget != this && widget->window() == this && windowHandle())
+        {
+            const Qt::Edges edges = edges_at(mapFromGlobal(mouse->globalPosition().toPoint()));
+            if (edges)
+            {
+                windowHandle()->startSystemResize(edges);
+                return true;
+            }
+        }
     }
     return QWidget::eventFilter(watched, event);
 }

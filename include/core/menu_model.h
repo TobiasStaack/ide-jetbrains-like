@@ -67,7 +67,7 @@ const std::vector<menu_entry_t>& gear_menu();
 const std::vector<menu_entry_t>& project_context_menu();
 
 /**
- * @brief Returns the context menu of the code editor.
+ * @brief Returns every entry the code editor's popup menu can show (defined in editor/editor_context_menu.cpp).
  * @return Editor context menu entries.
  */
 const std::vector<menu_entry_t>& editor_context_menu();

@@ -2,23 +2,23 @@
  * @file dialogs/settings_pages_tools.cpp
  * @brief Settings › Tools: group page, Actions on Save, External Tools and Terminal.
  */
-#include "dialogs/settings_pages_misc.h"
-#include "settings_pages_binder.h"
-#include "dialogs/settings_pages_extra.h"
-#include "dialogs/settings_dialog.h"
-#include "dialogs/settings_ui.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "core/user_prefs.h"
+#include "dialogs/settings_dialog.h"
+#include "dialogs/settings_pages_extra.h"
+#include "dialogs/settings_pages_misc.h"
+#include "dialogs/settings_ui.h"
+#include "settings_pages_binder.h"
 
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QHash>
-#include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMenu>
@@ -81,7 +81,6 @@ QToolButton* tool_button(QWidget* parent, e_icon icon, const QString& tip)
 
 QWidget* make_actions_on_save_page(const binder_ptr& b)
 {
-    const palette_t& pal = get_palette();
     auto* page = new QWidget();
     QVBoxLayout* v = page_layout(page);
     auto* tree = new QTreeWidget(page);
@@ -89,12 +88,17 @@ QWidget* make_actions_on_save_page(const binder_ptr& b)
     tree->setHeaderLabels({ QObject::tr("Action"), QObject::tr("Activated On") });
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree->setRootIsDecorated(false);
-    tree->setStyleSheet(QStringLiteral("QTreeWidget { border: 1px solid %1; }").arg(pal.separator.name()));
+    on_theme_changed(tree,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         tree->setStyleSheet(
+                             QStringLiteral("QTreeWidget { border: 1px solid %1; }").arg(pal.separator.name()));
+                     });
 
-    // Rows as in the reference (capture 320): check box (or plain text for integrations that are off), grey comment below,
-    // option links on the right, "Any save" in the second column.
-    auto add = [&](const QString& text, const QString& key, const QString& comment, const QString& links,
-                   bool has_box)
+    // Rows as in the reference (capture 320): check box (or plain text for integrations that are off), grey comment
+    // below, option links on the right, "Any save" in the second column.
+    auto add = [&](const QString& text, const QString& key, const QString& comment, const QString& links, bool has_box)
     {
         auto* item = new QTreeWidgetItem(tree);
         auto* cell = new QWidget(tree);
@@ -128,12 +132,17 @@ QWidget* make_actions_on_save_page(const binder_ptr& b)
         if (!links.isEmpty())
         {
             auto* l = new QLabel(links, cell);
-            l->setStyleSheet(QStringLiteral("color: %1;").arg(pal.link.name()));
+            on_theme_changed(l,
+                             [=]()
+                             {
+                                 const palette_t& pal = get_palette();
+                                 l->setStyleSheet(QStringLiteral("color: %1;").arg(pal.link.name()));
+                             });
             h->addWidget(l);
         }
         tree->setItemWidget(item, 0, cell);
         item->setText(1, QObject::tr("Any save"));
-        item->setForeground(1, pal.text_muted);
+        set_themed_foreground(item, 1, &palette_t::text_muted);
         item->setSizeHint(0, QSize(0, comment.isEmpty() ? 32 : 40));
     };
     add(QObject::tr("Reformat code"), QStringLiteral("on_save/reformat"), QString(),
@@ -151,9 +160,14 @@ QWidget* make_actions_on_save_page(const binder_ptr& b)
     add(QObject::tr("Update copyright notice"), QString(), QObject::tr("No copyright is configured"),
         QObject::tr("Configure..."), false);
     v->addWidget(tree, 1);
-    auto* autosave = new QLabel(QStringLiteral("<a href='x' style='color:%1;text-decoration:none'>%2</a>")
-                                    .arg(pal.link.name(), QObject::tr("Configure autosave options...")),
-                                page);
+    auto* autosave = new QLabel(page);
+    on_theme_changed(autosave,
+                     [=]()
+                     {
+                         autosave->setText(
+                             QStringLiteral("<a href='x' style='color:%1;text-decoration:none'>%2</a>")
+                                 .arg(get_palette().link.name(), QObject::tr("Configure autosave options...")));
+                     });
     v->addWidget(autosave);
     return page;
 }
@@ -181,10 +195,12 @@ bool edit_tool(external_tool_t& tool, QWidget* parent, bool create)
     v->addWidget(settings_ui::titled_separator(QObject::tr("Tool Settings"), &dialog));
     QFormLayout* tool_form = settings_ui::form_layout();
     QLineEdit* program = nullptr;
-    tool_form->addRow(QObject::tr("Program:"), settings_ui::browse_field(&program, QObject::tr("Program"), false, &dialog));
+    tool_form->addRow(QObject::tr("Program:"),
+                      settings_ui::browse_field(&program, QObject::tr("Program"), false, &dialog));
     program->setText(tool.program);
     QLineEdit* arguments = nullptr;
-    tool_form->addRow(QObject::tr("Arguments:"), settings_ui::expandable_field(&arguments, QObject::tr("Arguments"), &dialog));
+    tool_form->addRow(QObject::tr("Arguments:"),
+                      settings_ui::expandable_field(&arguments, QObject::tr("Arguments"), &dialog));
     arguments->setText(tool.arguments);
     QLineEdit* directory = nullptr;
     tool_form->addRow(QObject::tr("Working directory:"),
@@ -196,9 +212,9 @@ bool edit_tool(external_tool_t& tool, QWidget* parent, bool create)
     macros->setText(QObject::tr("Insert Macro..."));
     macros->setPopupMode(QToolButton::InstantPopup);
     auto* macro_menu = new QMenu(macros);
-    for (const char* m : { "$FilePath$", "$FileDir$", "$FileName$", "$FileNameWithoutExtension$", "$ProjectFileDir$",
-                           "$LineNumber$", "$ColumnNumber$", "$SelectedText$", "$CMakeCurrentBuildDir$",
-                           "$CMakeCurrentProductFile$" })
+    for (const char* m :
+         { "$FilePath$", "$FileDir$", "$FileName$", "$FileNameWithoutExtension$", "$ProjectFileDir$", "$LineNumber$",
+           "$ColumnNumber$", "$SelectedText$", "$CMakeCurrentBuildDir$", "$CMakeCurrentProductFile$" })
     {
         const QString macro = QString::fromLatin1(m);
         QObject::connect(macro_menu->addAction(macro), &QAction::triggered, &dialog,
@@ -219,8 +235,8 @@ bool edit_tool(external_tool_t& tool, QWidget* parent, bool create)
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     auto validate = [name, program, buttons]()
     {
-        buttons->button(QDialogButtonBox::Ok)->setEnabled(!name->text().trimmed().isEmpty() &&
-                                                          !program->text().trimmed().isEmpty());
+        buttons->button(QDialogButtonBox::Ok)
+            ->setEnabled(!name->text().trimmed().isEmpty() && !program->text().trimmed().isEmpty());
     };
     QObject::connect(name, &QLineEdit::textChanged, &dialog, validate);
     QObject::connect(program, &QLineEdit::textChanged, &dialog, validate);
@@ -242,13 +258,18 @@ bool edit_tool(external_tool_t& tool, QWidget* parent, bool create)
 
 QWidget* make_external_tools_page(settings_page_options_t& options)
 {
-    const palette_t& pal = get_palette();
     auto tools = std::make_shared<std::vector<external_tool_t>>(external_tools::load());
     auto* page = new QWidget();
     QVBoxLayout* v = page_layout(page);
     auto* panel = new QWidget(page);
     panel->setObjectName(QStringLiteral("ext_panel"));
-    panel->setStyleSheet(QStringLiteral("#ext_panel { border: 1px solid %1; }").arg(pal.separator.name()));
+    on_theme_changed(panel,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         panel->setStyleSheet(
+                             QStringLiteral("#ext_panel { border: 1px solid %1; }").arg(pal.separator.name()));
+                     });
     auto* pv = new QVBoxLayout(panel);
     pv->setContentsMargins(1, 1, 1, 1);
     pv->setSpacing(0);
@@ -272,7 +293,12 @@ QWidget* make_external_tools_page(settings_page_options_t& options)
     pv->addWidget(tree, 1);
     auto* empty = new QLabel(QObject::tr("No external tools configured"), panel);
     empty->setAlignment(Qt::AlignCenter);
-    empty->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(empty,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         empty->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     pv->addWidget(empty, 1);
     v->addWidget(panel, 1);
 
@@ -384,8 +410,14 @@ QWidget* make_external_tools_page(settings_page_options_t& options)
         QStringList parts;
         for (const external_tool_t& t : *tools)
         {
-            parts << QStringList { t.name, t.group, t.description, t.program, t.arguments, t.working_directory,
-                                   QString::number(t.enabled), QString::number(t.synchronize),
+            parts << QStringList { t.name,
+                                   t.group,
+                                   t.description,
+                                   t.program,
+                                   t.arguments,
+                                   t.working_directory,
+                                   QString::number(t.enabled),
+                                   QString::number(t.synchronize),
                                    QString::number(t.open_console) }
                          .join(QLatin1Char('\x1f'));
         }
@@ -465,8 +497,8 @@ QWidget* make_terminal_page(const binder_ptr& b, const QString& project_root)
     column_width->setRange(0.5, 3);
     column_width->setSingleStep(0.1);
     v->addWidget(row(page, QObject::tr("Size:"),
-                     { size, new QLabel(QObject::tr("Line height:")), line_height, new QLabel(QObject::tr("Column width:")),
-                       column_width }));
+                     { size, new QLabel(QObject::tr("Line height:")), line_height,
+                       new QLabel(QObject::tr("Column width:")), column_width }));
 
     v->addWidget(settings_ui::titled_separator(QObject::tr("Application Settings"), page));
     auto* shell = new QComboBox(page);
@@ -602,8 +634,8 @@ void register_tools_pages(c_settings_dialog* dialog, const QString& project_root
     term_options.keywords = { QObject::tr("shell"), QObject::tr("terminal"), QStringLiteral("powershell"),
                               QStringLiteral("bash") };
     bind_options(term_options, term_binder);
-    dialog->register_page(tools + QStringLiteral("|") + QObject::tr("Terminal"), make_terminal_page(term_binder, project_root),
-                          term_options);
+    dialog->register_page(tools + QStringLiteral("|") + QObject::tr("Terminal"),
+                          make_terminal_page(term_binder, project_root), term_options);
     extra_pages::tools_after_terminal(dialog);
 }
 

@@ -47,7 +47,7 @@ QString muted_css()
 QLabel* help_icon(QWidget* parent)
 {
     auto* l = new QLabel(parent);
-    l->setPixmap(settings_icons::icon(QStringLiteral("help"), 14).pixmap(14, 14));
+    on_theme_changed(l, [l]() { l->setPixmap(settings_icons::icon(QStringLiteral("help"), 14).pixmap(14, 14)); });
     return l;
 }
 
@@ -56,7 +56,13 @@ QWidget* boxed(QWidget* parent, const QStringList& toolbar, QWidget*& body_paren
 {
     auto* frame = new QFrame(parent);
     frame->setObjectName(QStringLiteral("spec_box"));
-    frame->setStyleSheet(QStringLiteral("QFrame#spec_box { border: 1px solid %1; }").arg(get_palette().separator.name()));
+    on_theme_changed(
+        frame,
+        [=]()
+        {
+            frame->setStyleSheet(
+                QStringLiteral("QFrame#spec_box { border: 1px solid %1; }").arg(get_palette().separator.name()));
+        });
     auto* v = new QVBoxLayout(frame);
     v->setContentsMargins(1, 1, 1, 1);
     v->setSpacing(0);
@@ -76,7 +82,9 @@ QWidget* boxed(QWidget* parent, const QStringList& toolbar, QWidget*& body_paren
         v->addWidget(bar);
         auto* line = new QFrame(frame);
         line->setFixedHeight(1);
-        line->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().separator.name()));
+        on_theme_changed(
+            line,
+            [=]() { line->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().separator.name())); });
         v->addWidget(line);
     }
     body_parent = frame;
@@ -425,7 +433,9 @@ static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, cons
             h->addWidget(toggle);
             auto* line = new QFrame(head);
             line->setFixedHeight(1);
-            line->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().separator.name()));
+            on_theme_changed(
+                line,
+                [=]() { line->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().separator.name())); });
             h->addWidget(line, 1, Qt::AlignVCenter);
             v->addWidget(head);
             collapsed_groups.emplace_back();
@@ -672,9 +682,14 @@ static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, cons
         }
         case e_row::link:
         {
-            auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
-                                     .arg(get_palette().link.name(), r.label.toHtmlEscaped()),
-                                 page);
+            auto* l = new QLabel(page);
+            on_theme_changed(l,
+                             [=]()
+                             {
+                                 l->setText(
+                                     QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
+                                         .arg(get_palette().link.name(), r.label.toHtmlEscaped()));
+                             });
             l->setContentsMargins(r.indent * k_indent, 0, 0, 0);
             add(l);
             break;
@@ -856,7 +871,6 @@ void register_page(c_settings_dialog* dialog, const QString& path, const QString
                    const std::vector<row_t>& rows, bool project_level, const QStringList& keywords)
 {
     auto savers = std::make_shared<std::vector<std::function<void(QSettings&)>>>();
-    QWidget* page = build(scope, rows, *savers);
     settings_page_options_t o;
     o.project_level = project_level;
     o.keywords = keywords;
@@ -869,7 +883,8 @@ void register_page(c_settings_dialog* dialog, const QString& path, const QString
             saver(s);
         }
     };
-    dialog->register_page(path, page, o);
+    // Built on first use; an unbuilt page has no savers, so Apply leaves its stored values untouched.
+    dialog->register_lazy_page(path, [scope, rows, savers]() { return build(scope, rows, *savers); }, o);
 }
 
 void register_group(c_settings_dialog* dialog, const QString& path, const QString& description, bool project_level)

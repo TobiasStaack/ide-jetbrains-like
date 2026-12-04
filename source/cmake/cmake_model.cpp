@@ -71,7 +71,8 @@ QString run_capture(const QString& program, const QStringList& arguments, int ti
     return QString::fromLocal8Bit(process.readAllStandardOutput() + process.readAllStandardError());
 }
 
-/** @brief the reference IDE's own bundled tools (when reference IDE is installed), used like the reference IDE's "Bundled" entries. */
+/** @brief the reference IDE's own bundled tools (when reference IDE is installed), used like the reference IDE's
+ * "Bundled" entries. */
 QString bundled_tools_directory()
 {
 #ifdef _WIN32
@@ -182,8 +183,8 @@ bool toolchain_t::kind_supported(e_toolchain_kind kind)
 std::vector<e_toolchain_kind> toolchain_t::all_kinds()
 {
 #ifdef _WIN32
-    return { e_toolchain_kind::mingw,  e_toolchain_kind::cygwin,      e_toolchain_kind::visual_studio,
-             e_toolchain_kind::wsl,    e_toolchain_kind::system,      e_toolchain_kind::remote_host,
+    return { e_toolchain_kind::mingw, e_toolchain_kind::cygwin, e_toolchain_kind::visual_studio,
+             e_toolchain_kind::wsl,   e_toolchain_kind::system, e_toolchain_kind::remote_host,
              e_toolchain_kind::docker };
 #else
     return { e_toolchain_kind::system, e_toolchain_kind::remote_host, e_toolchain_kind::docker };
@@ -266,11 +267,11 @@ QStringList c_toolchains::visual_studio_installations()
           qEnvironmentVariable("ProgramFiles") + QStringLiteral("/Microsoft Visual Studio/Installer/vswhere.exe") });
     if (!vswhere.isEmpty())
     {
-        const QString out = run_capture(vswhere, { QStringLiteral("-all"), QStringLiteral("-prerelease"),
-                                                   QStringLiteral("-products"), QStringLiteral("*"),
-                                                   QStringLiteral("-requires"),
-                                                   QStringLiteral("Microsoft.VisualStudio.Component.VC.Tools.x86.x64"),
-                                                   QStringLiteral("-property"), QStringLiteral("installationPath") });
+        const QString out =
+            run_capture(vswhere, { QStringLiteral("-all"), QStringLiteral("-prerelease"), QStringLiteral("-products"),
+                                   QStringLiteral("*"), QStringLiteral("-requires"),
+                                   QStringLiteral("Microsoft.VisualStudio.Component.VC.Tools.x86.x64"),
+                                   QStringLiteral("-property"), QStringLiteral("installationPath") });
         for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
         {
             const QString path = QDir::fromNativeSeparators(line.trimmed());
@@ -517,8 +518,8 @@ QString c_toolchains::toolset_version(const toolchain_t& t)
     {
         const QString gxx = cxx_compiler(t);
         const QString v = tool_version(gxx);
-        const bool w64 = t.kind == e_toolchain_kind::mingw &&
-                         QFileInfo::exists(t.toolset + QStringLiteral("/x86_64-w64-mingw32"));
+        const bool w64 =
+            t.kind == e_toolchain_kind::mingw && QFileInfo::exists(t.toolset + QStringLiteral("/x86_64-w64-mingw32"));
         return v.isEmpty() ? QString() : v.section(QLatin1Char('.'), 0, 1) + (w64 ? QStringLiteral(" w64") : QString());
     }
     return {};
@@ -577,9 +578,9 @@ QProcessEnvironment c_toolchains::environment(const toolchain_t& t)
         {
             args += QLatin1Char(' ') + t.sdk_version;
         }
-        capture_cmd(QStringLiteral("call \"%1\" %2")
-                        .arg(QDir::toNativeSeparators(t.toolset + QStringLiteral("/VC/Auxiliary/Build/vcvarsall.bat")),
-                             args));
+        capture_cmd(
+            QStringLiteral("call \"%1\" %2")
+                .arg(QDir::toNativeSeparators(t.toolset + QStringLiteral("/VC/Auxiliary/Build/vcvarsall.bat")), args));
     }
     else if ((t.kind == e_toolchain_kind::mingw || t.kind == e_toolchain_kind::cygwin) && !t.toolset.isEmpty())
     {
@@ -595,8 +596,8 @@ QProcessEnvironment c_toolchains::environment(const toolchain_t& t)
     {
         QProcess process;
         process.start(QStringLiteral("bash"),
-                      { QStringLiteral("-c"), QStringLiteral(". \"$1\" >/dev/null 2>&1; env -0"), QStringLiteral("bash"),
-                        t.environment_file });
+                      { QStringLiteral("-c"), QStringLiteral(". \"$1\" >/dev/null 2>&1; env -0"),
+                        QStringLiteral("bash"), t.environment_file });
         if (process.waitForFinished(30000) && process.exitCode() == 0)
         {
             QProcessEnvironment captured;
@@ -837,22 +838,23 @@ QString c_cmake::default_generator(const toolchain_t& toolchain)
 QStringList c_cmake::generators()
 {
     // the reference IDE's "Supported generators" section.
-    return { QStringLiteral("Ninja"),
-             QStringLiteral("Ninja Multi-Config"),
-             QStringLiteral("Unix Makefiles"),
+    return {
+        QStringLiteral("Ninja"),
+        QStringLiteral("Ninja Multi-Config"),
+        QStringLiteral("Unix Makefiles"),
 #ifdef _WIN32
-             QStringLiteral("Borland Makefiles"),
-             QStringLiteral("NMake Makefiles"),
-             QStringLiteral("NMake Makefiles JOM"),
-             QStringLiteral("MSYS Makefiles"),
-             QStringLiteral("MinGW Makefiles"),
-             QStringLiteral("Watcom WMake"),
-             QStringLiteral("Visual Studio 18 2026"),
-             QStringLiteral("Visual Studio 17 2022"),
-             QStringLiteral("Visual Studio 16 2019"),
-             QStringLiteral("Visual Studio 15 2017"),
+        QStringLiteral("Borland Makefiles"),
+        QStringLiteral("NMake Makefiles"),
+        QStringLiteral("NMake Makefiles JOM"),
+        QStringLiteral("MSYS Makefiles"),
+        QStringLiteral("MinGW Makefiles"),
+        QStringLiteral("Watcom WMake"),
+        QStringLiteral("Visual Studio 18 2026"),
+        QStringLiteral("Visual Studio 17 2022"),
+        QStringLiteral("Visual Studio 16 2019"),
+        QStringLiteral("Visual Studio 15 2017"),
 #endif
-           };
+    };
 }
 
 static bool is_multi_config(const QString& generator)
@@ -865,7 +867,7 @@ QStringList c_cmake::configure_arguments(const cmake_profile_t& profile, const t
                                          const QString& project_root)
 {
     const bool let_cmake_decide = profile.generator == QLatin1String(k_let_cmake_decide);
-    const QString generator = let_cmake_decide          ? QString()
+    const QString generator = let_cmake_decide              ? QString()
                               : profile.generator.isEmpty() ? default_generator(toolchain)
                                                             : profile.generator;
     QStringList args;
@@ -877,10 +879,9 @@ QStringList c_cmake::configure_arguments(const cmake_profile_t& profile, const t
     }
     if (generator.startsWith(QLatin1String("Visual Studio")))
     {
-        static const QHash<QString, QString> platforms = {
-            { "amd64", "x64" }, { "x86", "Win32" }, { "arm64", "ARM64" }, { "amd64_x86", "Win32" },
-            { "amd64_arm64", "ARM64" }, { "x86_amd64", "x64" }
-        };
+        static const QHash<QString, QString> platforms = { { "amd64", "x64" },         { "x86", "Win32" },
+                                                           { "arm64", "ARM64" },       { "amd64_x86", "Win32" },
+                                                           { "amd64_arm64", "ARM64" }, { "x86_amd64", "x64" } };
         args << QStringLiteral("-A") << platforms.value(toolchain.architecture, QStringLiteral("x64"));
     }
     else
@@ -910,8 +911,7 @@ QStringList c_cmake::configure_arguments(const cmake_profile_t& profile, const t
     return args;
 }
 
-QStringList c_cmake::build_arguments(const cmake_profile_t& profile, const QString& project_root,
-                                     const QString& target)
+QStringList c_cmake::build_arguments(const cmake_profile_t& profile, const QString& project_root, const QString& target)
 {
     QStringList args { QStringLiteral("--build"), QDir::toNativeSeparators(profile.build_path(project_root)) };
     if (!target.isEmpty())

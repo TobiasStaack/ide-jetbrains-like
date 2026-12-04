@@ -16,14 +16,19 @@ namespace ts_ide
 
 c_console_view::c_console_view(QWidget* parent) : QPlainTextEdit(parent)
 {
-    const palette_t& pal = get_palette();
     setReadOnly(true);
     setFont(editor_font());
     setFrameShape(QFrame::NoFrame);
     setLineWrapMode(QPlainTextEdit::WidgetWidth);
     setMaximumBlockCount(20000);
-    setStyleSheet(QStringLiteral("QPlainTextEdit { background: %1; color: %2; padding-left: 8px; }")
-                      .arg(pal.island_bg.name(), pal.editor_text.name()));
+    on_theme_changed(this,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         setStyleSheet(
+                             QStringLiteral("QPlainTextEdit { background: %1; color: %2; padding-left: 8px; }")
+                                 .arg(pal.editor_bg.name(), pal.editor_text.name()));
+                     });
 }
 
 void c_console_view::append_text(const QString& text, const QColor& color)

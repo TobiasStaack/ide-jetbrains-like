@@ -34,3 +34,12 @@ if(WIN32)
                 "$<IF:$<CONFIG:Debug>,--debug,--release>" "$<TARGET_FILE:ts_ide>"
         VERBATIM)
 endif()
+
+# Desktop integration on Linux: the Wayland compositor matches the window's app id ("ts-ide", set through
+# QGuiApplication::setDesktopFileName) with ts-ide.desktop and takes the taskbar icon from the icon theme.
+if(UNIX AND NOT APPLE)
+    include(GNUInstallDirs)
+    install(TARGETS ts_ide RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES resources/ts-ide.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES icons/ts-ide.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+endif()

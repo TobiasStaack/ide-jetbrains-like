@@ -201,7 +201,8 @@ void c_git_service::init()
         });
 }
 
-void c_git_service::commit(const QStringList& files, const QString& message, bool amend, bool push_after)
+void c_git_service::commit(const QStringList& files, const QString& message, bool amend, bool push_after,
+                           const QStringList& extra)
 {
     if (files.isEmpty() || message.trimmed().isEmpty())
     {
@@ -211,7 +212,7 @@ void c_git_service::commit(const QStringList& files, const QString& message, boo
     QStringList add_args = { QStringLiteral("add"), QStringLiteral("-A"), QStringLiteral("--") };
     add_args += files;
     run(add_args,
-        [this, files, message, amend, push_after](int code, const QString& output)
+        [this, files, message, amend, push_after, extra](int code, const QString& output)
         {
             if (code != 0)
             {
@@ -223,6 +224,7 @@ void c_git_service::commit(const QStringList& files, const QString& message, boo
             {
                 args << QStringLiteral("--amend");
             }
+            args += extra;
             args << QStringLiteral("--");
             args += files;
             run(args,

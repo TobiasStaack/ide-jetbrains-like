@@ -9,15 +9,15 @@
 
 #include <QApplication>
 #include <QJsonArray>
-#include <QScreen>
-#include <QTimer>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QPainter>
+#include <QScreen>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
 #include <QTextBlock>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace ts_ide
@@ -82,7 +82,8 @@ public:
             painter->drawRoundedRect(QRectF(option.rect).adjusted(4, 0, -4, 0), 4, 4);
         }
         const QRect r = option.rect;
-        c_icon_painter::draw_svg(*painter, QRectF(r.left() + 10, r.top() + 3, 16, 16), index.data(Qt::DecorationRole).toString());
+        c_icon_painter::draw_svg(*painter, QRectF(r.left() + 10, r.top() + 3, 16, 16),
+                                 index.data(Qt::DecorationRole).toString());
 
         const QString label = index.data(Qt::DisplayRole).toString();
         const QString detail = index.data(Qt::ToolTipRole).toString();
@@ -104,7 +105,8 @@ public:
         {
             painter->setPen(QColor(0x86, 0x8a, 0x91));
             const QString elided = fm.elidedText(detail, Qt::ElideRight, qMax(40, r.right() - x - 24));
-            painter->drawText(QRect(x + 16, r.top(), r.right() - x - 26, r.height()), Qt::AlignVCenter | Qt::AlignRight, elided);
+            painter->drawText(QRect(x + 16, r.top(), r.right() - x - 26, r.height()), Qt::AlignVCenter | Qt::AlignRight,
+                              elided);
         }
         painter->restore();
     }
@@ -195,12 +197,17 @@ QString expand_snippet(const QString& snippet, int& caret)
 
 c_completion_popup::c_completion_popup(QWidget* parent) : QFrame(parent, Qt::ToolTip | Qt::FramelessWindowHint)
 {
-    const palette_t& pal = get_palette();
     setAttribute(Qt::WA_ShowWithoutActivating);
     setFocusPolicy(Qt::NoFocus);
-    setStyleSheet(QStringLiteral("c_completion_popup, QFrame { background: %1; border: 1px solid %2; }"
-                                 "QListWidget { background: %1; border: none; outline: 0; }")
-                      .arg(pal.menu_bg.name(), pal.menu_border.name()));
+    on_theme_changed(this,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         setStyleSheet(
+                             QStringLiteral("c_completion_popup, QFrame { background: %1; border: 1px solid %2; }"
+                                            "QListWidget { background: %1; border: none; outline: 0; }")
+                                 .arg(pal.menu_bg.name(), pal.menu_border.name()));
+                     });
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(1, 4, 1, 0);
     layout->setSpacing(0);
@@ -211,8 +218,15 @@ c_completion_popup::c_completion_popup(QWidget* parent) : QFrame(parent, Qt::Too
     m_list->setUniformItemSizes(true);
     layout->addWidget(m_list, 1);
     m_footer = new QLabel(tr("Press Enter to insert, Tab to replace"), this);
-    m_footer->setStyleSheet(QStringLiteral("color: #73767C; padding: 6px 12px; border: none; border-top: 1px solid %1;")
-                                .arg(pal.menu_border.name()));
+    on_theme_changed(
+        m_footer,
+        [=]()
+        {
+            const palette_t& pal = get_palette();
+            m_footer->setStyleSheet(
+                QStringLiteral("color: #73767C; padding: 6px 12px; border: none; border-top: 1px solid %1;")
+                    .arg(pal.menu_border.name()));
+        });
     QFont small = ui_font();
     small.setPixelSize(12);
     m_footer->setFont(small);
@@ -226,25 +240,39 @@ QString c_completion_popup::kind_icon(int kind, bool symbol)
     if (symbol)
     {
         // SymbolKind: 1 File 2 Module 3 Namespace 4 Package 5 Class 6 Method 7 Property 8 Field 9 Constructor 10 Enum
-        // 11 Interface 12 Function 13 Variable 14 Constant 15 String … 22 EnumMember 23 Struct 25 Operator 26 TypeParameter
+        // 11 Interface 12 Function 13 Variable 14 Constant 15 String … 22 EnumMember 23 Struct 25 Operator 26
+        // TypeParameter
         switch (kind)
         {
         case 2:
         case 3:
-        case 4: return QStringLiteral("node_package");
-        case 5: return QStringLiteral("class");
-        case 6: return QStringLiteral("method");
-        case 7: return QStringLiteral("node_property");
-        case 8: return QStringLiteral("field");
-        case 9: return QStringLiteral("node_constructor");
-        case 10: return QStringLiteral("enum");
-        case 11: return QStringLiteral("interface");
-        case 12: return QStringLiteral("function");
+        case 4:
+            return QStringLiteral("node_package");
+        case 5:
+            return QStringLiteral("class");
+        case 6:
+            return QStringLiteral("method");
+        case 7:
+            return QStringLiteral("node_property");
+        case 8:
+            return QStringLiteral("field");
+        case 9:
+            return QStringLiteral("node_constructor");
+        case 10:
+            return QStringLiteral("enum");
+        case 11:
+            return QStringLiteral("interface");
+        case 12:
+            return QStringLiteral("function");
         case 14:
-        case 22: return QStringLiteral("constant");
-        case 23: return QStringLiteral("node_record");
-        case 26: return QStringLiteral("node_type");
-        default: return QStringLiteral("variable");
+        case 22:
+            return QStringLiteral("constant");
+        case 23:
+            return QStringLiteral("node_record");
+        case 26:
+            return QStringLiteral("node_type");
+        default:
+            return QStringLiteral("variable");
         }
     }
     // CompletionItemKind: 1 Text 2 Method 3 Function 4 Constructor 5 Field 6 Variable 7 Class 8 Interface 9 Module
@@ -252,25 +280,42 @@ QString c_completion_popup::kind_icon(int kind, bool symbol)
     // 20 EnumMember 21 Constant 22 Struct 23 Event 24 Operator 25 TypeParameter
     switch (kind)
     {
-    case 2: return QStringLiteral("method");
-    case 3: return QStringLiteral("function");
-    case 4: return QStringLiteral("node_constructor");
-    case 5: return QStringLiteral("field");
-    case 6: return QStringLiteral("variable");
-    case 7: return QStringLiteral("class");
-    case 8: return QStringLiteral("interface");
-    case 9: return QStringLiteral("node_package");
-    case 10: return QStringLiteral("node_property");
-    case 13: return QStringLiteral("enum");
-    case 14: return QStringLiteral("node_word");
-    case 15: return QStringLiteral("node_template");
+    case 2:
+        return QStringLiteral("method");
+    case 3:
+        return QStringLiteral("function");
+    case 4:
+        return QStringLiteral("node_constructor");
+    case 5:
+        return QStringLiteral("field");
+    case 6:
+        return QStringLiteral("variable");
+    case 7:
+        return QStringLiteral("class");
+    case 8:
+        return QStringLiteral("interface");
+    case 9:
+        return QStringLiteral("node_package");
+    case 10:
+        return QStringLiteral("node_property");
+    case 13:
+        return QStringLiteral("enum");
+    case 14:
+        return QStringLiteral("node_word");
+    case 15:
+        return QStringLiteral("node_template");
     case 17:
-    case 19: return QStringLiteral("folder");
+    case 19:
+        return QStringLiteral("folder");
     case 20:
-    case 21: return QStringLiteral("constant");
-    case 22: return QStringLiteral("node_record");
-    case 25: return QStringLiteral("node_type");
-    default: return QStringLiteral("node_word");
+    case 21:
+        return QStringLiteral("constant");
+    case 22:
+        return QStringLiteral("node_record");
+    case 25:
+        return QStringLiteral("node_type");
+    default:
+        return QStringLiteral("node_word");
     }
 }
 
@@ -283,9 +328,8 @@ void c_completion_popup::show_items(c_code_editor* editor, std::vector<completio
     m_editor = editor;
     m_items = std::move(items);
     m_start = start;
-    std::stable_sort(m_items.begin(), m_items.end(), [](const completion_item_t& a, const completion_item_t& b) {
-        return (a.sort.isEmpty() ? a.label : a.sort) < (b.sort.isEmpty() ? b.label : b.sort);
-    });
+    std::stable_sort(m_items.begin(), m_items.end(), [](const completion_item_t& a, const completion_item_t& b)
+                     { return (a.sort.isEmpty() ? a.label : a.sort) < (b.sort.isEmpty() ? b.label : b.sort); });
     editor->installEventFilter(this);
     refilter();
 }
@@ -357,7 +401,8 @@ void c_completion_popup::refilter()
     for (int i = 0; i < qMin(m_list->count(), 50); ++i)
     {
         const QListWidgetItem* row = m_list->item(i);
-        width = qMax(width, 70 + fm.horizontalAdvance(row->text()) + fm.horizontalAdvance(row->data(Qt::ToolTipRole).toString()));
+        width = qMax(width, 70 + fm.horizontalAdvance(row->text()) +
+                                fm.horizontalAdvance(row->data(Qt::ToolTipRole).toString()));
     }
     width = qMin(width, 700);
     const int rows = qMin(m_list->count(), 11);
@@ -403,7 +448,8 @@ bool c_completion_popup::handle_key(int key)
     case Qt::Key_Escape:
         hide();
         return true;
-    default: return false;
+    default:
+        return false;
     }
 }
 
@@ -448,7 +494,8 @@ void c_completion_popup::accept_current()
     const QJsonObject edit = item.raw.value("textEdit").toObject();
     if (!edit.isEmpty())
     {
-        const QJsonObject range = edit.contains("range") ? edit.value("range").toObject() : edit.value("replace").toObject();
+        const QJsonObject range =
+            edit.contains("range") ? edit.value("range").toObject() : edit.value("replace").toObject();
         from = m_editor->document_position(range.value("start").toObject().value("line").toInt(),
                                            range.value("start").toObject().value("character").toInt());
         text = edit.value("newText").toString();
@@ -475,9 +522,10 @@ void c_completion_popup::accept_current()
     {
         const QJsonObject e = value.toObject();
         const QJsonObject range = e.value("range").toObject();
-        extra.push_back({ range.value("start").toObject().value("line").toInt(), range.value("start").toObject().value("character").toInt(),
-                          range.value("end").toObject().value("line").toInt(), range.value("end").toObject().value("character").toInt(),
-                          e.value("newText").toString() });
+        extra.push_back({ range.value("start").toObject().value("line").toInt(),
+                          range.value("start").toObject().value("character").toInt(),
+                          range.value("end").toObject().value("line").toInt(),
+                          range.value("end").toObject().value("character").toInt(), e.value("newText").toString() });
     }
     m_editor->apply_text_edits(extra);
 }

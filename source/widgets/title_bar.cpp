@@ -3,12 +3,14 @@
  * @brief Implementation of c_title_bar.
  */
 #include "widgets/title_bar.h"
+#include "core/icon_painter.h"
 #include "widgets/flat_button.h"
 
+#include <QAbstractButton>
+#include <QApplication>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
-#include <QApplication>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMouseEvent>
@@ -83,6 +85,232 @@ QPoint below(const QWidget* widget)
     return widget->mapToGlobal(QPoint(0, widget->height() + 2));
 }
 
+/** @brief RunWidget.runningBackground of the reference theme (run button while running). */
+const QColor c_run_widget_running_bg(0x33, 0x85, 0x55);
+/** @brief RunWidget.stopBackground of the reference theme. */
+const QColor c_run_widget_stop_bg(0xc5, 0x4e, 0x58);
+/** @brief RunWidget.hoverBackground of the reference theme, blended over a filled button. */
+const QColor c_run_widget_hover(0, 0, 0, 0x19);
+/** @brief RunWidget.pressedBackground of the reference theme, blended over a filled button. */
+const QColor c_run_widget_pressed(0, 0, 0, 0x28);
+/** @brief RunWidget.runningIconColor of the reference theme (icons on a filled button). */
+const QColor c_run_widget_running_icon(0xff, 0xff, 0xff);
+/** @brief RunWidget.actionButtonWidth / toolbarHeight of the reference (30 x 30). */
+constexpr int c_run_widget_button_size = 30;
+
+/**
+ * @brief Run widget action button that can carry a solid background, like the reference's RunWidgetButtonLook.
+ */
+class c_run_widget_button : public c_flat_button
+{
+public:
+    using c_flat_button::c_flat_button;
+
+    /**
+     * @brief Sets the solid background (invalid colour = plain ghost button).
+     * @param color Background colour.
+     */
+    void set_fill(const QColor& color)
+    {
+        m_fill = color;
+        set_hover_color(color.isValid() ? QColor(Qt::transparent) : QColor());
+        update();
+    }
+
+protected:
+    /**
+     * @brief Paints the solid background with the reference's hover / pressed blending, then the button.
+     * @param event Paint event.
+     */
+    void paintEvent(QPaintEvent* event) override
+    {
+        if (m_fill.isValid())
+        {
+            QPainter painter(this);
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(m_fill);
+            painter.drawRoundedRect(QRectF(rect()), c_radius, c_radius);
+            if (isDown() || underMouse())
+            {
+                painter.setBrush(isDown() ? c_run_widget_pressed : c_run_widget_hover);
+                painter.drawRoundedRect(QRectF(rect()), c_radius, c_radius);
+            }
+        }
+        c_flat_button::paintEvent(event);
+    }
+
+private:
+    static constexpr qreal c_radius = 6.0; ///< Same corner radius as the other main toolbar buttons.
+    QColor m_fill;                         ///< Solid background, invalid when not running.
+};
+
+/**
+ * @brief Product icon at the left of the header: a plain image (no hover) whose press opens the window menu below
+ *        it, like the reference CustomHeader.createProductIcon / FrameHeader.addMenuItems.
+ */
+class c_product_icon : public QWidget
+{
+public:
+    /**
+     * @brief Creates the icon.
+     * @param parent Title bar.
+     */
+    explicit c_product_icon(QWidget* parent) : QWidget(parent)
+    {
+        setFixedWidth(30);
+        setAccessibleName(QObject::tr("Application icon"));
+    }
+
+protected:
+    /**
+     * @brief Paints the 16 px product icon centred.
+     * @param event Unused paint event.
+     */
+    void paintEvent(QPaintEvent* /*event*/) override
+    {
+        QPainter painter(this);
+        c_icon_painter::draw_svg(painter, QRectF((width() - 16) / 2.0, (height() - 16) / 2.0, 16, 16),
+                                 QStringLiteral("app_logo"));
+    }
+
+    /**
+     * @brief Shows the window menu (Restore, Minimize, Maximize, Close) below the icon.
+     * @param event Mouse event.
+     */
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        if (event->button() != Qt::LeftButton)
+        {
+            QWidget::mousePressEvent(event);
+            return;
+        }
+        QWidget* frame = window();
+        const bool maximized = frame->isMaximized() || frame->isFullScreen();
+        QMenu menu(this);
+        const auto icon = [this](const QString& name)
+        {
+            const qreal dpr = devicePixelRatioF();
+            QPixmap pixmap(QSize(16, 16) * dpr);
+            pixmap.setDevicePixelRatio(dpr);
+            pixmap.fill(Qt::transparent);
+            QPainter painter(&pixmap);
+            c_icon_painter::draw_svg(painter, QRectF(0, 0, 16, 16), name);
+            return QIcon(pixmap);
+        };
+        // Texts and order of the reference FrameHeader; Restore and Maximize follow the window state.
+        QAction* restore = menu.addAction(icon(QStringLiteral("window_restore_small")), QObject::tr("Restore"), frame,
+                                          &QWidget::showNormal);
+        restore->setEnabled(maximized);
+        menu.addAction(icon(QStringLiteral("window_minimize_small")), QObject::tr("Minimize"), frame,
+                       &QWidget::showMinimized);
+        QAction* maximize = menu.addAction(icon(QStringLiteral("window_maximize_small")), QObject::tr("Maximize"),
+                                           frame, &QWidget::showMaximized);
+        maximize->setEnabled(!maximized);
+        menu.addSeparator();
+        QAction* close =
+            menu.addAction(icon(QStringLiteral("window_close_small")), QObject::tr("Close"), frame, &QWidget::close);
+        QFont bold = close->font();
+        bold.setBold(true);
+        close->setFont(bold);
+        menu.exec(mapToGlobal(QPoint(0, height())));
+    }
+};
+
+/**
+ * @brief Window control of the reference's Linux custom frame (LinuxFrameButton): no background of its own, the
+ *        icon pack of the desktop (KDE or GNOME, dark header variants) carries the normal, hover, pressed and
+ *        inactive states.
+ */
+class c_frame_button : public QAbstractButton
+{
+public:
+    /** @brief Window control kinds of the reference (LinuxFrameButton.Type). */
+    enum class e_kind
+    {
+        minimize, ///< Minimizes the window.
+        maximize, ///< Maximizes the window, shown as Restore while maximized.
+        close     ///< Closes the window.
+    };
+
+    /**
+     * @brief Creates a window control.
+     * @param kind Window control kind.
+     * @param parent Parent widget.
+     */
+    c_frame_button(e_kind kind, QWidget* parent) : QAbstractButton(parent), m_kind(kind)
+    {
+        setFocusPolicy(Qt::NoFocus);
+        setAttribute(Qt::WA_Hover, true);
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+        // The reference picks the KDE pack on KDE and the GNOME pack everywhere else (getDefaultIconPack).
+        m_kde = qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QStringLiteral("KDE"), Qt::CaseInsensitive);
+        setToolTip(kind == e_kind::minimize ? tr("Minimize") : kind == e_kind::close ? tr("Close") : tr("Maximize"));
+    }
+
+    /**
+     * @brief Returns the preferred size; QAbstractButton has none, which collapsed the controls to zero height.
+     * @return 40 px wide (TitlePane.Button.preferredSize of the reference) and as tall as the native icon allows.
+     */
+    QSize sizeHint() const override { return QSize(40, 30); }
+
+    /**
+     * @brief Returns the minimum size so the icon of the pack is never clipped.
+     * @return Minimum size of the control.
+     */
+    QSize minimumSizeHint() const override { return QSize(40, m_kde ? 20 : 24); }
+
+protected:
+    /**
+     * @brief Paints the state icon of the pack centred at its native size (20 px KDE, 24 px GNOME).
+     * @param event Paint event.
+     */
+    void paintEvent(QPaintEvent* event) override
+    {
+        Q_UNUSED(event);
+        const bool maximized = window() && window()->isMaximized();
+        QString name = QStringLiteral("frame_%1_%2")
+                           .arg(m_kde ? QStringLiteral("kde") : QStringLiteral("gnome"),
+                                m_kind == e_kind::minimize ? QStringLiteral("minimize")
+                                : m_kind == e_kind::close  ? QStringLiteral("close")
+                                : maximized                ? QStringLiteral("restore")
+                                                           : QStringLiteral("maximize"));
+        // State order of the reference's updateStyle(): inactive frame, then pressed, then hovered.
+        if (!isActiveWindow())
+        {
+            name += QStringLiteral("_inactive");
+        }
+        else if (isDown())
+        {
+            name += QStringLiteral("_pressed");
+        }
+        else if (underMouse())
+        {
+            name += QStringLiteral("_hover");
+        }
+        const qreal side = m_kde ? 20.0 : 24.0;
+        QPainter painter(this);
+        c_icon_painter::draw_svg(painter, QRectF((width() - side) / 2.0, (height() - side) / 2.0, side, side), name);
+    }
+
+    /**
+     * @brief Repaints when the window gets activated or deactivated, which switches to the inactive icons.
+     * @param event Change event.
+     */
+    void changeEvent(QEvent* event) override
+    {
+        if (event->type() == QEvent::ActivationChange)
+        {
+            update();
+        }
+        QAbstractButton::changeEvent(event);
+    }
+
+private:
+    e_kind m_kind; ///< Window control kind.
+    bool m_kde;    ///< True for the KDE icon pack, false for the GNOME pack.
+};
+
 } // namespace
 
 c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
@@ -93,8 +321,7 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     layout->setContentsMargins(6, 5, 0, 5); // window controls end flush with the window edge
     layout->setSpacing(4);
 
-    auto* logo = new c_flat_button(e_icon::app_logo, {}, e_button_style::ghost, this);
-    logo->setFixedWidth(30);
+    auto* logo = new c_product_icon(this);
     auto* menu = new c_flat_button(e_icon::hamburger, {}, e_button_style::ghost, this);
     menu->setFixedWidth(40);
     menu->setToolTip(tr("Main Menu"));
@@ -142,35 +369,69 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
 
     layout->addStretch(1);
 
-    // Run toolbar.
+    // Run widget. Order and metrics follow the reference's main toolbar: Build Project, the configuration selector
+    // (margins 10 / 6, chevron), Run, Debug, Stop (only while running) and More; 30x30 buttons with a 2 px
+    // directional gap on each side, toolbar insets 12 left and 16 right (RedesignedRunWidget.kt).
     m_run_widgets = new QWidget(this);
     auto* run_layout = new QHBoxLayout(m_run_widgets);
     run_layout->setContentsMargins(0, 0, 0, 0);
     run_layout->setSpacing(4);
+    auto* build = new c_flat_button(e_icon::hammer, {}, e_button_style::ghost, m_run_widgets);
+    build->setFixedSize(c_run_widget_button_size, c_run_widget_button_size);
+    build->setToolTip(tr("Build Project (Ctrl+F9)"));
     m_run_config = new c_flat_button(e_icon::none, tr("Current File"), e_button_style::ghost, m_run_widgets);
     m_run_config->set_chevron(true);
-    m_run_config->set_icon_gap(4);
-    m_run_config->set_padding(8);
-    m_run = new c_flat_button(e_icon::run, {}, e_button_style::ghost, m_run_widgets);
-    m_run->setFixedWidth(34);
-    m_run->setToolTip(tr("Run (Shift+F10)"));
-    m_run->set_icon_color(get_palette().success);
-    auto* build = new c_flat_button(e_icon::hammer, {}, e_button_style::ghost, m_run_widgets);
-    build->setFixedWidth(34);
-    build->setToolTip(tr("Build Project (Ctrl+F9)"));
-    auto* more = new c_flat_button(e_icon::dots_v, {}, e_button_style::ghost, m_run_widgets);
-    more->setFixedWidth(30);
+    m_run_config->set_icon_gap(6);
+    m_run_config->set_padding(10);
+    m_run_config->set_text_color(&palette_t::run_widget_fg);
+    m_run_config->setFixedHeight(c_run_widget_button_size);
+    m_run_config->setToolTip(tr("Run / Debug Configurations"));
+    auto make_button = [this](e_icon icon)
+    {
+        auto* button = new c_run_widget_button(icon, {}, e_button_style::ghost, m_run_widgets);
+        button->setFixedSize(c_run_widget_button_size, c_run_widget_button_size);
+        return button;
+    };
+    m_run = make_button(e_icon::run);
+    m_run->set_icon_color(&palette_t::run_widget_run);
+    m_debug = make_button(e_icon::debug);
+    m_debug->set_icon_color(&palette_t::run_widget_icon);
+    m_stop = make_button(e_icon::stop);
+    m_stop->set_icon_color(c_run_widget_running_icon);
+    static_cast<c_run_widget_button*>(m_stop)->set_fill(c_run_widget_stop_bg);
+    m_stop->hide();
+    auto* more = make_button(e_icon::dots_v);
+    more->set_icon_color(&palette_t::run_widget_icon);
+    more->setToolTip(tr("More Actions"));
+    run_layout->addWidget(build);
+    run_layout->addSpacing(8);
     run_layout->addWidget(m_run_config);
     run_layout->addWidget(m_run);
-    run_layout->addWidget(build);
+    run_layout->addWidget(m_debug);
+    run_layout->addWidget(m_stop);
     run_layout->addWidget(more);
-    layout->addWidget(m_run_widgets);
     layout->addSpacing(12);
+    layout->addWidget(m_run_widgets);
+    layout->addSpacing(16);
     connect(m_run_config, &QAbstractButton::clicked, this,
             [this]() { emit run_config_menu_requested(below(m_run_config)); });
-    connect(m_run, &QAbstractButton::clicked, this, &c_title_bar::run_requested);
+    connect(m_run, &QAbstractButton::clicked, this,
+            [this]()
+            {
+                if (m_running)
+                {
+                    emit rerun_requested();
+                }
+                else
+                {
+                    emit run_requested();
+                }
+            });
+    connect(m_debug, &QAbstractButton::clicked, this, &c_title_bar::debug_requested);
+    connect(m_stop, &QAbstractButton::clicked, this, &c_title_bar::stop_requested);
     connect(build, &QAbstractButton::clicked, this, &c_title_bar::build_requested);
     connect(more, &QAbstractButton::clicked, this, [this, more]() { emit more_requested(below(more)); });
+    set_run_configuration(tr("Current File"));
 
     auto* search = new c_flat_button(e_icon::search, {}, e_button_style::ghost, this);
     search->set_icon_size(20);
@@ -178,10 +439,9 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     auto* settings = new c_flat_button(e_icon::gear, {}, e_button_style::ghost, this);
     settings->set_icon_size(20);
     settings->setToolTip(tr("IDE and Project Settings"));
-    auto* minimize = new c_flat_button(e_icon::chevron_down, {}, e_button_style::ghost, this);
-    auto* maximize = new c_flat_button(e_icon::chevron_up, {}, e_button_style::ghost, this);
-    auto* close = new c_flat_button(e_icon::close, {}, e_button_style::ghost, this);
-    close->set_icon_color(QColor(0xf0, 0xf0, 0xf0));
+    auto* minimize = new c_frame_button(c_frame_button::e_kind::minimize, this);
+    auto* maximize = new c_frame_button(c_frame_button::e_kind::maximize, this);
+    auto* close = new c_frame_button(c_frame_button::e_kind::close, this);
     // Main toolbar action buttons are 30x30 on a 40 px pitch; window controls are 40 px wide
     // (TitlePane.Button.preferredSize), as measured in IntelliJ.
     for (c_flat_button* button : { search, settings })
@@ -193,10 +453,9 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     }
     auto* controls = new QHBoxLayout();
     controls->setSpacing(0);
-    for (c_flat_button* button : { minimize, maximize, close })
+    for (c_frame_button* button : { minimize, maximize, close })
     {
-        button->setFixedWidth(40);
-        button->set_icon_size(button == close ? 20 : 26); // IntelliJ's title-pane chevrons are drawn larger
+        button->setFixedWidth(40); // TitlePane.Button.preferredSize of the reference
         controls->addWidget(button);
     }
     layout->addSpacing(4);
@@ -227,6 +486,11 @@ void c_title_bar::set_project(const QString& project_name)
     m_project->updateGeometry();
     static_cast<c_project_badge*>(m_badge)->set_name(project_name);
     update();
+    // The project gradient is painted by the window behind all frame widgets.
+    if (window())
+    {
+        window()->update();
+    }
 }
 
 void c_title_bar::set_branch(const QString& branch)
@@ -240,6 +504,11 @@ void c_title_bar::set_run_configuration(const QString& name)
 {
     m_run_config->setText(name);
     m_run_config->updateGeometry();
+    // Tooltips name the selected configuration like the reference's executor actions.
+    const QString target = name == tr("Current File") ? tr("Current File") : QStringLiteral("'%1'").arg(name);
+    m_run->setToolTip(m_running ? tr("Rerun %1 (Ctrl+F5)").arg(target) : tr("Run %1 (Shift+F10)").arg(target));
+    m_debug->setToolTip(tr("Debug %1 (Shift+F9)").arg(target));
+    m_stop->setToolTip(tr("Stop %1 (Ctrl+F2)").arg(target));
 }
 
 void c_title_bar::set_run_configuration_icon(const QString& icon_name)
@@ -250,9 +519,20 @@ void c_title_bar::set_run_configuration_icon(const QString& icon_name)
 
 void c_title_bar::set_running(bool running)
 {
-    m_run->set_icon(running ? e_icon::stop : e_icon::run);
-    m_run->set_icon_color(running ? QColor(0xe5, 0x5b, 0x4b) : get_palette().success);
-    m_run->setToolTip(running ? tr("Stop (Ctrl+F2)") : tr("Run (Shift+F10)"));
+    m_running = running;
+    // While running, the reference replaces Run with a green-filled Rerun button and shows a red-filled Stop button.
+    m_run->set_icon(running ? e_icon::rerun : e_icon::run);
+    if (running)
+    {
+        m_run->set_icon_color(c_run_widget_running_icon);
+    }
+    else
+    {
+        m_run->set_icon_color(&palette_t::run_widget_run);
+    }
+    static_cast<c_run_widget_button*>(m_run)->set_fill(running ? c_run_widget_running_bg : QColor());
+    m_stop->setVisible(running);
+    set_run_configuration(m_run_config->text());
 }
 
 void c_title_bar::show_main_menu()
@@ -310,35 +590,13 @@ void c_title_bar::mouseDoubleClickEvent(QMouseEvent* event)
     QWidget::mouseDoubleClickEvent(event);
 }
 
-void c_title_bar::paintEvent(QPaintEvent* /*event*/)
+int c_title_bar::gradient_center_x() const
 {
-    // IntelliJ's project-coloured toolbar gradient (RecentProject.ColorN.MainToolbarGradientStart, 600x300 ellipse
-    // centred ~100 px from the left edge), faded in over the first 100 px. Values measured against the real IDE.
-    if (width() <= 0 || height() <= 0)
+    if (m_project_name.isEmpty() || !m_badge->isVisibleTo(this))
     {
-        return;
+        return -1;
     }
-    const QColor start = m_project_name.isEmpty() ? QColor(0x3a, 0x36, 0x30) : QColor(0x58, 0x43, 0x25);
-    QImage glow(size(), QImage::Format_ARGB32_Premultiplied);
-    glow.fill(Qt::transparent);
-    {
-        QPainter p(&glow);
-        p.scale(1.0, 0.5); // 600 x 300 ellipse
-        QRadialGradient radial(QPointF(100, 0), 600);
-        radial.setColorAt(0, start);
-        QColor end = start;
-        end.setAlpha(0);
-        radial.setColorAt(1, end);
-        p.fillRect(QRectF(0, 0, width(), height() * 2.0), radial);
-        p.resetTransform();
-        p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-        QLinearGradient fade(0, 0, 100, 0);
-        fade.setColorAt(0, QColor(0, 0, 0, 0));
-        fade.setColorAt(1, QColor(0, 0, 0, 255));
-        p.fillRect(glow.rect(), fade);
-    }
-    QPainter painter(this);
-    painter.drawImage(0, 0, glow);
+    return m_badge->mapTo(this, m_badge->rect().center()).x();
 }
 
 } // namespace ts_ide

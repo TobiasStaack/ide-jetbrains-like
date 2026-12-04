@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=TS IDE
+Comment=C++ IDE in the style of the new JetBrains UI
+Exec=ts_ide %u
+Icon=ts-ide
+Categories=Development;IDE;
+Terminal=false
+StartupWMClass=ts-ide
+StartupNotify=true

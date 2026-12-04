@@ -13,6 +13,7 @@
 #include <QString>
 
 class QLabel;
+class QMenu;
 class QSplitter;
 class QStackedWidget;
 class QVBoxLayout;
@@ -62,8 +63,11 @@ public:
      * @param window Tool window.
      * @param button Stripe button of the tool.
      * @param slot   Default slot.
+     * @param on_stripe False for tools outside the reference default layout: they start in "More Tool Windows"
+     *                  and get a stripe button once opened.
      */
-    void add_tool(int id, const QString& key, c_tool_window* window, c_flat_button* button, e_tool_slot slot);
+    void add_tool(int id, const QString& key, c_tool_window* window, c_flat_button* button, e_tool_slot slot,
+                  bool on_stripe = true);
 
     /**
      * @brief Adds a fixed (not draggable) widget after the left split group, e.g. the "More" button.
@@ -142,6 +146,56 @@ public:
      */
     void hide_all();
 
+    /**
+     * @brief Moves a tool window (and its stripe button) to another slot and persists the placement.
+     * @param id   Tool id.
+     * @param slot Target slot.
+     */
+    void move_tool(int id, e_tool_slot slot);
+
+    /**
+     * @brief Appends the window part of the reference tool window Options menu (View Mode, Move To, Resize,
+     *        Remove from Sidebar, Help) to a menu.
+     * @param menu Menu to fill.
+     * @param id   Tool id.
+     */
+    void add_window_options(QMenu* menu, int id);
+
+    /**
+     * @brief Appends the stripe button context menu (the reference ToolWindowStripeButtonPopup group: Hide,
+     *        Move To, Show Tool Window Names) to a menu.
+     * @param menu Menu to fill.
+     * @param id   Tool id.
+     */
+    void add_stripe_options(QMenu* menu, int id);
+
+    /**
+     * @brief Returns the registered tool ids in registration order.
+     * @return Tool ids.
+     */
+    QList<int> tool_ids() const;
+
+    /**
+     * @brief Returns the stripe button of a tool.
+     * @param id Tool id.
+     * @return Button or null for unknown ids.
+     */
+    c_flat_button* tool_button(int id) const;
+
+    /**
+     * @brief Returns whether a tool has a button on a stripe (false after "Remove from Sidebar").
+     * @param id Tool id.
+     * @return True if the stripe button is shown.
+     */
+    bool is_on_stripe(int id) const;
+
+    /**
+     * @brief Adds a tool's button back to its stripe or removes it, and persists the choice.
+     * @param id Tool id.
+     * @param on True to show the stripe button.
+     */
+    void set_on_stripe(int id, bool on);
+
 signals:
     /**
      * @brief A tool window was shown, hidden or moved.
@@ -168,6 +222,8 @@ private:
         c_flat_button* button = nullptr;              ///< Stripe button.
         e_tool_slot default_slot = e_tool_slot::left; ///< Slot used without persisted placement.
         e_tool_slot slot = e_tool_slot::left;         ///< Current slot.
+        bool on_stripe = true;                        ///< False after "Remove from Sidebar".
+        bool default_on_stripe = true;                ///< False for tools outside the default layout.
     };
 
     /**

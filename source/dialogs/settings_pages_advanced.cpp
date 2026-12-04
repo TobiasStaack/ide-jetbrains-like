@@ -2,12 +2,12 @@
  * @file dialogs/settings_pages_advanced.cpp
  * @brief Settings › Advanced Settings: searchable, sectioned list of low-level options ("advanced/<key>").
  */
-#include "settings_pages_binder.h"
-#include "dialogs/settings_pages_extra.h"
-#include "dialogs/settings_dialog.h"
-#include "dialogs/settings_ui.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
+#include "dialogs/settings_dialog.h"
+#include "dialogs/settings_pages_extra.h"
+#include "dialogs/settings_ui.h"
+#include "settings_pages_binder.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -44,7 +44,8 @@ struct advanced_option_t
     const char* suffix;  ///< Text after a number field, or the default combo item.
 };
 
-// Captured from reference 2026.3 (scratchpad settings_ref/349_*.png). Only sections "Angular" .. "Editor" were captured.
+// Captured from reference 2026.3 (scratchpad settings_ref/349_*.png). Only sections "Angular" .. "Editor" were
+// captured.
 // TODO: the sections after "Editor" (alphabetical) were not captured; add them once known - never guess.
 // TODO: combo boxes show only their captured current value; the other items were not captured.
 const advanced_option_t k_options[] = {
@@ -53,8 +54,8 @@ const advanced_option_t k_options[] = {
     { "Appearance", "ui.islands_custom_themes", "Enable Islands UI for custom themes", "Requires restart",
       e_adv_kind::check, 0, "" },
     { "Bookmarks", "bookmarks.only_lines", "Show only line bookmarks in popup", "", e_adv_kind::check, 1, "" },
-    { "Bookmarks", "bookmarks.restore_context", "Restore bookmark context on branch switching", "", e_adv_kind::check, 1,
-      "" },
+    { "Bookmarks", "bookmarks.restore_context", "Restore bookmark context on branch switching", "", e_adv_kind::check,
+      1, "" },
     { "C++ Projects", "cpp.compiler_info_timeout",
       "Timeout to execute compiler for collecting its information (in seconds):", "", e_adv_kind::number, 60, "" },
     { "C++ Projects", "cpp.show_all_external_sources", "Show all files in External Sources",
@@ -69,9 +70,10 @@ const advanced_option_t k_options[] = {
       "By default, CMake profiles are reloaded in parallel", e_adv_kind::check, 0, "" },
     { "CMake", "cmake.import_presets", "Automatically import CMake Presets:", "Create CMake profiles for presets",
       e_adv_kind::combo, 0, "Configure and Build" },
-    { "CMake", "cmake.floating_reload_toolbar", "Use floating toolbar to notify when CMake project needs to be reloaded",
-      "", e_adv_kind::check, 1, "" },
-    { "CMake", "cmake.exclude_generated", "Exclude generated sources from project files", "", e_adv_kind::check, 0, "" },
+    { "CMake", "cmake.floating_reload_toolbar",
+      "Use floating toolbar to notify when CMake project needs to be reloaded", "", e_adv_kind::check, 1, "" },
+    { "CMake", "cmake.exclude_generated", "Exclude generated sources from project files", "", e_adv_kind::check, 0,
+      "" },
     { "CMake", "cmake.group_by_folder", "Group CMake run configurations by FOLDER property", "", e_adv_kind::check, 1,
       "" },
     { "CMake", "cmake.pass_python", "Pass Python Interpreter to CMake", "", e_adv_kind::check, 1, "" },
@@ -87,8 +89,8 @@ const advanced_option_t k_options[] = {
     { "Code Review Tools", "review.all_in_one_diff", "All-in-one Diff for Code Reviews",
       "If enabled, all changed files in code reviews are shown in a single scrollable Diff view", e_adv_kind::check, 0,
       "" },
-    { "Code Review Tools", "review.increased_margins", "Keep increased margins for Diff threads", "", e_adv_kind::check, 1,
-      "" },
+    { "Code Review Tools", "review.increased_margins", "Keep increased margins for Diff threads", "", e_adv_kind::check,
+      1, "" },
     { "Container Environments: WSL, Docker", "", "", "", e_adv_kind::note, 0, "" },
     { "Database", "db.search_everywhere_tab", "Show Database tab in Search Everywhere", "", e_adv_kind::check, 0, "" },
     { "Database", "db.reset_above_introspection", "Reset details of objects above the schema introspection level",
@@ -102,19 +104,21 @@ const advanced_option_t k_options[] = {
       e_adv_kind::combo, 0, "Table-first formats" },
     { "Database", "db.related_rows", "Related Rows action behavior:", "", e_adv_kind::combo, 0,
       "Navigate and filter all" },
-    { "Debugger", "debugger.recent_expressions", "Maximum number of recent expressions:", "", e_adv_kind::number, 50, "" },
+    { "Debugger", "debugger.recent_expressions", "Maximum number of recent expressions:", "", e_adv_kind::number, 50,
+      "" },
     { "Debugger", "debugger.inlay_run_to_cursor", "Show inlay Run to Cursor popup",
       "Note, inlay Run to Cursor is implemented for the new UI only. In the classic UI, the click on line number will "
       "execute Run to Cursor.",
       e_adv_kind::check, 1, "" },
-    { "Debugger", "debugger.keep_suspended", "Keep the process suspended after attaching", "", e_adv_kind::check, 0, "" },
+    { "Debugger", "debugger.keep_suspended", "Keep the process suspended after attaching", "", e_adv_kind::check, 0,
+      "" },
     { "Debugger", "debugger.gdb_index", "Prepare GDB indexes for debug session", "", e_adv_kind::check, 0, "" },
     { "Debugger", "debugger.highlight_browser_element", "Highlight the current element in browser on caret change",
       "Hold Shift and hover an element to highlight it at any time", e_adv_kind::check, 1, "" },
     { "Dev Containers", "devcontainers.native", "Open devcontainer projects natively", "", e_adv_kind::check, 0, "" },
     { "Dev Containers", "devcontainers.shallow_clone", "Clone sources with --depth=1", "", e_adv_kind::check, 1, "" },
-    { "Dev Containers", "devcontainers.auto_backend", "Choose the backend version automatically", "", e_adv_kind::check, 1,
-      "" },
+    { "Dev Containers", "devcontainers.auto_backend", "Choose the backend version automatically", "", e_adv_kind::check,
+      1, "" },
     { "Dev Containers", "devcontainers.slow_deploy_notification",
       "Display notification if deployment of dev container backend / frontend takes more than 10 sec", "",
       e_adv_kind::check, 1, "" },
@@ -125,7 +129,8 @@ const advanced_option_t k_options[] = {
     { "Docker", "docker.registry_limit", "Image registry entities loading limit:", "", e_adv_kind::number, 100, "" },
     { "Docker", "docker.log_tab_first", "The log tab should be the first tab for the docker container.", "",
       e_adv_kind::check, 1, "" },
-    { "Docker", "docker.status_check_delay", "The delay between periodic Docker status checks for automatic reconnection:",
+    { "Docker", "docker.status_check_delay",
+      "The delay between periodic Docker status checks for automatic reconnection:",
       "Set the value to 0 if you want to disable periodic checking of Docker status.", e_adv_kind::number, 3000,
       "milliseconds" },
     { "Docker", "docker.selinux_z", "Apply :z mount option to almost any bind volume for SELinux systems.",
@@ -134,10 +139,10 @@ const advanced_option_t k_options[] = {
       e_adv_kind::check, 0, "" },
     { "Docker Toolchain", "docker_toolchain.exec", "Use 'docker exec' to execute short-lived processes", "",
       e_adv_kind::check, 1, "" },
-    { "Docker Toolchain", "docker_toolchain.cache", "Improve Docker toolchain performance by caching container associations",
-      "", e_adv_kind::check, 1, "" },
-    { "Documentation Components", "doc.inline_code", "Basic syntax highlighting of inline code:", "", e_adv_kind::combo, 0,
-      "As plain code" },
+    { "Docker Toolchain", "docker_toolchain.cache",
+      "Improve Docker toolchain performance by caching container associations", "", e_adv_kind::check, 1, "" },
+    { "Documentation Components", "doc.inline_code", "Basic syntax highlighting of inline code:", "", e_adv_kind::combo,
+      0, "As plain code" },
     { "Documentation Components", "doc.multiline_code", "Basic syntax highlighting of multiline code blocks", "",
       e_adv_kind::check, 1, "" },
     { "Documentation Components", "doc.link_highlighting", "Syntax highlighting of links on code elements", "",
@@ -148,8 +153,8 @@ const advanced_option_t k_options[] = {
       "Show QuickDoc automatically during code completion in modal dialogs", "", e_adv_kind::check, 0, "" },
     { "Editor", "editor.undo_transparent_caret", "Use undo transparent caret movement", "", e_adv_kind::check, 0, "" },
     { "Editor", "editor.no_copy_line",
-      "Don't copy/cut the current line when invoking the Copy or Cut action with no selection", "", e_adv_kind::check, 0,
-      "" },
+      "Don't copy/cut the current line when invoking the Copy or Cut action with no selection", "", e_adv_kind::check,
+      0, "" },
     { "Editor", "editor.no_select_copied_line",
       "Don't select the copied line after invoking the Copy action with no selection", "", e_adv_kind::check, 0, "" },
     { "Editor", "editor.paste_line_position", "When pasting a line copied with no selection:", "", e_adv_kind::combo, 0,
@@ -158,9 +163,9 @@ const advanced_option_t k_options[] = {
 
 struct advanced_row_t
 {
-    QWidget* widget = nullptr;  ///< Row widget.
-    QString text;               ///< Searchable text.
-    QString section;            ///< Section title.
+    QWidget* widget = nullptr;      ///< Row widget.
+    QString text;                   ///< Searchable text.
+    QString section;                ///< Section title.
     std::function<bool()> modified; ///< Differs from default.
 };
 
@@ -168,7 +173,6 @@ struct advanced_row_t
 
 void register_advanced_page(c_settings_dialog* dialog)
 {
-    const palette_t& pal = get_palette();
     auto binder = std::make_shared<c_settings_binder>();
     auto* page = new QWidget();
     auto* v = new QVBoxLayout(page);
@@ -209,7 +213,8 @@ void register_advanced_page(c_settings_dialog* dialog)
         const QString key = QStringLiteral("advanced/") + QString::fromLatin1(option.key);
         advanced_row_t row;
         row.section = section;
-        row.text = section + QLatin1Char(' ') + QObject::tr(option.label) + QLatin1Char(' ') + QObject::tr(option.comment);
+        row.text =
+            section + QLatin1Char(' ') + QObject::tr(option.label) + QLatin1Char(' ') + QObject::tr(option.comment);
         auto* w = new QWidget(content);
         auto* wv = new QVBoxLayout(w);
         wv->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
@@ -273,7 +278,12 @@ void register_advanced_page(c_settings_dialog* dialog)
     v->addWidget(scroll, 1);
     auto* nothing = new QLabel(QObject::tr("Nothing to show"), page);
     nothing->setAlignment(Qt::AlignCenter);
-    nothing->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(nothing,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         nothing->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     nothing->hide();
     v->addWidget(nothing, 1);
 

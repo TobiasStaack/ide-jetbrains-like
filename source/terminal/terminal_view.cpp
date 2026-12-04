@@ -90,7 +90,6 @@ c_terminal_view::c_terminal_view(const QString& directory, const QStringList& co
     : QAbstractScrollArea(parent), m_screen(std::make_unique<c_vt_screen>(80, 24)), m_directory(directory),
       m_command(command)
 {
-    const palette_t& pal = get_palette();
     setFrameShape(QFrame::NoFrame);
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_InputMethodEnabled);
@@ -99,10 +98,15 @@ c_terminal_view::c_terminal_view(const QString& directory, const QStringList& co
     viewport()->setAutoFillBackground(false);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    QPalette palette = this->palette();
-    palette.setColor(QPalette::Base, pal.island_bg);
-    palette.setColor(QPalette::Window, pal.island_bg);
-    setPalette(palette);
+    on_theme_changed(this,
+                     [this]()
+                     {
+                         const palette_t& pal = get_palette();
+                         QPalette palette = this->palette();
+                         palette.setColor(QPalette::Base, pal.editor_bg);
+                         palette.setColor(QPalette::Window, pal.editor_bg);
+                         setPalette(palette);
+                     });
 
     m_font = editor_font();
     m_bold_font = m_font;
@@ -236,7 +240,7 @@ QColor c_terminal_view::color(quint32 value, bool foreground, bool bold) const
 {
     if (value == 0)
     {
-        return foreground ? get_palette().editor_text : get_palette().island_bg;
+        return foreground ? get_palette().editor_text : get_palette().editor_bg;
     }
     if (value & 0x2000000u)
     {
@@ -281,7 +285,7 @@ void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
 {
     const palette_t& pal = get_palette();
     QPainter painter(viewport());
-    painter.fillRect(viewport()->rect(), pal.island_bg);
+    painter.fillRect(viewport()->rect(), pal.editor_bg);
 
     const int first = verticalScrollBar()->value();
     const int history = m_screen->scrollback_size();
@@ -326,7 +330,7 @@ void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
                 }
                 ++end;
             }
-            if (bg != pal.island_bg)
+            if (bg != pal.editor_bg)
             {
                 painter.fillRect(QRect(k_padding_x + x * m_cell_width, y, (end - x) * m_cell_width, m_cell_height), bg);
             }
@@ -353,7 +357,7 @@ void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
             QColor fg = inverse ? color(cell.bg, false, false) : color(cell.fg, true, cell.flags & cell_bold);
             if (inverse && cell.bg == 0)
             {
-                fg = pal.island_bg;
+                fg = pal.editor_bg;
             }
             if (cell.flags & cell_dim)
             {
@@ -427,7 +431,7 @@ void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
                 if (cell.ch != U' ' && cell.ch != 0)
                 {
                     painter.setFont((cell.flags & cell_bold) ? m_bold_font : m_font);
-                    painter.setPen(pal.island_bg);
+                    painter.setPen(pal.editor_bg);
                     const char32_t ch = cell.ch;
                     painter.drawText(r.left(), r.top() + m_ascent, QString::fromUcs4(&ch, 1));
                 }

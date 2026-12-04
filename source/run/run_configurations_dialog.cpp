@@ -4,11 +4,11 @@
  */
 #include "run/run_configurations_dialog.h"
 
-#include <algorithm>
-#include "run/run_field_dialogs.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
+#include "run/run_field_dialogs.h"
 #include "widgets/flat_button.h"
+#include <algorithm>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -44,13 +44,7 @@ constexpr int k_index_role = Qt::UserRole + 1;
  */
 QIcon svg_icon(const QString& name)
 {
-    QPixmap pixmap(32, 32);
-    pixmap.setDevicePixelRatio(2.0);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    c_icon_painter::draw_svg(painter, QRectF(0, 0, 16, 16), name);
-    return QIcon(pixmap);
+    return c_icon_painter::svg_icon(name);
 }
 
 /**
@@ -132,7 +126,12 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     const palette_t& pal = get_palette();
     setWindowTitle(templates ? tr("Run/Debug Configuration Templates") : tr("Run/Debug Configurations"));
     resize(1060, 720);
-    setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(pal.window_bg.name()));
+    on_theme_changed(this,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(pal.window_bg.name()));
+                     });
     // Temporary configurations are edited like normal ones; saving them makes them permanent.
 
     auto* root = new QVBoxLayout(this);
@@ -142,8 +141,13 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                                      "affect the existing configurations."),
                                   this);
         banner->setWordWrap(true);
-        banner->setStyleSheet(QStringLiteral("background: %1; color: %2; padding: 6px 10px;")
-                                  .arg(pal.selection.name(), pal.text.name()));
+        on_theme_changed(banner,
+                         [=]()
+                         {
+                             const palette_t& pal = get_palette();
+                             banner->setStyleSheet(QStringLiteral("background: %1; color: %2; padding: 6px 10px;")
+                                                       .arg(pal.selection.name(), pal.text.name()));
+                         });
         root->addWidget(banner);
     }
     auto* splitter = new QSplitter(this);
@@ -166,6 +170,7 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     c_flat_button* add = tool(e_icon::plus, tr("Add New Configuration"));
     c_flat_button* remove = tool(e_icon::minus, tr("Remove Configuration"));
     c_flat_button* copy = tool(e_icon::copy, tr("Copy Configuration"));
+    c_flat_button* save = tool(e_icon::save, tr("Save Configuration"));
     c_flat_button* up = tool(e_icon::chevron_up, tr("Move Up"));
     c_flat_button* down = tool(e_icon::chevron_down, tr("Move Down"));
     toolbar->addStretch(1);
@@ -173,23 +178,42 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     m_tree = new QTreeWidget(left);
     m_tree->setHeaderHidden(true);
     m_tree->setFrameShape(QFrame::NoFrame);
-    m_tree->setStyleSheet(QStringLiteral("QTreeView { background: %1; }").arg(pal.window_bg.name()));
+    // The branch area used the active selection colour while the row used the idle one.
+    on_theme_changed(
+        m_tree,
+        [=]()
+        {
+            const palette_t& pal = get_palette();
+            m_tree->setStyleSheet(
+                QStringLiteral("QTreeView { background: %1; show-decoration-selected: 0; }").arg(pal.window_bg.name()));
+        });
     left_layout->addWidget(m_tree, 1);
-    m_empty_left = new QLabel(tr("No run configurations added.<br><a href=\"add\" style=\"color:%1; text-decoration:none;\">"
-                                 "Add new...</a> <span style=\"color:%2\">Insert</span>")
-                                  .arg(pal.link.name(), pal.text_muted.name()),
-                              m_tree);
+    m_empty_left =
+        new QLabel(tr("No run configurations added.<br><a href=\"add\" style=\"color:%1; text-decoration:none;\">"
+                      "Add new...</a> <span style=\"color:%2\">Insert</span>")
+                       .arg(pal.link.name(), pal.text_muted.name()),
+                   m_tree);
     m_empty_left->setAlignment(Qt::AlignCenter);
-    m_empty_left->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(m_empty_left,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_empty_left->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     auto* tree_overlay = new QVBoxLayout(m_tree);
     tree_overlay->addWidget(m_empty_left);
     if (!templates)
     {
-        auto* templates_link =
-            new QLabel(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
-                           .arg(pal.link.name(), tr("Edit configuration templates...")),
-                       left);
-        templates_link->setContentsMargins(4, 6, 0, 2);
+        auto* templates_link = new QLabel(left);
+        on_theme_changed(templates_link,
+                         [=]()
+                         {
+                             templates_link->setText(
+                                 QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
+                                     .arg(get_palette().link.name(), tr("Edit configuration templates...")));
+                         });
+        // ActionLink with JBUI.Borders.empty(10) below the tree in the reference.
+        templates_link->setContentsMargins(10, 10, 10, 10);
         left_layout->addWidget(templates_link);
         connect(templates_link, &QLabel::linkActivated, this,
                 [this]()
@@ -200,7 +224,7 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     }
     else
     {
-        for (c_flat_button* b : { add, remove, copy, up, down })
+        for (c_flat_button* b : { add, remove, copy, save, up, down })
         {
             b->setVisible(false);
         }
@@ -216,7 +240,12 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                          right);
     m_empty->setTextFormat(Qt::RichText);
     m_empty->setAlignment(Qt::AlignCenter);
-    m_empty->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(m_empty,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_empty->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     right_layout->addWidget(m_empty, 1);
 
     m_form_page = new QWidget(right);
@@ -293,9 +322,16 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     native->addWidget(m_admin);
     native->addWidget(m_external);
     native->addWidget(m_emulate);
-    auto* limitations = new QLabel(QStringLiteral("%2 ↗")
-                                       .arg(pal.link.name(), tr("Limitations")),
-                                   m_native_box);
+    // The link colour and the text both went into "%2" before, so the label showed the colour code.
+    auto* limitations = new QLabel(m_native_box);
+    on_theme_changed(limitations,
+                     [=]()
+                     {
+                         limitations->setText(
+                             QStringLiteral("<a href=\"https://www.jetbrains.com/help/clion/terminal-emulation.html\" "
+                                            "style=\"color:%1; text-decoration:none;\">%2 ↗</a>")
+                                 .arg(get_palette().link.name(), tr("Limitations")));
+                     });
     limitations->setOpenExternalLinks(true);
     limitations->setContentsMargins(22, 0, 0, 0);
     native->addWidget(limitations);
@@ -341,7 +377,13 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     m_preview->setWordWrap(true);
     m_preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_preview->setFont(editor_font());
-    m_preview->setStyleSheet(QStringLiteral("color: %1; padding-top: 8px;").arg(pal.text_muted.name()));
+    on_theme_changed(m_preview,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_preview->setStyleSheet(
+                             QStringLiteral("color: %1; padding-top: 8px;").arg(pal.text_muted.name()));
+                     });
     page->addWidget(m_preview);
     page->addStretch(1);
     right_layout->addWidget(m_form_page, 1);
@@ -372,7 +414,10 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
         std::vector<e_config_type> types = run_configuration_t::all_types();
         std::sort(types.begin(), types.end(),
                   [](e_config_type a, e_config_type b)
-                  { return run_configuration_t::type_name(a).compare(run_configuration_t::type_name(b), Qt::CaseInsensitive) < 0; });
+                  {
+                      return run_configuration_t::type_name(a).compare(run_configuration_t::type_name(b),
+                                                                       Qt::CaseInsensitive) < 0;
+                  });
         for (e_config_type type : types)
         {
             menu.addAction(svg_icon(run_configuration_t::type_icon(type)), run_configuration_t::type_name(type), this,
@@ -390,7 +435,10 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                 std::vector<e_config_type> types = run_configuration_t::all_types();
                 std::sort(types.begin(), types.end(),
                           [](e_config_type a, e_config_type b)
-                          { return run_configuration_t::type_name(a).compare(run_configuration_t::type_name(b), Qt::CaseInsensitive) < 0; });
+                          {
+                              return run_configuration_t::type_name(a).compare(run_configuration_t::type_name(b),
+                                                                               Qt::CaseInsensitive) < 0;
+                          });
                 for (e_config_type type : types)
                 {
                     menu.addAction(svg_icon(run_configuration_t::type_icon(type)), run_configuration_t::type_name(type),
@@ -422,6 +470,18 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                 duplicate.temporary = false;
                 m_items.insert(m_items.begin() + m_current + 1, duplicate);
                 m_current = m_current + 1;
+                rebuild_tree();
+            });
+    // "Save Configuration" turns a temporary configuration into a permanent one, like the reference's MySaveAction.
+    connect(save, &QAbstractButton::clicked, this,
+            [this]()
+            {
+                if (m_current < 0 || !m_items[static_cast<size_t>(m_current)].temporary)
+                {
+                    return;
+                }
+                store_form();
+                m_items[static_cast<size_t>(m_current)].temporary = false;
                 rebuild_tree();
             });
     auto move = [this](int delta)
@@ -745,7 +805,7 @@ void c_run_configurations_dialog::rebuild_tree()
             item->setData(0, k_index_role, static_cast<int>(i));
             if (c.temporary)
             {
-                item->setForeground(0, get_palette().text_muted);
+                set_themed_foreground(item, 0, &palette_t::text_muted);
             }
             if (static_cast<int>(i) == m_current)
             {
@@ -875,7 +935,8 @@ void c_run_configurations_dialog::store_form()
     {
         m_error->setText(tr("Error: Target is not specified"));
     }
-    else if (c.type == e_config_type::cmake_application && c.extra == QLatin1String("All targets") && c.program.isEmpty())
+    else if (c.type == e_config_type::cmake_application && c.extra == QLatin1String("All targets") &&
+             c.program.isEmpty())
     {
         m_error->setText(tr("Error: Executable is not specified"));
     }
@@ -1069,7 +1130,9 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     {
         int r = -1;
         QFormLayout::ItemRole role;
-        QWidget* lookup = row.field == m_arguments ? m_arguments_row : row.field == m_environment ? m_env_row : row.field;
+        QWidget* lookup = row.field == m_arguments     ? m_arguments_row
+                          : row.field == m_environment ? m_env_row
+                                                       : row.field;
         m_form->getWidgetPosition(lookup, &r, &role);
         if (r < 0)
         {

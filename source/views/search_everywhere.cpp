@@ -75,10 +75,16 @@ bool skip_directory(const QString& name)
 
 c_search_everywhere::c_search_everywhere(QWidget* parent) : QFrame(parent, Qt::Popup | Qt::FramelessWindowHint)
 {
-    const palette_t& pal = get_palette();
     setObjectName(QStringLiteral("search_everywhere"));
-    setStyleSheet(QStringLiteral("#search_everywhere { background: %1; border: 1px solid %2; border-radius: 10px; }")
-                      .arg(pal.menu_bg.name(), pal.menu_border.name()));
+    on_theme_changed(
+        this,
+        [=]()
+        {
+            const palette_t& pal = get_palette();
+            setStyleSheet(
+                QStringLiteral("#search_everywhere { background: %1; border: 1px solid %2; border-radius: 10px; }")
+                    .arg(pal.menu_bg.name(), pal.menu_border.name()));
+        });
     resize(700, 460);
 
     auto* root = new QVBoxLayout(this);
@@ -116,7 +122,13 @@ c_search_everywhere::c_search_everywhere(QWidget* parent) : QFrame(parent, Qt::P
     m_results = new QListWidget(this);
     m_results->setFrameShape(QFrame::NoFrame);
     m_results->setIconSize(QSize(16, 16));
-    m_results->setStyleSheet(QStringLiteral("QListWidget { background: %1; }").arg(pal.menu_bg.name()));
+    on_theme_changed(m_results,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_results->setStyleSheet(
+                             QStringLiteral("QListWidget { background: %1; }").arg(pal.menu_bg.name()));
+                     });
     root->addWidget(m_results, 1);
     connect(m_results, &QListWidget::itemActivated, this, [this]() { activate_current(); });
     connect(m_results, &QListWidget::itemClicked, this, [this]() { activate_current(); });
@@ -249,7 +261,7 @@ void c_search_everywhere::update_results()
             seen.insert(label);
             auto* item = new QListWidgetItem(m_results);
             item->setText(label + QStringLiteral("    ") + path.chopped(3));
-            item->setIcon(c_icon_painter::make_icon(e_icon::sparkle, get_palette().text_muted));
+            item->setIcon(c_icon_painter::make_icon(e_icon::sparkle, &palette_t::text_muted));
             item->setData(k_kind_role, 1);
             item->setData(k_payload_role, id);
         }

@@ -47,12 +47,27 @@ static QString word_pattern(const char* words)
 c_syntax_highlighter::c_syntax_highlighter(QTextDocument* document, e_language language)
     : QSyntaxHighlighter(document), m_language(language)
 {
-    const palette_t& pal = get_palette();
-    m_comment = make_format(pal.syn_comment);
-    m_doc_tag = make_format(pal.syn_doc_tag);
-    m_string = make_format(pal.syn_string);
     m_doc_tag_pattern = QRegularExpression(QStringLiteral(R"([@\\][a-zA-Z]+)"));
-    build_rules();
+    const auto load_colours = [this]()
+    {
+        const palette_t& pal = get_palette();
+        m_comment = make_format(pal.syn_comment);
+        m_doc = make_format(pal.syn_doc);
+        m_doc.setFontItalic(true);
+        m_doc_tag = make_format(pal.syn_doc_tag);
+        m_doc_tag.setFontItalic(true);
+        m_string = make_format(pal.syn_string);
+        m_rules.clear();
+        build_rules();
+    };
+    load_colours();
+    // The formats bake the palette colours in; rebuild them when the theme changes.
+    connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, this,
+            [this, load_colours]()
+            {
+                load_colours();
+                rehighlight();
+            });
 }
 
 e_language c_syntax_highlighter::detect_language(const QString& file_name)
@@ -379,7 +394,7 @@ void c_syntax_highlighter::highlight_multiline(const QString& text, const QStrin
             length = stop - start + static_cast<int>(end.length());
         }
 
-        setFormat(start, length, python ? m_string : m_comment);
+        setFormat(start, length, python ? m_string : state == k_state_doc ? m_doc : m_comment);
         if (state == k_state_doc)
         {
             auto it = m_doc_tag_pattern.globalMatch(text.mid(start, length));

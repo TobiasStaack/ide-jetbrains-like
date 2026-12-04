@@ -5,10 +5,13 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QImage>
 #include <QStringList>
 #include <QWidget>
 
 class QStackedWidget;
+class QVBoxLayout;
+class QPainter;
 
 namespace ts_ide
 {
@@ -42,7 +45,7 @@ public:
 
 protected:
     /**
-     * @brief Paints the outer frame background.
+     * @brief Paints the outer frame background with the reference Islands project gradient.
      * @param event Unused paint event.
      */
     void paintEvent(QPaintEvent* event) override;
@@ -99,6 +102,18 @@ protected:
 
 private:
     /**
+     * @brief Renders the project gradient texture like the reference Islands painter.
+     *
+     * Horizontally the colour runs from the frame background to the project colour at @p center and back over
+     * @p right pixels; vertically every column fades to the frame background over the texture height.
+     * @param center Gradient centre (project badge) in window coordinates.
+     * @param right  Width of the fade to the right of the centre.
+     * @param height Texture height.
+     * @return Texture image.
+     */
+    QImage gradient_texture(int center, int right, int height) const;
+
+    /**
      * @brief Collects the local files and folders of a drag.
      * @param event Drag or drop event.
      * @return Absolute local paths (empty when the drag carries no files).
@@ -151,8 +166,28 @@ private:
      */
     Qt::Edges edges_at(const QPoint& pos) const;
 
+    /**
+     * @brief Paints the 1 px undecorated frame border of the reference around the window.
+     * @param painter Painter of the window.
+     */
+    void paint_frame_border(QPainter& painter) const;
+
+    /**
+     * @brief Tells whether the frame border is shown, which is the case unless the window is maximized or full screen.
+     * @return True when the border is painted.
+     */
+    bool has_frame_border() const;
+
+    /**
+     * @brief Sets the root layout margins to the frame border width for the current window state.
+     */
+    void update_frame_margins();
+
     c_title_bar* m_title = nullptr;          ///< Title bar.
     c_status_bar* m_status = nullptr;        ///< Status bar.
+    QVBoxLayout* m_root_layout = nullptr;    ///< Root layout whose margins make room for the frame border.
+    mutable QImage m_gradient;               ///< Cached project gradient texture.
+    mutable int m_gradient_center = -1;      ///< Centre the cached texture was rendered for.
     QStackedWidget* m_pages = nullptr;       ///< Welcome / IDE pages.
     c_projects_panel* m_projects = nullptr;  ///< Welcome: projects panel.
     c_ide_view* m_ide = nullptr;             ///< Project workspace.

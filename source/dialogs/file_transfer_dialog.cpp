@@ -3,6 +3,7 @@
  * @brief Implementation of c_file_transfer_dialog.
  */
 #include "dialogs/file_transfer_dialog.h"
+#include "widgets/flat_button.h"
 
 #include <QDialogButtonBox>
 #include <QDir>
@@ -41,6 +42,9 @@ c_file_transfer_dialog::c_file_transfer_dialog(e_file_transfer kind, const QStri
     }
 
     auto* layout = new QVBoxLayout(this);
+    // The reference DialogWrapper content insets; the style default left the buttons touching the bottom edge.
+    layout->setContentsMargins(16, 12, 16, 16);
+    layout->setSpacing(10);
     auto* label = new QLabel(headline, this);
     label->setTextFormat(Qt::PlainText);
     layout->addWidget(label);
@@ -54,14 +58,14 @@ c_file_transfer_dialog::c_file_transfer_dialog(e_file_transfer kind, const QStri
     }
     auto* row = new QHBoxLayout();
     m_directory = new QLineEdit(QDir::toNativeSeparators(directory), this);
-    auto* browse = new QPushButton(QStringLiteral("..."), this);
-    browse->setAutoDefault(false);
+    auto* browse = new c_flat_button(e_icon::folder, {}, e_button_style::ghost, this);
+    browse->setFixedSize(28, 28);
     row->addWidget(m_directory, 1);
     row->addWidget(browse);
     form->addRow(tr("To directory:"), row);
     layout->addLayout(form);
     connect(m_directory, &QLineEdit::textChanged, this, &c_file_transfer_dialog::validate);
-    connect(browse, &QPushButton::clicked, this,
+    connect(browse, &QAbstractButton::clicked, this,
             [this]()
             {
                 const QString chosen =

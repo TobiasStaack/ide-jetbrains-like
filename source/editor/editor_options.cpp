@@ -31,15 +31,16 @@ editor_options_t editor_options_t::load()
     QSettings s;
     s.beginGroup(QStringLiteral("editor_options"));
     editor_options_t o;
-    auto get = [&s](const char* key, auto fallback) {
+    auto get = [&s](const char* key, auto fallback)
+    {
         using T = decltype(fallback);
         return s.value(QLatin1String(key), QVariant::fromValue(fallback)).template value<T>();
     };
     o.font_family = get("font_family", o.font_family);
     // Older builds stored the size in "editor/font_size".
-    o.font_size = s.value(QStringLiteral("font_size"),
-                          QSettings().value(QStringLiteral("editor/font_size"), o.font_size))
-                      .toDouble();
+    o.font_size =
+        s.value(QStringLiteral("font_size"), QSettings().value(QStringLiteral("editor/font_size"), o.font_size))
+            .toDouble();
     o.line_height = get("line_height", o.line_height);
     o.ligatures = get("ligatures", o.ligatures);
     o.ctrl_wheel_zoom = get("ctrl_wheel_zoom", o.ctrl_wheel_zoom);
@@ -243,7 +244,8 @@ const builtin_t k_builtin[] = {
     { "C Source File", e_kind::files, "c",
       "#parse(\"C File Header.h\")\n#if (${HEADER_FILENAME})\n#[[#include]]# \"${HEADER_FILENAME}\"\n#end\n" },
     { "C++ Class", e_kind::files, "cpp",
-      "#parse(\"C File Header.h\")\n#[[#include]]# \"${HEADER_FILENAME}\"\n\n${NAMESPACES_OPEN}\n${NAMESPACES_CLOSE}\n" },
+      "#parse(\"C File Header.h\")\n#[[#include]]# "
+      "\"${HEADER_FILENAME}\"\n\n${NAMESPACES_OPEN}\n${NAMESPACES_CLOSE}\n" },
     { "C++ Class Header", e_kind::files, "h",
       "#parse(\"C File Header.h\")\n#[[#ifndef]]# ${INCLUDE_GUARD}\n#[[#define]]# ${INCLUDE_GUARD}\n\n"
       "${NAMESPACES_OPEN}\nclass ${NAME} {\n\n};\n${NAMESPACES_CLOSE}\n\n#[[#endif]]# //${INCLUDE_GUARD}\n" },
@@ -254,7 +256,8 @@ const builtin_t k_builtin[] = {
     { "Markdown File", e_kind::files, "md", "# ${NAME}\n" },
     { "C File Header", e_kind::includes, "h",
       "#if (${HEADER_COMMENTS})\n//\n// Created by ${USER_NAME} on ${DATE}.\n//\n"
-      "#if (${ORGANIZATION_NAME})\n// Copyright (c) ${YEAR} ${ORGANIZATION_NAME} All rights reserved.\n//\n#end\n\n#end" },
+      "#if (${ORGANIZATION_NAME})\n// Copyright (c) ${YEAR} ${ORGANIZATION_NAME} All rights "
+      "reserved.\n//\n#end\n\n#end" },
     { "New C++ Function", e_kind::code, "cpp", "${RETURN_TYPE} ${NAME}(${PARAMETERS}) {\n    ${BODY}\n}\n" },
     { "New C Function", e_kind::code, "c", "${RETURN_TYPE} ${NAME}(${PARAMETERS}) {\n    ${BODY}\n}\n" },
     { "Default Constructor", e_kind::code, "cpp", "${CLASS_NAME}::${CLASS_NAME}() {\n}\n" },
@@ -318,15 +321,16 @@ QString render_impl(const QString& text, const QMap<QString, QString>& vars, int
     for (auto m = literal.match(src); m.hasMatch(); m = literal.match(src))
     {
         literals << m.captured(1);
-        src.replace(m.capturedStart(), m.capturedLength(),
-                    QStringLiteral("\x01%1\x02").arg(literals.size() - 1));
+        src.replace(m.capturedStart(), m.capturedLength(), QStringLiteral("\x01%1\x02").arg(literals.size() - 1));
     }
 
-    static const QRegularExpression if_re(QStringLiteral(R"(^\s*#if\s*\(\s*\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\s*\)\s*$)"));
+    static const QRegularExpression if_re(
+        QStringLiteral(R"(^\s*#if\s*\(\s*\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\s*\)\s*$)"));
     static const QRegularExpression parse_re(QStringLiteral(R"re(^\s*#parse\s*\(\s*"([^"]+)"\s*\)\s*$)re"));
     QString out;
     std::vector<std::pair<bool, bool>> stack; // (active, branch taken)
-    auto active = [&stack]() {
+    auto active = [&stack]()
+    {
         for (const auto& s : stack)
         {
             if (!s.first)

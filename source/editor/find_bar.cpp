@@ -22,7 +22,6 @@ namespace ts_ide
 
 c_find_bar::c_find_bar(QWidget* parent) : QWidget(parent)
 {
-    const palette_t& pal = get_palette();
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(10, 4, 10, 4);
     root->setSpacing(4);
@@ -37,7 +36,12 @@ c_find_bar::c_find_bar(QWidget* parent) : QWidget(parent)
     m_regex = new QCheckBox(QStringLiteral(".*"), this);
     m_regex->setToolTip(tr("Regex"));
     m_count = new QLabel(this);
-    m_count->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(m_count,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_count->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     auto* up = new c_flat_button(e_icon::chevron_up, {}, e_button_style::ghost, this);
     auto* down = new c_flat_button(e_icon::chevron_down, {}, e_button_style::ghost, this);
     auto* close = new c_flat_button(e_icon::close_small, {}, e_button_style::ghost, this);
@@ -228,7 +232,7 @@ void c_find_bar::highlight_all()
                 break;
             }
             QTextEdit::ExtraSelection match;
-            match.format.setBackground(QColor(0x32, 0x59, 0x3d));
+            match.format.setBackground(get_palette().search_bg);
             match.cursor = cursor;
             selections << match;
             ++count;

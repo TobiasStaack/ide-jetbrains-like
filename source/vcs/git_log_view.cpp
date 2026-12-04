@@ -17,6 +17,13 @@
 namespace ts_ide
 {
 
+namespace
+{
+
+constexpr int k_column_gap = 12; ///< Extra width after the author, date and hash columns.
+
+} // namespace
+
 c_git_log_view::c_git_log_view(c_git_service* git, QWidget* parent) : QWidget(parent), m_git(git)
 {
     auto* root = new QVBoxLayout(this);
@@ -40,9 +47,14 @@ c_git_log_view::c_git_log_view(c_git_service* git, QWidget* parent) : QWidget(pa
     m_log->setFrameShape(QFrame::NoFrame);
     m_log->header()->setStretchLastSection(false);
     m_log->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_log->header()->setStyleSheet(QStringLiteral("QHeaderView::section { background: %1; color: %2; border: none; "
-                                                  "padding: 4px; }")
-                                       .arg(get_palette().island_bg.name(), get_palette().text_muted.name()));
+    on_theme_changed(m_log->header(),
+                     [=]()
+                     {
+                         m_log->header()->setStyleSheet(
+                             QStringLiteral("QHeaderView::section { background: %1; color: %2; border: none; "
+                                            "padding: 4px; }")
+                                 .arg(get_palette().island_bg.name(), get_palette().text_muted.name()));
+                     });
     log_layout->addWidget(m_log);
     m_stack->addWidget(log_page);
 
@@ -98,15 +110,19 @@ void c_git_log_view::reload()
                 auto* item = new QTreeWidgetItem(m_log, { subject, commit.author, commit.date, commit.hash });
                 if (!commit.refs.isEmpty())
                 {
-                    item->setForeground(0, QColor(0xe0, 0xb1, 0x5c));
+                    set_themed_foreground(item, 0, &palette_t::warning);
                 }
-                item->setForeground(1, get_palette().text_muted);
-                item->setForeground(2, get_palette().text_muted);
-                item->setForeground(3, get_palette().text_muted);
+                set_themed_foreground(item, 1, &palette_t::text_muted);
+                set_themed_foreground(item, 2, &palette_t::text_muted);
+                set_themed_foreground(item, 3, &palette_t::text_muted);
             }
-            m_log->resizeColumnToContents(1);
-            m_log->resizeColumnToContents(2);
-            m_log->resizeColumnToContents(3);
+            // The metadata columns get a gap after their widest value so that author, date and hash do not run
+            // into each other.
+            for (int column = 1; column <= 3; ++column)
+            {
+                m_log->resizeColumnToContents(column);
+                m_log->setColumnWidth(column, m_log->columnWidth(column) + k_column_gap);
+            }
         });
 }
 

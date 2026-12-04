@@ -104,6 +104,7 @@ private:
     e_language m_language;                 ///< Active language.
     std::vector<highlight_rule_t> m_rules; ///< Single-line rules.
     QTextCharFormat m_comment;             ///< Plain comment format.
+    QTextCharFormat m_doc;                 ///< Doc comment body format (reference DEFAULT_DOC_COMMENT).
     QTextCharFormat m_doc_tag;             ///< Doc comment tag format.
     QTextCharFormat m_string;              ///< String format (Python docstrings).
     QRegularExpression m_doc_tag_pattern;  ///< Matches \@tags inside comments.

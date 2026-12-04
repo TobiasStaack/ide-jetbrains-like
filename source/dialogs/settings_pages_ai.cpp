@@ -1,15 +1,16 @@
 /**
  * @file dialogs/settings_pages_ai.cpp
- * @brief Settings › AI (Air, MCP Server, Skills) and Backup and Sync, laid out exactly as captured from reference 2026.3.
+ * @brief Settings › AI (Air, MCP Server, Skills) and Backup and Sync, laid out exactly as captured from reference
+ * 2026.3.
  *
  * These pages only store their values ("ai/…", "backup/…"); the IDE has no agent integration behind them yet.
  */
-#include "settings_pages_builder.h"
-#include "dialogs/settings_pages_extra.h"
-#include "dialogs/settings_dialog.h"
-#include "dialogs/settings_ui.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
+#include "dialogs/settings_dialog.h"
+#include "dialogs/settings_pages_extra.h"
+#include "dialogs/settings_ui.h"
+#include "settings_pages_builder.h"
 
 #include <QDir>
 #include <QFrame>
@@ -24,7 +25,7 @@ namespace
 QLabel* muted(const QString& text, QWidget* parent)
 {
     auto* l = new QLabel(text, parent);
-    l->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+    on_theme_changed(l, [=]() { l->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name())); });
     return l;
 }
 
@@ -46,9 +47,10 @@ QCheckBox* sound_check(c_page_builder& p, const QString& text, const QString& ke
 QWidget* air_page(c_page_builder& p)
 {
     p.section(QObject::tr("Agents"));
-    p.check(QObject::tr("Automatically update agents"), QStringLiteral("ai/air/auto_update"), true, 1,
-            QObject::tr("Downloads updates in the background. Agents with unaccepted terms are not updated, and running "
-                        "sessions keep their current version."));
+    p.check(
+        QObject::tr("Automatically update agents"), QStringLiteral("ai/air/auto_update"), true, 1,
+        QObject::tr("Downloads updates in the background. Agents with unaccepted terms are not updated, and running "
+                    "sessions keep their current version."));
     p.section(QObject::tr("Presets"));
     p.radios(QObject::tr("Start a new session with:"),
              { QObject::tr("Last used agent or preset"), QObject::tr("Default agent or preset") },
@@ -85,34 +87,41 @@ QWidget* accounts_page(c_page_builder& p)
 QWidget* sessions_page(c_page_builder& p)
 {
     p.section(QObject::tr("Session List"));
-    p.check(QObject::tr("Show only sessions from the current project"), QStringLiteral("ai/sessions/current_project"), true, 1,
-            QObject::tr("Turn off to include sessions from all projects. The default follows whether sessions open in a "
-                        "separate window."));
-    p.check(QObject::tr("Show which sessions changed each file"), QStringLiteral("ai/sessions/changed_files"), false, 1,
-            QObject::tr("Air reads the session history. It lists the uncommitted changes of a project under the sessions "
-                        "that made them. Without this option, only a session in an Air worktree shows its changed files."));
-    p.check(QObject::tr("Show session cost"), QStringLiteral("ai/sessions/cost"), false, 1,
-            QObject::tr("When on, shows the agent's exact cost. Air marks its token estimate with ~ when the agent reports "
-                        "no cost."));
+    p.check(
+        QObject::tr("Show only sessions from the current project"), QStringLiteral("ai/sessions/current_project"), true,
+        1,
+        QObject::tr("Turn off to include sessions from all projects. The default follows whether sessions open in a "
+                    "separate window."));
+    p.check(
+        QObject::tr("Show which sessions changed each file"), QStringLiteral("ai/sessions/changed_files"), false, 1,
+        QObject::tr("Air reads the session history. It lists the uncommitted changes of a project under the sessions "
+                    "that made them. Without this option, only a session in an Air worktree shows its changed files."));
+    p.check(
+        QObject::tr("Show session cost"), QStringLiteral("ai/sessions/cost"), false, 1,
+        QObject::tr("When on, shows the agent's exact cost. Air marks its token estimate with ~ when the agent reports "
+                    "no cost."));
     p.check(QObject::tr("Open on single click"), QStringLiteral("ai/sessions/single_click"), false, 1,
             QObject::tr("Opens a session or a changed file and expands a project or a folder with a single click"));
     p.check(QObject::tr("Always select opened session"), QStringLiteral("ai/sessions/select_opened"), true, 1,
             QObject::tr("Selects the session of the current editor tab in the session list after every tab switch"));
-    p.check(QObject::tr("Prevent system sleep while agents are working"), QStringLiteral("ai/sessions/prevent_sleep"), true,
-            1, QObject::tr("Also keeps the system awake while a session is waiting for review"));
+    p.check(QObject::tr("Prevent system sleep while agents are working"), QStringLiteral("ai/sessions/prevent_sleep"),
+            true, 1, QObject::tr("Also keeps the system awake while a session is waiting for review"));
     p.section(QObject::tr("Windows and Tabs"));
     p.check(QObject::tr("Open sessions in a separate window"), QStringLiteral("ai/sessions/separate_window"), false, 1,
             QObject::tr("Otherwise, sessions open in the source project's frame"));
-    p.check(QObject::tr("Use a compact New Session button in the main toolbar"), QStringLiteral("ai/sessions/compact_button"),
-            false, 1, QObject::tr("Shows only the agent icon. Turn the option off to show the New Session label."));
-    p.check(QObject::tr("Color session tabs by source project"), QStringLiteral("ai/sessions/color_tabs"), true, 1,
-            QObject::tr("Uses the source project's color when project colors are enabled. Available in the Agent Sessions "
-                        "window."));
+    p.check(QObject::tr("Use a compact New Session button in the main toolbar"),
+            QStringLiteral("ai/sessions/compact_button"), false, 1,
+            QObject::tr("Shows only the agent icon. Turn the option off to show the New Session label."));
+    p.check(
+        QObject::tr("Color session tabs by source project"), QStringLiteral("ai/sessions/color_tabs"), true, 1,
+        QObject::tr("Uses the source project's color when project colors are enabled. Available in the Agent Sessions "
+                    "window."));
     p.section(QObject::tr("Indicators"));
     // TODO: other activity modes were not captured.
-    p.combo(QObject::tr("Show agent activity:"), { QObject::tr("Never") }, QStringLiteral("ai/sessions/activity"), 1, {},
-            QObject::tr("Counters for sessions that need attention, are running, or finished recently. The session list "
-                        "and the tool window stripe always show the same activity."));
+    p.combo(
+        QObject::tr("Show agent activity:"), { QObject::tr("Never") }, QStringLiteral("ai/sessions/activity"), 1, {},
+        QObject::tr("Counters for sessions that need attention, are running, or finished recently. The session list "
+                    "and the tool window stripe always show the same activity."));
     p.check(QObject::tr("Show Claude usage in the status bar"), QStringLiteral("ai/sessions/claude_usage"), false, 1);
     return p.finish();
 }
@@ -122,14 +131,16 @@ QWidget* chat_page(c_page_builder& p)
     p.section(QObject::tr("Chat"));
     // TODO: other values of the combo boxes on this page were not captured.
     p.combo(QObject::tr("Open chats in:"), { QObject::tr("Editor") }, QStringLiteral("ai/chat/open_in"), 1);
-    p.check(QObject::tr("Save and restore editor tabs for each session"), QStringLiteral("ai/chat/restore_tabs"), false, 1);
+    p.check(QObject::tr("Save and restore editor tabs for each session"), QStringLiteral("ai/chat/restore_tabs"), false,
+            1);
     p.check(QObject::tr("Show Air prompt on empty screen"), QStringLiteral("ai/chat/empty_prompt"), true, 1);
     p.section(QObject::tr("Messages"));
     {
         auto* size = new QComboBox(p.page());
         size->addItem(QObject::tr("Large"));
         p.binder()->combo(size, QStringLiteral("ai/chat/font_size"), QObject::tr("Large"));
-        p.line(QObject::tr("Font size:"), { size, muted(QObject::tr("1 point larger than the IDE font size"), p.page()) }, 1);
+        p.line(QObject::tr("Font size:"),
+               { size, muted(QObject::tr("1 point larger than the IDE font size"), p.page()) }, 1);
         p.comment(QObject::tr("Applies to the prompt and to the text of user messages and agent replies"), 3);
     }
     p.radios(QObject::tr("User message alignment:"), { QObject::tr("Left"), QObject::tr("Right") },
@@ -139,24 +150,28 @@ QWidget* chat_page(c_page_builder& p)
         ->setContentsMargins(c_page_builder::k_step, 0, 0, 0);
     p.check_number(QObject::tr("Limit message width to"), QStringLiteral("ai/chat/limit_width"), true,
                    QStringLiteral("ai/chat/width"), 100, QObject::tr("characters"), 1);
-    p.check(QObject::tr("While the agent is working, put follow-up messages in the queue"), QStringLiteral("ai/chat/queue"),
-            true, 1,
-            QObject::tr("Use Enter to add follow-up messages to the queue and Ctrl+Enter to send them now. When this option "
-                        "is off, the two shortcuts trade places."));
-    p.check(QObject::tr("Show playful status words while the agent is working"), QStringLiteral("ai/chat/playful"), true, 1,
-            QObject::tr("Shows words like Pondering or Brewing instead of Running"));
-    p.check(QObject::tr("Suggest a new session after the session cache expires"), QStringLiteral("ai/chat/suggest_new"), false,
-            1,
-            QObject::tr("A large session that was idle for longer than its prompt cache recommends a new session, and its "
-                        "Send offers one."));
+    p.check(QObject::tr("While the agent is working, put follow-up messages in the queue"),
+            QStringLiteral("ai/chat/queue"), true, 1,
+            QObject::tr(
+                "Use Enter to add follow-up messages to the queue and Ctrl+Enter to send them now. When this option "
+                "is off, the two shortcuts trade places."));
+    p.check(QObject::tr("Show playful status words while the agent is working"), QStringLiteral("ai/chat/playful"),
+            true, 1, QObject::tr("Shows words like Pondering or Brewing instead of Running"));
+    p.check(
+        QObject::tr("Suggest a new session after the session cache expires"), QStringLiteral("ai/chat/suggest_new"),
+        false, 1,
+        QObject::tr("A large session that was idle for longer than its prompt cache recommends a new session, and its "
+                    "Send offers one."));
     p.check(QObject::tr("Suggest a compaction when the session context is large"),
             QStringLiteral("ai/chat/suggest_compaction"), false, 1,
             QObject::tr("A session with a very large context recommends a compaction."));
-    p.check(QObject::tr("Show agent thinking in the chat"), QStringLiteral("ai/chat/thinking"), false, 1,
-            QObject::tr("Keeps each thought as an expandable block. An agent that sends no thinking text shows nothing."));
-    p.check(QObject::tr("Collapse reasoning when finished"), QStringLiteral("ai/chat/collapse"), true, 1,
-            QObject::tr("When a turn completes, the thinking, the tool calls, and the intermediate messages collapse under "
-                        "one header. The final message stays visible."));
+    p.check(
+        QObject::tr("Show agent thinking in the chat"), QStringLiteral("ai/chat/thinking"), false, 1,
+        QObject::tr("Keeps each thought as an expandable block. An agent that sends no thinking text shows nothing."));
+    p.check(
+        QObject::tr("Collapse reasoning when finished"), QStringLiteral("ai/chat/collapse"), true, 1,
+        QObject::tr("When a turn completes, the thinking, the tool calls, and the intermediate messages collapse under "
+                    "one header. The final message stays visible."));
     p.check(QObject::tr("Show follow-up prompt suggestions"), QStringLiteral("ai/chat/suggestions"), true, 1,
             QObject::tr("After a turn, the empty message field shows the next prompt that the agent suggests"));
     p.check(QObject::tr("Send the editor context with each message"), QStringLiteral("ai/chat/editor_context"), true, 1,
@@ -169,16 +184,18 @@ QWidget* chat_page(c_page_builder& p)
 
 QWidget* terminal_sessions_page(c_page_builder& p)
 {
-    p.check(QObject::tr("Edit terminal agent prompts in the IDE"), QStringLiteral("ai/terminal/edit_prompts"), true, 0,
-            QObject::tr("In a terminal session, the agent's external editor command (Ctrl+G or similar) opens the prompt "
-                        "or the plan in an IDE tab. When off, the agent uses its default editor from VISUAL or EDITOR."));
+    p.check(
+        QObject::tr("Edit terminal agent prompts in the IDE"), QStringLiteral("ai/terminal/edit_prompts"), true, 0,
+        QObject::tr("In a terminal session, the agent's external editor command (Ctrl+G or similar) opens the prompt "
+                    "or the plan in an IDE tab. When off, the agent uses its default editor from VISUAL or EDITOR."));
     return p.finish();
 }
 
 QWidget* agent_ui_page(c_page_builder& p)
 {
-    p.text(QObject::tr("Agent UI lets an agent show a view in the IDE: a form, a table, a chart, or a diagram.<br>To turn it "
-                       "on, click + in the prompt and choose <b>Agent UI</b>."),
+    p.text(QObject::tr(
+               "Agent UI lets an agent show a view in the IDE: a form, a table, a chart, or a diagram.<br>To turn it "
+               "on, click + in the prompt and choose <b>Agent UI</b>."),
            0, true);
     p.section(QObject::tr("Placement"));
     p.radios(QObject::tr("When the session is in an editor tab, show its agent view:"),
@@ -201,9 +218,10 @@ QWidget* code_notes_page(c_page_builder& p)
             QObject::tr("The icon appears in the gutter of a hovered line"));
     p.check(QObject::tr("Show in diffs"), QStringLiteral("ai/code_notes/diffs"), true, 1,
             QObject::tr("The icon appears in the gutter of a hovered diff line"));
-    p.comment(QObject::tr("When the icon is off, the gutter shows no note marks, and the note cards stay in the text. The "
-                          "code review of a session always shows the icon."),
-              1);
+    p.comment(
+        QObject::tr("When the icon is off, the gutter shows no note marks, and the note cards stay in the text. The "
+                    "code review of a session always shows the icon."),
+        1);
     return p.finish();
 }
 
@@ -212,15 +230,16 @@ QWidget* commit_message_page(c_page_builder& p)
     p.text(QObject::tr("Prompt for generation:"));
     const QString fallback = QObject::tr("Avoid overly verbose descriptions or unnecessary details.");
     auto* prompt = new QPlainTextEdit(p.page());
-    prompt->setPlainText(c_settings_binder::store().value(QStringLiteral("ai/commit_message/prompt"), fallback).toString());
-    p.binder()->on_apply([prompt](QSettings& s) { s.setValue(QStringLiteral("ai/commit_message/prompt"), prompt->toPlainText()); },
-                         [prompt]() { return prompt->toPlainText(); },
-                         [prompt, fallback]()
-                         {
-                             prompt->setPlainText(c_settings_binder::store()
-                                                      .value(QStringLiteral("ai/commit_message/prompt"), fallback)
-                                                      .toString());
-                         });
+    prompt->setPlainText(
+        c_settings_binder::store().value(QStringLiteral("ai/commit_message/prompt"), fallback).toString());
+    p.binder()->on_apply(
+        [prompt](QSettings& s) { s.setValue(QStringLiteral("ai/commit_message/prompt"), prompt->toPlainText()); },
+        [prompt]() { return prompt->toPlainText(); },
+        [prompt, fallback]()
+        {
+            prompt->setPlainText(
+                c_settings_binder::store().value(QStringLiteral("ai/commit_message/prompt"), fallback).toString());
+        });
     p.layout()->addWidget(prompt, 1);
     auto* insert = new QPushButton(QObject::tr("Insert"), p.page());
     auto* restore = p.link(QObject::tr("Restore default prompt"));
@@ -231,7 +250,8 @@ QWidget* commit_message_page(c_page_builder& p)
 
 QWidget* mcp_servers_page(c_page_builder& p)
 {
-    p.text(QObject::tr("Air passes the enabled servers to every new agent session. A change applies to the next session."));
+    p.text(QObject::tr(
+        "Air passes the enabled servers to every new agent session. A change applies to the next session."));
     p.line(QString(), { search_field(p.page(), QObject::tr("Search servers")), p.link(QObject::tr("Edit MCPs ↗")) }, 0,
            false);
     QTreeWidget* tree = p.table({});
@@ -240,7 +260,8 @@ QWidget* mcp_servers_page(c_page_builder& p)
     auto* yours = new QTreeWidgetItem(tree, { QObject::tr("Your servers (0) from %1").arg(json) });
     new QTreeWidgetItem(yours, { QObject::tr("No servers in mcp.json yet") });
     auto* plugins = new QTreeWidgetItem(tree, { QObject::tr("From plugins (1)") });
-    new QTreeWidgetItem(plugins, { QObject::tr("Local (@plugin/)  —  IDE tools of the project that owns the session") });
+    new QTreeWidgetItem(plugins,
+                        { QObject::tr("Local (@plugin/)  —  IDE tools of the project that owns the session") });
     tree->expandAll();
     return p.page();
 }
@@ -260,8 +281,8 @@ QWidget* worktrees_page(c_page_builder& p)
     p.line(QObject::tr("Worktree root folder:"), { field }, 0, false);
     p.check_number(QObject::tr("Set a limit of"), QStringLiteral("ai/worktrees/limit"), false,
                    QStringLiteral("ai/worktrees/limit_count"), 15, QObject::tr("worktrees per project"));
-    p.check_number(QObject::tr("Automatically delete Air worktrees after"), QStringLiteral("ai/worktrees/auto_delete"), false,
-                   QStringLiteral("ai/worktrees/auto_delete_days"), 30, QObject::tr("days of inactivity"));
+    p.check_number(QObject::tr("Automatically delete Air worktrees after"), QStringLiteral("ai/worktrees/auto_delete"),
+                   false, QStringLiteral("ai/worktrees/auto_delete_days"), 30, QObject::tr("days of inactivity"));
     return p.finish();
 }
 
@@ -271,14 +292,17 @@ QWidget* storage_page(c_page_builder& p)
     auto* used = new QLabel(QObject::tr("<b>Disk space used</b>"), p.page());
     p.line(QString(), { used, muted(QStringLiteral("0 B"), p.page()) });
     p.comment(QObject::tr("Checked at --:--"));
-    p.line(QString(), { new QLabel(QObject::tr("Sessions"), p.page()), muted(QStringLiteral("0 B"), p.page()),
-                        new QLabel(QObject::tr("Prompt attachments"), p.page()), muted(QStringLiteral("0 B"), p.page()) });
+    p.line(QString(),
+           { new QLabel(QObject::tr("Sessions"), p.page()), muted(QStringLiteral("0 B"), p.page()),
+             new QLabel(QObject::tr("Prompt attachments"), p.page()), muted(QStringLiteral("0 B"), p.page()) });
     p.text(QObject::tr("Sessions"));
-    p.comment(QObject::tr("Local copies of no sessions that you opened in Chat. Agents keep their own session history, and "
-                          "this page does not count it."));
+    p.comment(
+        QObject::tr("Local copies of no sessions that you opened in Chat. Agents keep their own session history, and "
+                    "this page does not count it."));
     p.text(QObject::tr("Prompt attachments"));
-    p.comment(QObject::tr("No files. Images and files that you attached to prompts. Each environment stores up to 536,87 MB. "
-                          "Air deletes an attachment 30 days after its last use."));
+    p.comment(
+        QObject::tr("No files. Images and files that you attached to prompts. Each environment stores up to 536,87 MB. "
+                    "Air deletes an attachment 30 days after its last use."));
     p.button(QObject::tr("Clear Attachments..."))->setEnabled(false);
     auto* open = new QPushButton(QObject::tr("Open Attachments Folder"), p.page());
     auto* refresh = new QPushButton(QObject::tr("Refresh"), p.page());
@@ -288,8 +312,9 @@ QWidget* storage_page(c_page_builder& p)
 
 QWidget* local_apps_page(c_page_builder& p)
 {
-    p.text(QObject::tr("These programs on this computer may start agent sessions in your open projects. Remove a program and "
-                       "apply, and it must ask again."));
+    p.text(QObject::tr(
+        "These programs on this computer may start agent sessions in your open projects. Remove a program and "
+        "apply, and it must ask again."));
     p.table({ QObject::tr("Program"), QObject::tr("Signed By or Command"), QObject::tr("Allowed") },
             QObject::tr("No local app may start sessions"));
     return p.page();
@@ -299,19 +324,22 @@ QWidget* mcp_server_page(c_page_builder& p)
 {
     p.check(QObject::tr("Enable MCP Server"), QStringLiteral("ai/mcp/enabled"), false);
     p.layout()->addSpacing(8);
-    p.comment(QObject::tr("The MCP Server allows external AI clients to use functionality from the IDE, integrating the power "
-                          "of<br>your IDE into your AI tools. "
-                          "All MCP Tools ↗"));
-    p.comment(QObject::tr("When enabled, these detected clients can be auto-configured to use IDE features in one click:<br>"
-                          "• Claude Code<br>• Codex<br>• Air"));
+    p.comment(QObject::tr(
+        "The MCP Server allows external AI clients to use functionality from the IDE, integrating the power "
+        "of<br>your IDE into your AI tools. "
+        "All MCP Tools ↗"));
+    p.comment(
+        QObject::tr("When enabled, these detected clients can be auto-configured to use IDE features in one click:<br>"
+                    "• Claude Code<br>• Codex<br>• Air"));
     p.section(QObject::tr("Terminal Sessions"));
     p.check(QObject::tr("Show setup suggestions for Codex and Claude terminal sessions"),
             QStringLiteral("ai/mcp/terminal_suggestions"), true, 0,
             QObject::tr("Shows the terminal banner when Codex or Claude starts without a matching TS IDE MCP setup."));
-    p.check(QObject::tr("Show code highlighting and text styling in terminal elicitation forms"),
-            QStringLiteral("ai/mcp/terminal_highlighting"), false, 0,
-            QObject::tr("Highlights code blocks and styles text in elicitation forms. Turn off for terminals that do not "
-                        "support<br>ANSI colors."));
+    p.check(
+        QObject::tr("Show code highlighting and text styling in terminal elicitation forms"),
+        QStringLiteral("ai/mcp/terminal_highlighting"), false, 0,
+        QObject::tr("Highlights code blocks and styles text in elicitation forms. Turn off for terminals that do not "
+                    "support<br>ANSI colors."));
     return p.finish();
 }
 
@@ -320,10 +348,11 @@ QWidget* exposed_tools_page(c_page_builder& p)
     // TODO: other router-only modes were not captured.
     p.combo(QObject::tr("Enable router-only mode for:"), { QObject::tr("ACP agents only") },
             QStringLiteral("ai/mcp/router_only"));
-    p.comment(QObject::tr("Router-only mode helps save context by keeping unnecessary tool descriptions out of the MCP "
-                          "tool<br>list. When enabled, tools marked as Router-only are hidden from direct access via MCP "
-                          "and remain<br>available only through the dedicated tool. Describe router-only tools in Skills "
-                          "or other agent docs so<br>agents know when to use them."));
+    p.comment(
+        QObject::tr("Router-only mode helps save context by keeping unnecessary tool descriptions out of the MCP "
+                    "tool<br>list. When enabled, tools marked as Router-only are hidden from direct access via MCP "
+                    "and remain<br>available only through the dedicated tool. Describe router-only tools in Skills "
+                    "or other agent docs so<br>agents know when to use them."));
     p.layout()->addWidget(search_field(p.page(), QObject::tr("Search tools")));
     // TODO: reference lists its own MCP tools here (87 in the capture); this IDE does not expose MCP tools yet.
     p.table({});
@@ -332,8 +361,9 @@ QWidget* exposed_tools_page(c_page_builder& p)
 
 QWidget* skills_page(c_page_builder& p)
 {
-    p.text(QObject::tr("Skills run automatically when relevant or on demand. Supported in ACP agents, including Codex, Claude "
-                       "Agent, and Junie. TS IDE checks the skills in its default repository for safety."));
+    p.text(QObject::tr(
+        "Skills run automatically when relevant or on demand. Supported in ACP agents, including Codex, Claude "
+        "Agent, and Junie. TS IDE checks the skills in its default repository for safety."));
     p.layout()->addWidget(search_field(p.page(), QObject::tr("Search skills")));
     QTreeWidget* tree = p.table({});
     tree->setRootIsDecorated(true);

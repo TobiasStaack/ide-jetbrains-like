@@ -1,13 +1,23 @@
 /**
  * @file core/theme.h
  * @brief Colour palette, icon identifiers and global style helpers that mimic
- *        the IntelliJ IDEA "Islands Dark" theme.
+ *        the themes of the reference (Islands Dark, Islands Light, Darcula …).
  */
 #pragma once
 
 #include <QColor>
 #include <QFont>
+#include <QObject>
 #include <QString>
+
+#include <functional>
+#include <vector>
+
+class QListWidgetItem;
+class QPoint;
+class QTableWidgetItem;
+class QTreeWidgetItem;
+class QWidget;
 
 namespace ts_ide
 {
@@ -105,44 +115,98 @@ enum class e_icon
 };
 
 /**
+ * @brief Identifies every theme of Settings › Appearance › Theme, in the order of the reference.
+ */
+enum class e_theme
+{
+    islands_dark,            ///< "Islands Dark" (the default).
+    islands_light,           ///< "Islands Light".
+    islands_darcula,         ///< "Islands Darcula".
+    dark,                    ///< "Dark" (new UI without islands).
+    light,                   ///< "Light" (new UI without islands).
+    light_with_light_header, ///< "Light with Light Header".
+    darcula,                 ///< "Darcula" (classic).
+    intellij_light,          ///< "IntelliJ Light" (classic).
+    high_contrast            ///< "High Contrast".
+};
+
+/**
+ * @brief Static description of one theme.
+ */
+struct theme_info_t
+{
+    e_theme theme; ///< Theme identifier.
+    QString id;    ///< Stable id stored in the preferences ("islands_dark" …).
+    QString name;  ///< Display name shown in the Theme combo and the Quick Switch popup.
+    bool dark;     ///< Whether the theme is dark (selects the icon variants).
+};
+
+/**
  * @brief All colours used by the user interface.
  *
- * Values were sampled from screenshots of IntelliJ IDEA 2026.3 with the
- * "Islands Dark" theme.
+ * The defaults are the "Islands Dark" values, sampled from screenshots of the reference 2026.3 and resolved from its
+ * theme JSON and editor colour scheme files. make_palette() fills the other themes.
  */
 struct palette_t
 {
-    QColor window_bg { 0x26, 0x28, 0x2c };      ///< Outer frame / gutter colour.
-    QColor island_bg { 0x19, 0x1a, 0x1c };      ///< Rounded "island" panel colour.
+    bool dark { true };                    ///< Whether the theme is dark (selects the icon variants).
+    bool islands { true };                 ///< Whether the theme uses the Islands layout; otherwise tool windows and
+                                           ///< the editor touch and are split by divider lines.
+    QColor window_bg { 0x26, 0x28, 0x2c }; ///< Outer frame / gutter colour (MainWindow.background).
+    QColor island_bg { 0x19, 0x1a, 0x1c }; ///< Rounded "island" panel colour (ToolWindow.background).
     QColor button_bg { 0x26, 0x28, 0x2c };      ///< Normal flat button fill.
     QColor button_hover    { 255, 255, 255, 23 }; ///< toolbar-bg-hovered (core-bg-transparent-hovered, #FFFFFF17).
     QColor button_pressed  { 255, 255, 255, 41 }; ///< toolbar-bg-pressed (core-bg-transparent-pressed, #FFFFFF29).
-    QColor separator { 0x33, 0x35, 0x3b };      ///< Thin divider lines.
+    QColor row_hover { 255, 255, 255, 16 };       ///< Hovered tree / list row (Tree.hoverBackground).
+    QColor separator { 0x33, 0x35, 0x3b };        ///< Thin divider lines (Separator.separatorColor).
+    QColor divider { 0x19, 0x1a, 0x1c, 0 };       ///< Lines between tool windows and the editor without islands.
+    QColor island_border { 0, 0, 0, 0 };          ///< 1 px island outline (High Contrast: Island.borderColor).
+    qreal island_radius { 10 };                   ///< Island corner radius (Island.arc / 2).
     QColor text { 0xd1, 0xd3, 0xd9 };           ///< Primary text colour.
     QColor text_muted { 0x9f, 0xa2, 0xa8 };     ///< Placeholder / secondary text.
     QColor text_disabled { 0x4c, 0x4f, 0x56 };  ///< Disabled menu entries.
+    QColor accelerator { 0x73, 0x76, 0x7c };    ///< Menu shortcut text (MenuItem.acceleratorForeground).
     QColor icon { 0xc3, 0xc5, 0xcb };           ///< Default icon stroke colour.
     QColor accent { 0x38, 0x71, 0xe1 };         ///< Blue accent (selected tool, buttons).
     QColor link { 0x71, 0xa1, 0xfe };           ///< Hyperlink text.
     QColor badge { 0xf5, 0x7e, 0x84 };          ///< Red notification badge.
+    QColor error { 0xf7, 0x54, 0x64 };          ///< Error text (scheme CONSOLE_ERROR_OUTPUT foreground).
+    QColor warning { 0xf2, 0xc5, 0x5c };        ///< Warning icons (scheme WARNING_ATTRIBUTES effect colour).
     QColor selection { 0x2a, 0x43, 0x71 };      ///< Focused selection (tree, menu).
     QColor selection_idle { 0x33, 0x35, 0x3b }; ///< Selection without focus.
     QColor menu_bg { 0x26, 0x28, 0x2c };        ///< Popup menu background.
     QColor menu_border { 0x33, 0x35, 0x3b };    ///< Popup menu border.
     QColor field_border { 0x40, 0x43, 0x4a };   ///< Text field, combo box, spin box and button border.
     QColor tooltip_bg { 0x33, 0x35, 0x3b };     ///< Tooltip background.
+    QColor tooltip_text { 0xd1, 0xd3, 0xd9 };   ///< Tooltip text.
+    QColor tooltip_border { 0x33, 0x35, 0x3b }; ///< Tooltip border.
     QColor tab_selected { 0x23, 0x35, 0x58 };   ///< Selected tab fill (tabbed panes).
     QColor tab_selected_border { 0x2e, 0x4d, 0x89 }; ///< Selected tab border (tabbed panes).
     QColor banner_bg { 0x23, 0x35, 0x58 };      ///< Editor notification banner fill.
     QColor banner_border { 0x2e, 0x4d, 0x89 };  ///< Editor notification banner border.
     QColor success { 0x6d, 0xb0, 0x83 };        ///< Green check / run icon.
     QColor project_badge { 0xc9, 0x8a, 0x1b };  ///< Orange "TI" project badge.
+    QColor header_bg { 0x26, 0x28, 0x2c };      ///< Main toolbar background (MainToolbar.background).
+    QColor header_text { 0xd1, 0xd3, 0xd9 };    ///< Main toolbar text (dark header of the "Light" theme).
+    QColor run_widget_fg { 0xd1, 0xd3, 0xd9 };  ///< Run configuration selector text (RunWidget.foreground).
+    QColor run_widget_icon { 0xc3, 0xc5, 0xcb }; ///< Debug / more icons of the run widget (RunWidget.iconColor).
+    QColor run_widget_run { 0x4e, 0x9d, 0x6c };  ///< Idle run icon (RunWidget.runIconColor).
 
+    QColor editor_bg { 0x19, 0x1a, 0x1c };       ///< Editor background (scheme TEXT background).
     QColor editor_text { 0xbc, 0xbe, 0xc4 };     ///< Default source text.
     QColor line_number { 0x4b, 0x50, 0x59 };     ///< Gutter line numbers.
     QColor line_number_cur { 0xa1, 0xa3, 0xab }; ///< Gutter number of the caret line.
     QColor current_line { 0x1f, 0x20, 0x24 };    ///< Caret line highlight.
     QColor text_selection { 0x21, 0x42, 0x83 };  ///< Selected text background.
+    QColor caret { 0xce, 0xd0, 0xd6 };           ///< Caret colour.
+    QColor whitespace { 0x6f, 0x73, 0x7a };      ///< Rendered whitespace and indent guides.
+    QColor usage_bg { 0x37, 0x3b, 0x39 };        ///< Identifier under caret background.
+    QColor usage_stripe { 0x5b, 0x78, 0x6a };    ///< Identifier under caret error-stripe mark.
+    QColor search_bg { 0x2d, 0x54, 0x3f };       ///< Find result background.
+    QColor error_stripe { 0xd6, 0x4d, 0x5b };    ///< Error mark in the error stripe.
+    QColor warning_stripe { 0xc2, 0x9e, 0x4a };  ///< Warning mark in the error stripe.
+    QColor diff_added_bg { 0x29, 0x44, 0x36 };   ///< Inserted lines in diffs.
+    QColor diff_deleted_bg { 0x48, 0x4a, 0x4a }; ///< Deleted lines in diffs.
 
     QColor syn_keyword { 0xcf, 0x8e, 0x6d };  ///< Language keywords.
     QColor syn_string { 0x6a, 0xab, 0x73 };   ///< String / include literals.
@@ -154,17 +218,160 @@ struct palette_t
     QColor syn_type { 0x16, 0xba, 0xac };     ///< Class / type names.
     QColor syn_function { 0x56, 0xa8, 0xf5 }; ///< Function declarations.
     QColor syn_macro { 0x90, 0x8b, 0x25 };    ///< Upper-case macros.
+
+    QColor vcs_modified { 0x70, 0xae, 0xff }; ///< File status: modified.
+    QColor vcs_added { 0x73, 0xbd, 0x79 };    ///< File status: added.
+    QColor vcs_deleted { 0x6f, 0x73, 0x7a };  ///< File status: deleted.
+    QColor vcs_unknown { 0xe8, 0x8f, 0x89 };  ///< File status: unversioned.
+    QColor vcs_ignored { 0xd6, 0x9a, 0x6b };  ///< File status: ignored or excluded.
+    QColor vcs_merged { 0xcf, 0x84, 0xcf };   ///< File status: merged with conflicts.
 };
 
 /**
- * @brief Returns the global, immutable palette instance.
- * @return Reference to the single palette_t used by every widget.
+ * @brief Emits theme_changed() after a theme was applied at runtime.
  */
-inline const palette_t& get_palette()
+class c_theme_notifier : public QObject
 {
-    static const palette_t palette {};
-    return palette;
-}
+    Q_OBJECT
+
+public:
+    /** @return Process-wide instance. */
+    static c_theme_notifier* instance();
+
+signals:
+    /** @brief The active palette, the application style sheet and the icon variants changed. */
+    void theme_changed();
+};
+
+/**
+ * @brief Returns a counter that grows with every theme switch.
+ * @return Generation of the active theme; caches of theme-dependent pixmaps compare it to know when to rebuild.
+ */
+int theme_generation();
+
+/**
+ * @brief Runs a refresh function now and again after every theme switch while @p context lives.
+ *
+ * Widgets that build style sheets, palettes, icons or cached pixmaps from the palette put that code into one
+ * function and register it here, so a theme switch rebuilds exactly what a fresh start builds.
+ *
+ * @param context Object that owns the refresh; the connection ends when it is destroyed.
+ * @param refresh Function that (re)applies the theme-dependent state.
+ */
+void on_theme_changed(QObject* context, const std::function<void()>& refresh);
+
+/**
+ * @brief Sets the foreground of a tree item to a palette colour that follows theme switches.
+ * @param item   Tree item.
+ * @param column Column.
+ * @param role   Palette field of the colour.
+ */
+void set_themed_foreground(QTreeWidgetItem* item, int column, QColor palette_t::* role);
+
+/**
+ * @brief Sets the foreground of a list item to a palette colour that follows theme switches.
+ * @param item List item.
+ * @param role Palette field of the colour.
+ */
+void set_themed_foreground(QListWidgetItem* item, QColor palette_t::* role);
+
+/**
+ * @brief Sets the foreground of a table item to a palette colour that follows theme switches.
+ * @param item Table item.
+ * @param role Palette field of the colour.
+ */
+void set_themed_foreground(QTableWidgetItem* item, QColor palette_t::* role);
+
+/**
+ * @brief Returns the palette of the active theme.
+ * @return Reference to the single palette_t used by every widget; its values change when a theme is applied.
+ */
+const palette_t& get_palette();
+
+/**
+ * @brief Builds the palette the main toolbar (title bar) paints with.
+ * @param pal Palette of the theme.
+ * @return pal itself, or for a header that differs from the frame (the dark header of "Light") a dark palette
+ *         with the MainToolbar.* colours.
+ */
+palette_t make_header_palette(const palette_t& pal);
+
+/**
+ * @brief While an instance lives, get_palette() returns the header palette (see make_header_palette()).
+ */
+class c_header_palette_scope
+{
+public:
+    /** @brief Activates the header palette. */
+    c_header_palette_scope();
+
+    /** @brief Restores the previous palette. */
+    ~c_header_palette_scope();
+
+    c_header_palette_scope(const c_header_palette_scope&) = delete;
+    c_header_palette_scope& operator=(const c_header_palette_scope&) = delete;
+};
+
+/**
+ * @brief Paints a widget and all its current and future descendants with the header palette.
+ * @param header Main toolbar widget.
+ */
+void install_header_palette(QWidget* header);
+
+/**
+ * @brief Lists every available theme in the order of the reference's Theme combo.
+ * @return Theme descriptions.
+ */
+const std::vector<theme_info_t>& themes();
+
+/**
+ * @brief Builds the palette of a theme.
+ * @param theme Theme to build.
+ * @return Fully resolved palette.
+ */
+palette_t make_palette(e_theme theme);
+
+/**
+ * @brief Looks a theme up by its stored id.
+ * @param id Theme id ("islands_dark" …); unknown ids fall back to Islands Dark.
+ * @return Theme identifier.
+ */
+e_theme theme_from_id(const QString& id);
+
+/**
+ * @brief Returns the active theme.
+ * @return Theme whose palette get_palette() returns.
+ */
+e_theme active_theme();
+
+/**
+ * @brief Returns the theme stored in the user preferences.
+ * @return Stored theme (Islands Dark when nothing is stored).
+ */
+e_theme stored_theme();
+
+/**
+ * @brief Activates a theme: sets the palette, the application QPalette and style sheet, emits
+ *        c_theme_notifier::theme_changed() so widgets rebuild their theme-dependent state, and repaints once.
+ * @param theme Theme to activate.
+ * @param store Whether to also store the theme in the user preferences.
+ */
+void apply_theme(e_theme theme, bool store = true);
+
+/**
+ * @brief Shows the reference's Quick Switch Scheme popup (View › Quick Switch Scheme, Ctrl+`) with the theme list;
+ *        choosing a theme applies and stores it.
+ * @param parent Parent widget of the popup.
+ * @param pos    Global position of the popup's top-left corner.
+ */
+void show_theme_switcher(QWidget* parent, const QPoint& pos);
+
+/**
+ * @brief Formats a colour for a style sheet.
+ * @param color Colour to format.
+ * @return "#rrggbb" for opaque colours, "rgba(r,g,b,a)" otherwise.
+ */
+QString css_colour(const QColor& color);
 
 /**
  * @brief Loads the bundled Inter / JetBrains Mono fonts from the Qt resource system.

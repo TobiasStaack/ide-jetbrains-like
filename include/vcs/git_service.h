@@ -121,8 +121,9 @@ public:
      * @param message Commit message.
      * @param amend   True to amend the previous commit.
      * @param push    True to push after a successful commit.
+     * @param extra   Additional "git commit" options (e.g. "--signoff", "--no-verify", "--author=...").
      */
-    void commit(const QStringList& files, const QString& message, bool amend, bool push);
+    void commit(const QStringList& files, const QString& message, bool amend, bool push, const QStringList& extra = {});
 
     /** @brief Pushes the current branch (sets upstream if missing). */
     void push();

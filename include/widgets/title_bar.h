@@ -61,7 +61,8 @@ public:
     void set_run_configuration_icon(const QString& icon_name);
 
     /**
-     * @brief Toggles the run button between "Run" and "Stop".
+     * @brief Switches the run widget between idle and running: the run button becomes a green "Rerun" button and a
+     *        red "Stop" button appears, like the reference.
      * @param running True while a process is running.
      */
     void set_running(bool running);
@@ -70,6 +71,12 @@ public:
      * @brief Opens the inline main menu (hamburger behaviour).
      */
     void show_main_menu();
+
+    /**
+     * @brief Returns the centre of the project badge, where the reference centres the project gradient.
+     * @return X position in title bar coordinates, or -1 without a project.
+     */
+    int gradient_center_x() const;
 
 signals:
     /// Minimise button.
@@ -100,8 +107,14 @@ signals:
      * @param global_pos Position below the selector.
      */
     void run_config_menu_requested(const QPoint& global_pos);
-    /// Run (or Stop) button.
+    /** @brief Run button clicked while nothing runs. */
     void run_requested();
+    /** @brief Run button clicked while the selected configuration runs (the reference shows "Rerun" then). */
+    void rerun_requested();
+    /** @brief Debug button clicked. */
+    void debug_requested();
+    /** @brief Stop button clicked (only visible while running). */
+    void stop_requested();
     /// Build button.
     void build_requested();
     /**
@@ -123,12 +136,6 @@ protected:
      */
     void mouseDoubleClickEvent(QMouseEvent* event) override;
 
-    /**
-     * @brief Paints the subtle project colour glow behind the left part of the header.
-     * @param event Paint event.
-     */
-    void paintEvent(QPaintEvent* event) override;
-
 private:
     /**
      * @brief Hides the inline menu bar again when no menu is open.
@@ -142,7 +149,10 @@ private:
     c_flat_button* m_project = nullptr;    ///< Project name button.
     c_flat_button* m_vcs = nullptr;        ///< VCS branch button.
     c_flat_button* m_run_config = nullptr; ///< Run configuration selector.
-    c_flat_button* m_run = nullptr;        ///< Run / stop button.
+    c_flat_button* m_run = nullptr;        ///< Run / rerun button.
+    c_flat_button* m_debug = nullptr;      ///< Debug button.
+    c_flat_button* m_stop = nullptr;       ///< Stop button (visible while running).
+    bool m_running = false;                ///< True while the selected configuration runs.
     QWidget* m_badge = nullptr;            ///< Project initials badge.
     QString m_project_name;                ///< Current project name.
 };

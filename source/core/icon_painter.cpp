@@ -5,14 +5,14 @@
 #include "core/icon_painter.h"
 
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHash>
+#include <QIconEngine>
 #include <QImage>
 #include <QPainterPath>
 #include <QPixmap>
-#include <QGuiApplication>
 #include <QScreen>
 #include <QSvgRenderer>
-#include <QtMath>
 #include <QtMath>
 
 namespace ts_ide
@@ -31,6 +31,69 @@ static qreal icon_render_dpr()
     }
     return qCeil(dpr * 2.0) / 2.0;
 }
+
+/**
+ * @brief Icon engine that builds its icon with the active palette and rebuilds it after a theme switch.
+ *
+ * Widgets keep the QIcon they were given; its pixmaps follow the theme without the widget doing anything.
+ */
+class c_themed_icon_engine : public QIconEngine
+{
+public:
+    /**
+     * @brief Creates the engine.
+     * @param build Builds the pixmap icon with the active palette.
+     */
+    explicit c_themed_icon_engine(std::function<QIcon()> build) : m_build(std::move(build)) {}
+
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override
+    {
+        icon().paint(painter, rect, Qt::AlignCenter, mode, state);
+    }
+
+    QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override
+    {
+        return icon().pixmap(size, mode, state);
+    }
+
+    QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state, qreal scale) override
+    {
+        return icon().pixmap(size, scale, mode, state);
+    }
+
+    QSize actualSize(const QSize& size, QIcon::Mode mode, QIcon::State state) override
+    {
+        return icon().actualSize(size, mode, state);
+    }
+
+    QList<QSize> availableSizes(QIcon::Mode mode, QIcon::State state) override
+    {
+        return icon().availableSizes(mode, state);
+    }
+
+    QIconEngine* clone() const override { return new c_themed_icon_engine(m_build); }
+
+    QString key() const override { return QStringLiteral("ts_ide_themed"); }
+
+private:
+    /** @return The icon of the active theme, rebuilt when the theme changed since it was built. */
+    const QIcon& icon()
+    {
+        const palette_t* palette = &get_palette();
+        if (m_generation != theme_generation() || m_palette != palette)
+        {
+            m_icon = m_build();
+            m_generation = theme_generation();
+            m_palette = palette;
+        }
+        return m_icon;
+    }
+
+    std::function<QIcon()> m_build;       ///< Builds the icon with the active palette.
+    QIcon m_icon;                         ///< Icon of m_generation.
+    int m_generation = -1;                ///< Theme generation m_icon was built for.
+    const palette_t* m_palette = nullptr; ///< Palette (main or header) m_icon was built with.
+};
 
 /**
  * @brief Draws a small file sheet with a folded corner (base of most file icons).
@@ -70,6 +133,8 @@ QString c_icon_painter::svg_name(e_icon icon)
 {
     switch (icon)
     {
+    case e_icon::app_logo:
+        return QStringLiteral("app_logo");
     case e_icon::hamburger:
         return QStringLiteral("menu");
     case e_icon::home:
@@ -223,8 +288,24 @@ QString c_icon_painter::svg_name(e_icon icon)
     }
 }
 
-bool c_icon_painter::draw_svg(QPainter& painter, const QRectF& rect, const QString& name, const QColor& tint)
+bool c_icon_painter::draw_svg(QPainter& painter, const QRectF& rect, const QString& base_name, const QColor& tint)
 {
+    // The bundled SVGs are the reference's dark variants ("name_dark.svg"); light themes use "<name>_light.svg",
+    // the reference's plain "name.svg", when it exists.
+    QString name = base_name;
+    if (!get_palette().dark && !name.endsWith(QLatin1String("_light")))
+    {
+        static QHash<QString, bool> has_light;
+        auto it = has_light.find(name);
+        if (it == has_light.end())
+        {
+            it = has_light.insert(name, QFile::exists(QStringLiteral(":/icons/%1_light.svg").arg(name)));
+        }
+        if (it.value())
+        {
+            name += QStringLiteral("_light");
+        }
+    }
     static QHash<QString, QSvgRenderer*> cache;
     QSvgRenderer* renderer = cache.value(name);
     if (!renderer)
@@ -241,24 +322,57 @@ bool c_icon_painter::draw_svg(QPainter& painter, const QRectF& rect, const QStri
     // Icons are designed for 16x16; keep them square and centred.
     const qreal side = qMin(rect.width(), rect.height());
     const QRectF target(rect.center().x() - side / 2.0, rect.center().y() - side / 2.0, side, side);
-    if (!tint.isValid())
+
+    // Like the reference, the icon is rasterised once at the exact device size and blitted onto whole device pixels.
+    // Rendering the vector paths straight onto the painter would place them at fractional device offsets on
+    // fractional scale factors (125 %, 150 % ...) and blur every 1 px stroke across two pixel rows.
+    const QTransform device = painter.deviceTransform();
+    const bool axis_aligned = device.type() <= QTransform::TxScale && qFuzzyCompare(device.m11(), device.m22());
+    if (!axis_aligned || device.m11() <= 0.0)
     {
-        renderer->render(&painter, target);
+        if (!tint.isValid())
+        {
+            renderer->render(&painter, target);
+            return true;
+        }
+    }
+    const qreal scale = axis_aligned && device.m11() > 0.0 ? device.m11() : icon_render_dpr();
+    const int pixels = qMax(1, qRound(side * scale));
+
+    static QHash<QString, QImage> images;
+    const QString key = QStringLiteral("%1|%2|%3").arg(name).arg(pixels).arg(tint.isValid() ? tint.rgba() : 0u);
+    QImage image = images.value(key);
+    if (image.isNull())
+    {
+        image = QImage(pixels, pixels, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter p(&image);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        renderer->render(&p, QRectF(0, 0, pixels, pixels));
+        if (tint.isValid())
+        {
+            // Recolour every pixel while keeping the alpha channel.
+            p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            p.fillRect(image.rect(), tint);
+        }
+        p.end();
+        images.insert(key, image);
+    }
+
+    if (!axis_aligned)
+    {
+        image.setDevicePixelRatio(pixels / side);
+        painter.drawImage(target.topLeft(), image);
         return true;
     }
 
-    // Tinted rendering: draw into an image, then replace colour while keeping alpha.
-    const qreal dpr = qMax<qreal>(2.0, painter.device() ? painter.device()->devicePixelRatioF() : 1.0);
-    QImage image(qCeil(side * dpr), qCeil(side * dpr), QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
-    {
-        QPainter p(&image);
-        renderer->render(&p, QRectF(0, 0, image.width(), image.height()));
-        p.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        p.fillRect(image.rect(), tint);
-    }
-    image.setDevicePixelRatio(dpr);
-    painter.drawImage(target.topLeft(), image);
+    // Snap the icon's top-left corner to a device pixel and draw it 1:1 in device space.
+    const QPointF origin = device.map(target.topLeft());
+    painter.save();
+    painter.resetTransform();
+    painter.setWorldTransform(painter.deviceTransform().inverted());
+    painter.drawImage(QPointF(qRound(origin.x()), qRound(origin.y())), image);
+    painter.restore();
     return true;
 }
 
@@ -371,24 +485,49 @@ QIcon c_icon_painter::file_icon(const QString& file_name, int size)
     const QString name = file_svg(file_name);
     const QString key = name + QLatin1Char('@') + QString::number(size);
     auto it = cache.constFind(key);
-    if (it != cache.constEnd())
+    if (it == cache.constEnd())
     {
-        return *it;
+        it = cache.insert(key, svg_icon(name, size));
     }
-    const qreal dpr = icon_render_dpr();
-    QPixmap pixmap(qRound(size * dpr), qRound(size * dpr));
-    pixmap.setDevicePixelRatio(dpr);
-    pixmap.fill(Qt::transparent);
-    {
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-        draw_svg(painter, QRectF(0, 0, size, size), name);
-    }
-    QIcon icon;
-    icon.addPixmap(pixmap, QIcon::Normal);
-    icon.addPixmap(pixmap, QIcon::Selected);
-    cache.insert(key, icon);
-    return icon;
+    return *it;
+}
+
+QIcon c_icon_painter::svg_icon(const QString& name, int size, qreal opacity)
+{
+    return themed_icon(
+        [name, opacity](QPainter& painter, const QRectF& rect)
+        {
+            painter.setOpacity(opacity);
+            draw_svg(painter, rect, name);
+        },
+        size);
+}
+
+QIcon c_icon_painter::themed_icon(std::function<void(QPainter&, const QRectF&)> paint, int size)
+{
+    return themed_icon(
+        [paint = std::move(paint), size]()
+        {
+            const qreal dpr = icon_render_dpr();
+            QPixmap pixmap(qRound(size * dpr), qRound(size * dpr));
+            pixmap.setDevicePixelRatio(dpr);
+            pixmap.fill(Qt::transparent);
+            {
+                QPainter painter(&pixmap);
+                painter.setRenderHint(QPainter::Antialiasing);
+                paint(painter, QRectF(0, 0, size, size));
+            }
+            QIcon icon;
+            icon.addPixmap(pixmap, QIcon::Normal);
+            icon.addPixmap(pixmap, QIcon::Selected);
+            icon.addPixmap(pixmap, QIcon::Active);
+            return icon;
+        });
+}
+
+QIcon c_icon_painter::themed_icon(std::function<QIcon()> build)
+{
+    return QIcon(new c_themed_icon_engine(std::move(build)));
 }
 
 void c_icon_painter::draw(QPainter& painter, const QRectF& rect, e_icon icon, const QColor& color)
@@ -745,19 +884,19 @@ void c_icon_painter::draw(QPainter& painter, const QRectF& rect, e_icon icon, co
 
 QIcon c_icon_painter::make_icon(e_icon icon, const QColor& color, int size)
 {
-    const qreal dpr = icon_render_dpr();
-    QPixmap pixmap(qRound(size * dpr), qRound(size * dpr));
-    pixmap.setDevicePixelRatio(dpr);
-    pixmap.fill(Qt::transparent);
+    if (color.isValid())
     {
-        QPainter painter(&pixmap);
-        draw(painter, QRectF(0, 0, size, size), icon, color.isValid() ? color : get_palette().icon);
+        // A fixed colour does not depend on the theme, but SVG-backed icons still pick their light variants.
+        return themed_icon([icon, color](QPainter& painter, const QRectF& rect) { draw(painter, rect, icon, color); },
+                           size);
     }
-    QIcon result;
-    result.addPixmap(pixmap, QIcon::Normal);
-    result.addPixmap(pixmap, QIcon::Selected);
-    result.addPixmap(pixmap, QIcon::Active);
-    return result;
+    return make_icon(icon, &palette_t::icon, size);
+}
+
+QIcon c_icon_painter::make_icon(e_icon icon, QColor palette_t::* role, int size)
+{
+    return themed_icon([icon, role](QPainter& painter, const QRectF& rect)
+                       { draw(painter, rect, icon, get_palette().*role); }, size);
 }
 
 e_icon c_icon_painter::icon_for_file(const QString& file_name)

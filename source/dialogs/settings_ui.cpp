@@ -18,10 +18,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QStackedWidget>
 #include <QStyleOptionComboBox>
 #include <QStylePainter>
+#include <QTabBar>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -52,7 +55,8 @@ QWidget* titled_separator(const QString& title, QWidget* parent)
     auto* line = new QFrame(widget);
     line->setFrameShape(QFrame::NoFrame);
     line->setFixedHeight(1);
-    line->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().menu_border.name()));
+    on_theme_changed(line, [=]()
+                     { line->setStyleSheet(QStringLiteral("background: %1;").arg(get_palette().menu_border.name())); });
     row->addWidget(line, 1, Qt::AlignVCenter);
     return widget;
 }
@@ -65,9 +69,13 @@ QLabel* comment_label(const QString& text, QWidget* parent, int indent)
     QFont font = label->font();
     font.setPixelSize(qMax(10, font.pixelSize() > 0 ? font.pixelSize() - 1 : 12));
     label->setFont(font);
-    label->setStyleSheet(QStringLiteral("color: %1; margin-left: %2px;")
-                             .arg(get_palette().text_muted.name())
-                             .arg(indent));
+    on_theme_changed(
+        label,
+        [=]()
+        {
+            label->setStyleSheet(
+                QStringLiteral("color: %1; margin-left: %2px;").arg(get_palette().text_muted.name()).arg(indent));
+        });
     label->setProperty("ts_comment", true);
     return label;
 }
@@ -333,6 +341,185 @@ void c_menu_combo::showPopup()
     }
     // QComboBox::hidePopup() resets the pressed state of the style.
     QComboBox::hidePopup();
+}
+
+namespace
+{
+
+constexpr int k_tab_pad_x = 10;    ///< Horizontal text padding of a tab (QTabBar::tab padding).
+constexpr int k_tab_pad_y = 11;    ///< Vertical text padding of a tab (TabbedPane.tabHeight 40).
+constexpr int k_tab_gap = 0;       ///< Gap between neighbouring tabs.
+constexpr int k_tab_row_gap = 2;   ///< Gap between wrapped tab rows.
+constexpr int k_tab_bottom = 0;    ///< Gap between the last row and the separator.
+constexpr int k_tab_radius = 2;    ///< Corner radius of the selection underline (tabSelectionArc 4).
+constexpr int k_tab_underline = 3; ///< Height of the selection underline (TabbedPane.tabSelectionHeight).
+
+} // namespace
+
+c_wrapping_tab_widget::c_wrapping_tab_widget(QWidget* parent) : QTabWidget(parent)
+{
+    tabBar()->hide();
+    setMouseTracking(true);
+    connect(this, &QTabWidget::currentChanged, this, [this]() { update(); });
+}
+
+QSize c_wrapping_tab_widget::minimumSizeHint() const
+{
+    QSize size = QTabWidget::minimumSizeHint();
+    int widest = 0;
+    for (int i = 0; i < count(); ++i)
+    {
+        widest = qMax(widest, fontMetrics().horizontalAdvance(tabText(i)) + 2 * k_tab_pad_x);
+    }
+    int header = 0;
+    tab_rects(widest, &header);
+    return QSize(qMax(size.width(), widest), size.height() + header);
+}
+
+QVector<QRect> c_wrapping_tab_widget::tab_rects(int width, int* height) const
+{
+    QVector<QRect> rects;
+    const QFontMetrics fm = fontMetrics();
+    const int tab_height = fm.height() + 2 * k_tab_pad_y + 2;
+    int x = 0;
+    int y = 0;
+    for (int i = 0; i < count(); ++i)
+    {
+        const int w = fm.horizontalAdvance(tabText(i)) + 2 * k_tab_pad_x + 2;
+        if (x > 0 && x + w > width)
+        {
+            x = 0;
+            y += tab_height + k_tab_row_gap;
+        }
+        rects << QRect(x, y, w, tab_height);
+        x += w + k_tab_gap;
+    }
+    if (height)
+    {
+        *height = count() > 0 ? y + tab_height + k_tab_bottom : 0;
+    }
+    return rects;
+}
+
+void c_wrapping_tab_widget::relayout()
+{
+    m_rects = tab_rects(width(), &m_header);
+    if (auto* stack = findChild<QStackedWidget*>(QString(), Qt::FindDirectChildrenOnly))
+    {
+        const int top = m_header + 1;
+        stack->setGeometry(0, top, width(), qMax(0, height() - top));
+    }
+    update();
+}
+
+int c_wrapping_tab_widget::tab_at(const QPoint& pos) const
+{
+    for (int i = 0; i < m_rects.size(); ++i)
+    {
+        if (m_rects[i].contains(pos))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void c_wrapping_tab_widget::paintEvent(QPaintEvent* /*event*/)
+{
+    const palette_t& pal = get_palette();
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    for (int i = 0; i < m_rects.size(); ++i)
+    {
+        const QRectF r = QRectF(m_rects[i]).adjusted(0.5, 0.5, -0.5, -0.5);
+        // The reference's tabbed pane fills the hovered tab and marks the selected one with an underline only.
+        painter.setPen(Qt::NoPen);
+        if (i == m_hover)
+        {
+            painter.fillRect(m_rects[i], pal.button_hover);
+        }
+        if (i == currentIndex())
+        {
+            painter.setBrush(pal.accent);
+            painter.drawRoundedRect(QRectF(r.left(), r.bottom() + 0.5 - k_tab_underline, r.width(), k_tab_underline),
+                                    k_tab_radius, k_tab_radius);
+        }
+        painter.setPen(isTabEnabled(i) ? pal.text : pal.text_disabled);
+        painter.drawText(m_rects[i], Qt::AlignCenter, tabText(i));
+    }
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    painter.setPen(pal.menu_border);
+    painter.drawLine(0, m_header, width() - 1, m_header);
+}
+
+void c_wrapping_tab_widget::resizeEvent(QResizeEvent* event)
+{
+    QTabWidget::resizeEvent(event);
+    relayout();
+}
+
+void c_wrapping_tab_widget::showEvent(QShowEvent* event)
+{
+    QTabWidget::showEvent(event);
+    relayout();
+}
+
+bool c_wrapping_tab_widget::event(QEvent* event)
+{
+    const bool result = QTabWidget::event(event);
+    switch (event->type())
+    {
+    case QEvent::LayoutRequest:
+    case QEvent::FontChange:
+    case QEvent::StyleChange:
+    case QEvent::Polish:
+        relayout();
+        break;
+    default:
+        break;
+    }
+    return result;
+}
+
+void c_wrapping_tab_widget::mousePressEvent(QMouseEvent* event)
+{
+    const int index = tab_at(event->position().toPoint());
+    if (event->button() == Qt::LeftButton && index >= 0 && isTabEnabled(index))
+    {
+        setCurrentIndex(index);
+        return;
+    }
+    QTabWidget::mousePressEvent(event);
+}
+
+void c_wrapping_tab_widget::mouseMoveEvent(QMouseEvent* event)
+{
+    const int index = tab_at(event->position().toPoint());
+    if (index != m_hover)
+    {
+        m_hover = index;
+        update();
+    }
+    QTabWidget::mouseMoveEvent(event);
+}
+
+void c_wrapping_tab_widget::leaveEvent(QEvent* event)
+{
+    m_hover = -1;
+    update();
+    QTabWidget::leaveEvent(event);
+}
+
+void c_wrapping_tab_widget::tabInserted(int index)
+{
+    QTabWidget::tabInserted(index);
+    relayout();
+}
+
+void c_wrapping_tab_widget::tabRemoved(int index)
+{
+    QTabWidget::tabRemoved(index);
+    relayout();
 }
 
 } // namespace ts_ide::settings_ui

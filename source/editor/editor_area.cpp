@@ -14,10 +14,10 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
-#include <QTimer>
 #include <QSet>
 #include <QSplitter>
 #include <QTabBar>
+#include <QTimer>
 
 #include "editor/editor_options.h"
 #include <QVBoxLayout>
@@ -516,8 +516,13 @@ c_editor_split* c_editor_area::split_at(c_editor_split* target, e_drop_zone zone
         auto* splitter = new QSplitter(orientation);
         splitter->setChildrenCollapsible(false);
         splitter->setHandleWidth(1);
-        splitter->setStyleSheet(
-            QStringLiteral("QSplitter::handle { background: %1; }").arg(get_palette().separator.name()));
+        on_theme_changed(
+            splitter,
+            [=]()
+            {
+                splitter->setStyleSheet(
+                    QStringLiteral("QSplitter::handle { background: %1; }").arg(get_palette().separator.name()));
+            });
         replace_node(target, splitter);
         splitter->addWidget(after ? target : fresh);
         splitter->addWidget(after ? fresh : target);

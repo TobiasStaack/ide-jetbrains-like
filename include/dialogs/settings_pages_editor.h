@@ -5,8 +5,8 @@
  */
 #pragma once
 
-#include "editor/editor_options.h"
 #include "dialogs/settings_preview.h"
+#include "editor/editor_options.h"
 
 #include <QMap>
 #include <QObject>
@@ -147,8 +147,8 @@ private:
     /** @brief Publishes the Font page values to the preview hub. */
     void publish_font();
 
-    QString m_root;                ///< Project directory.
-    editor_options_t m_options;    ///< Values loaded at construction.
+    QString m_root;                          ///< Project directory.
+    editor_options_t m_options;              ///< Values loaded at construction.
     QList<QPair<QWidget*, QString>> m_bound; ///< Stored-only widgets and their keys.
 
     // Font
@@ -199,10 +199,10 @@ private:
     QList<preview::c_code_preview*> m_style_previews; ///< Every Code Style › C/C++ preview.
     QList<preview::c_code_preview*> m_java_previews;  ///< Every Code Style › Java preview (sample in "sample").
     QMap<QString, QWidget*> m_style_widgets;          ///< Code style option editors by key.
-    QTreeWidget* m_naming_table = nullptr;           ///< Code Style › C/C++ › Naming rules.
+    QTreeWidget* m_naming_table = nullptr;            ///< Code Style › C/C++ › Naming rules.
 
     // Templates
-    QMap<QString, QString> m_templates; ///< Edited template texts.
+    QMap<QString, QString> m_templates;       ///< Edited template texts.
     std::function<void()> m_reload_templates; ///< Refreshes the template editor after revert.
 };
 

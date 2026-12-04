@@ -20,7 +20,7 @@ namespace
 
 constexpr int k_row_height = 26;      ///< Menu row height.
 constexpr int k_separator_height = 9; ///< Separator row height.
-constexpr int k_selection_inset = 5;  ///< Horizontal inset of the selection (plus the 1 px border = 6).
+constexpr int k_selection_inset = 7;  ///< PopupMenu.Selection.outerInsets (plus the 1 px border = 8).
 constexpr int k_icon_x = 15;          ///< Icon left edge (plus border = 16).
 constexpr int k_text_x = 35;          ///< Text left edge (plus border = 36).
 constexpr int k_right_margin = 18;    ///< Space right of the shortcut / chevron.
@@ -37,7 +37,7 @@ int c_ide_style::pixelMetric(PixelMetric metric, const QStyleOption* option, con
     case PM_MenuHMargin:
         return 0;
     case PM_MenuVMargin:
-        return 3;
+        return 5; // Menu.borderInsets top / bottom 6 including the 1 px panel.
     case PM_MenuPanelWidth:
         return 1;
     case PM_SmallIconSize:
@@ -102,16 +102,11 @@ QSize c_ide_style::sizeFromContents(ContentsType type, const QStyleOption* optio
     const QString label = tab >= 0 ? text.left(tab) : text;
     const QString shortcut = tab >= 0 ? text.mid(tab + 1) : QString();
     int width = k_text_x + metrics.horizontalAdvance(QString(label).remove(QLatin1Char('&'))) + k_right_margin;
-    if (!shortcut.isEmpty())
-    {
-        width += k_shortcut_gap + metrics.horizontalAdvance(shortcut);
-    }
-    else if (item->menuItemType == QStyleOptionMenuItem::SubMenu)
+    // QMenu adds the widest shortcut (reservedShortcutWidth) to every row itself, so only the gap is added here.
+    if (!shortcut.isEmpty() || item->menuItemType == QStyleOptionMenuItem::SubMenu)
     {
         width += k_shortcut_gap;
     }
-    // QMenu aligns shortcut columns itself through tabWidth; keep enough room for the widest one.
-    width += item->reservedShortcutWidth > 0 && shortcut.isEmpty() ? item->reservedShortcutWidth : 0;
     const bool list_popup = widget && widget->property("ts_list_popup").toBool();
     return { qMax(width, list_popup ? 140 : 180), list_popup ? 24 : k_row_height };
 }
@@ -182,7 +177,7 @@ void c_ide_style::drawControl(ControlElement element, const QStyleOption* option
     }
     else if (!shortcut.isEmpty())
     {
-        painter->setPen(enabled ? QColor(0x73, 0x76, 0x7c) : pal.text_disabled); // *.acceleratorForeground
+        painter->setPen(enabled ? pal.accelerator : pal.text_disabled); // *.acceleratorForeground
         painter->drawText(text_rect, Qt::AlignVCenter | Qt::AlignRight, shortcut);
     }
     painter->restore();

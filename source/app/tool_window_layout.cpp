@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QSettings>
@@ -237,6 +238,7 @@ c_tool_window_layout::c_tool_window_layout(QWidget* host) : QObject(host), m_hos
     {
         auto* area = new QSplitter(orientation, m_host);
         area->setHandleWidth(5);
+        area->setProperty("island_gap", true);
         area->setChildrenCollapsible(false);
         for (e_tool_slot slot : { first, second })
         {
@@ -308,9 +310,11 @@ QWidget* c_tool_window_layout::make_stripe(bool left)
 }
 
 void c_tool_window_layout::add_tool(int id, const QString& key, c_tool_window* window, c_flat_button* button,
-                                    e_tool_slot slot)
+                                    e_tool_slot slot, bool on_stripe)
 {
     tool_t tool;
+    tool.on_stripe = on_stripe;
+    tool.default_on_stripe = on_stripe;
     tool.key = key;
     tool.window = window;
     tool.button = button;
@@ -326,6 +330,15 @@ void c_tool_window_layout::add_tool(int id, const QString& key, c_tool_window* w
     window->header_widget()->installEventFilter(this);
     window->title_button()->installEventFilter(this);
     connect(window, &c_tool_window::hide_requested, this, [this, id]() { hide_tool(id); });
+    // The reference AbstractSquareStripeButton PopupHandler: right click opens ToolWindowStripeButtonPopup.
+    button->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(button, &QWidget::customContextMenuRequested, this,
+            [this, id, button](const QPoint& pos)
+            {
+                QMenu menu(button);
+                add_stripe_options(&menu, id);
+                menu.exec(button->mapToGlobal(pos));
+            });
 }
 
 void c_tool_window_layout::add_left_extra(QWidget* widget)
@@ -372,6 +385,14 @@ void c_tool_window_layout::restore()
         m_groups[static_cast<int>(tool.slot)]->addWidget(tool.button);
         m_stacks[static_cast<int>(tool.slot)]->addWidget(tool.window);
     }
+    const QStringList removed = store.value(QStringLiteral("tool_windows/removed")).toStringList();
+    const QStringList added = store.value(QStringLiteral("tool_windows/added")).toStringList();
+    for (int id : m_order)
+    {
+        tool_t& tool = m_tools[id];
+        tool.on_stripe = tool.default_on_stripe ? !removed.contains(tool.key) : added.contains(tool.key);
+        tool.button->setVisible(tool.on_stripe);
+    }
     update_areas();
     update_separators();
 }
@@ -380,6 +401,7 @@ void c_tool_window_layout::reset()
 {
     for (int id : m_order)
     {
+        m_tools[id].on_stripe = m_tools.value(id).default_on_stripe;
         place(id, m_tools.value(id).default_slot, -1);
     }
     QSettings store(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
@@ -431,6 +453,11 @@ void c_tool_window_layout::show_tool(int id)
     {
         return;
     }
+    // Opening a tool window puts its button back on the stripe, as in the reference.
+    if (!it->on_stripe)
+    {
+        set_on_stripe(id, true);
+    }
     m_active[static_cast<int>(it->slot)] = id;
     update_areas();
     emit changed();
@@ -457,6 +484,166 @@ void c_tool_window_layout::hide_all()
     emit changed();
 }
 
+void c_tool_window_layout::move_tool(int id, e_tool_slot slot)
+{
+    if (!m_tools.contains(id) || m_tools.value(id).slot == slot)
+    {
+        return;
+    }
+    place(id, slot, -1);
+    save();
+    emit changed();
+}
+
+void c_tool_window_layout::add_window_options(QMenu* menu, int id)
+{
+    if (!m_tools.contains(id))
+    {
+        return;
+    }
+    // The reference ToolWindowImpl.GearActionGroup after the tool window's own options.
+    // View Mode (TW.ViewModeGroup): only "Dock Pinned" exists here.
+    QMenu* view_mode = menu->addMenu(tr("View Mode"));
+    const QStringList modes = { tr("Dock Pinned"), tr("Dock Unpinned"), tr("Undock"), tr("Float"), tr("Window") };
+    for (const QString& mode : modes)
+    {
+        QAction* action = view_mode->addAction(mode);
+        action->setCheckable(true);
+        action->setChecked(mode == modes.first());
+        // TODO: Unpinned, undocked, floating and windowed tool windows are not supported yet.
+        action->setEnabled(mode == modes.first());
+    }
+
+    // Move To (ToolWindowMoveAction.Group of the new UI, without the top anchors); the current place is disabled.
+    QMenu* move_to = menu->addMenu(tr("Move To"));
+    const std::pair<e_tool_slot, QString> anchors[] = {
+        { e_tool_slot::left, tr("Left Top") },
+        { e_tool_slot::left_split, tr("Left Bottom") },
+        { e_tool_slot::bottom, tr("Bottom Left") },
+        { e_tool_slot::bottom_split, tr("Bottom Right") },
+        { e_tool_slot::right_split, tr("Right Bottom") },
+        { e_tool_slot::right, tr("Right Top") },
+    };
+    const e_tool_slot current = m_tools.value(id).slot;
+    for (const auto& [slot, text] : anchors)
+    {
+        QAction* action = move_to->addAction(text);
+        action->setEnabled(slot != current);
+        const e_tool_slot target = slot;
+        connect(action, &QAction::triggered, this, [this, id, target]() { move_tool(id, target); });
+    }
+
+    // Resize (ResizeActionGroup).
+    QMenu* resize = menu->addMenu(tr("Resize"));
+    const QStringList resize_actions = { tr("Stretch to Left\tCtrl+Alt+Shift+Left"),
+                                         tr("Stretch to Right\tCtrl+Alt+Shift+Right"),
+                                         tr("Stretch to Top\tCtrl+Alt+Shift+Up"),
+                                         tr("Stretch to Bottom\tCtrl+Alt+Shift+Down"),
+                                         tr("Maximize Tool Window\tCtrl+Shift+'") };
+    for (const QString& text : resize_actions)
+    {
+        // TODO: Keyboard resizing and maximising of tool windows are not implemented yet.
+        resize->addAction(text)->setEnabled(false);
+    }
+
+    menu->addSeparator();
+    // The reference HideToolWindowStripeButtonAction: hides the tool window and removes its stripe button; the
+    // tool stays reachable through the "More Tool Windows" button.
+    connect(menu->addAction(tr("Remove from Sidebar")), &QAction::triggered, this,
+            [this, id]()
+            {
+                hide_tool(id);
+                set_on_stripe(id, false);
+            });
+    menu->addSeparator();
+    // TODO: There is no help system yet; the reference shows "Help" when the tool window has a help topic.
+    menu->addAction(tr("Help"))->setEnabled(false);
+}
+
+void c_tool_window_layout::add_stripe_options(QMenu* menu, int id)
+{
+    if (!m_tools.contains(id))
+    {
+        return;
+    }
+    // HideToolWindowStripeButton: "Hide" in the stripe popup, same action as "Remove from Sidebar".
+    connect(menu->addAction(tr("Hide")), &QAction::triggered, this,
+            [this, id]()
+            {
+                hide_tool(id);
+                set_on_stripe(id, false);
+            });
+    menu->addSeparator();
+    // TW.MoveToGroup is the same ToolWindowMoveAction.Group as in the Options menu.
+    QMenu* move_to = menu->addMenu(tr("Move To"));
+    const std::pair<e_tool_slot, QString> anchors[] = {
+        { e_tool_slot::left, tr("Left Top") },
+        { e_tool_slot::left_split, tr("Left Bottom") },
+        { e_tool_slot::bottom, tr("Bottom Left") },
+        { e_tool_slot::bottom_split, tr("Bottom Right") },
+        { e_tool_slot::right_split, tr("Right Bottom") },
+        { e_tool_slot::right, tr("Right Top") },
+    };
+    const e_tool_slot current = m_tools.value(id).slot;
+    for (const auto& [slot, text] : anchors)
+    {
+        QAction* action = move_to->addAction(text);
+        action->setEnabled(slot != current);
+        const e_tool_slot target = slot;
+        connect(action, &QAction::triggered, this, [this, id, target]() { move_tool(id, target); });
+    }
+    menu->addSeparator();
+    QAction* names = menu->addAction(tr("Show Tool Window Names"));
+    names->setCheckable(true);
+    // TODO: Stripe buttons with names below the icon (ToolWindowShowNamesAction) are not implemented yet.
+    names->setEnabled(false);
+}
+
+QList<int> c_tool_window_layout::tool_ids() const
+{
+    return m_order;
+}
+
+c_flat_button* c_tool_window_layout::tool_button(int id) const
+{
+    return m_tools.value(id).button;
+}
+
+bool c_tool_window_layout::is_on_stripe(int id) const
+{
+    return m_tools.value(id).on_stripe;
+}
+
+void c_tool_window_layout::set_on_stripe(int id, bool on)
+{
+    if (!m_tools.contains(id) || m_tools.value(id).on_stripe == on)
+    {
+        return;
+    }
+    tool_t& tool = m_tools[id];
+    tool.on_stripe = on;
+    tool.button->setVisible(on);
+    QStringList removed;
+    QStringList added;
+    for (int other : m_order)
+    {
+        const tool_t& t = m_tools.value(other);
+        if (t.default_on_stripe && !t.on_stripe)
+        {
+            removed << t.key;
+        }
+        else if (!t.default_on_stripe && t.on_stripe)
+        {
+            added << t.key;
+        }
+    }
+    QSettings store(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
+    store.setValue(QStringLiteral("tool_windows/removed"), removed);
+    store.setValue(QStringLiteral("tool_windows/added"), added);
+    update_separators();
+    emit changed();
+}
+
 void c_tool_window_layout::place(int id, e_tool_slot slot, int index)
 {
     tool_t& tool = m_tools[id];
@@ -472,7 +659,7 @@ void c_tool_window_layout::place(int id, e_tool_slot slot, int index)
     tool.slot = slot;
     const int to = static_cast<int>(slot);
     m_groups[to]->insertWidget(index < 0 ? -1 : layout_index(slot, index), tool.button);
-    tool.button->show();
+    tool.button->setVisible(tool.on_stripe);
     m_stacks[to]->addWidget(tool.window);
     // A shown tool window stays visible at its new place, replacing the one shown there.
     if (shown)
@@ -518,7 +705,7 @@ bool c_tool_window_layout::is_split_empty(bool left) const
     for (int i = 0; i < group->count(); ++i)
     {
         QWidget* widget = group->itemAt(i)->widget();
-        if (widget && !is_placeholder(widget) && widget != dragged)
+        if (widget && !is_placeholder(widget) && widget != dragged && !widget->isHidden())
         {
             return false;
         }
@@ -724,10 +911,15 @@ void c_tool_window_layout::begin_drag(int id, bool from_header, const QPoint& gl
     m_drop_area->hide();
     m_drop_tip = new QLabel(m_host);
     m_drop_tip->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_drop_tip->setStyleSheet(
-        QStringLiteral("QLabel { background: %1; color: %2; border: 1px solid %3; "
-                       "border-radius: 6px; padding: 6px 10px; }")
-            .arg(get_palette().tooltip_bg.name(), get_palette().text.name(), get_palette().menu_border.name()));
+    on_theme_changed(
+        m_drop_tip,
+        [=]()
+        {
+            m_drop_tip->setStyleSheet(
+                QStringLiteral("QLabel { background: %1; color: %2; border: 1px solid %3; "
+                               "border-radius: 6px; padding: 6px 10px; }")
+                    .arg(get_palette().tooltip_bg.name(), get_palette().text.name(), get_palette().menu_border.name()));
+        });
     m_drop_tip->hide();
 
     m_drag_image = new QLabel(m_host);

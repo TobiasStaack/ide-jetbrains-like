@@ -13,9 +13,9 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QFile>
 #include <QFileDialog>
 #include <QMenu>
-#include <QFile>
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QTabBar>
@@ -36,13 +36,19 @@ c_cmake_tool_window::c_cmake_tool_window(c_cmake_service* service, c_tool_window
     m_tabs->setDocumentMode(true);
     m_tabs->setExpanding(false);
     m_tabs->setDrawBase(false);
-    m_tabs->setStyleSheet(QStringLiteral(R"(
+    on_theme_changed(m_tabs,
+                     [=]()
+                     {
+                         m_tabs->setStyleSheet(QStringLiteral(R"(
         QTabBar::tab { background: transparent; color: %1; padding: 0px 8px; margin: 0px 2px;
                        border: 1px solid transparent; border-radius: 6px; height: 26px; }
-        QTabBar::tab:selected { background: #233558; border-color: #2E4D89; }
-        QTabBar::tab:hover:!selected { background: rgba(255,255,255,23); }
+        QTabBar::tab:selected { background: %2; border-color: %3; }
+        QTabBar::tab:hover:!selected { background: %4; }
     )")
-                              .arg(get_palette().text.name()));
+                                                   .arg(get_palette().text.name(), get_palette().tab_selected.name(),
+                                                        get_palette().tab_selected_border.name(),
+                                                        css_colour(get_palette().button_hover)));
+                     });
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
     frame->add_header_widget(m_tabs);
     m_pages = new QStackedWidget(this);
@@ -87,8 +93,9 @@ c_cmake_tool_window::c_cmake_tool_window(c_cmake_service* service, c_tool_window
             {
                 // QtPrintSupport is not linked; export the console text instead.
                 c_console_view* c = current_console();
-                const QString file = c ? QFileDialog::getSaveFileName(this, tr("Save Output"), QStringLiteral("cmake-output.txt"))
-                                       : QString();
+                const QString file =
+                    c ? QFileDialog::getSaveFileName(this, tr("Save Output"), QStringLiteral("cmake-output.txt"))
+                      : QString();
                 QFile out(file);
                 if (!file.isEmpty() && out.open(QIODevice::WriteOnly | QIODevice::Text))
                 {
@@ -103,41 +110,42 @@ c_cmake_tool_window::c_cmake_tool_window(c_cmake_service* service, c_tool_window
                     c->clear();
                 }
             });
-    connect(options, &QAbstractButton::clicked, this,
-            [this, options]()
-            {
-                const QString profile = m_tabs->currentIndex() >= 0 ? m_tabs->tabText(m_tabs->currentIndex()) : QString();
-                QMenu menu(this);
-                menu.addAction(c_icon_painter::make_icon(e_icon::gear), tr("CMake Settings"), this,
-                               &c_cmake_tool_window::settings_requested);
-                menu.addAction(tr("Change Project Root..."), this,
-                               [this]()
+    connect(
+        options, &QAbstractButton::clicked, this,
+        [this, options]()
+        {
+            const QString profile = m_tabs->currentIndex() >= 0 ? m_tabs->tabText(m_tabs->currentIndex()) : QString();
+            QMenu menu(this);
+            menu.addAction(c_icon_painter::make_icon(e_icon::gear), tr("CMake Settings"), this,
+                           &c_cmake_tool_window::settings_requested);
+            menu.addAction(tr("Change Project Root..."), this,
+                           [this]()
+                           {
+                               const QString dir = QFileDialog::getExistingDirectory(this, tr("Change Project Root"),
+                                                                                     m_service->source_directory());
+                               if (!dir.isEmpty())
                                {
-                                   const QString dir = QFileDialog::getExistingDirectory(
-                                       this, tr("Change Project Root"), m_service->source_directory());
-                                   if (!dir.isEmpty())
-                                   {
-                                       m_service->change_project_root(dir);
-                                   }
-                               });
-                menu.addAction(tr("Show Generated Files in Explorer"), this,
-                               [this]()
+                                   m_service->change_project_root(dir);
+                               }
+                           });
+            menu.addAction(tr("Show Generated Files in Explorer"), this,
+                           [this]()
+                           {
+                               if (const cmake_profile_t* p = m_service->current_profile())
                                {
-                                   if (const cmake_profile_t* p = m_service->current_profile())
-                                   {
-                                       QDesktopServices::openUrl(QUrl::fromLocalFile(
-                                           p->build_path(m_service->source_directory())));
-                                   }
-                               });
-                QAction* disable = menu.addAction(tr("Disable This Profile"), this,
-                                                  [this, profile]() { m_service->disable_profile(profile); });
-                disable->setEnabled(!profile.isEmpty() && m_service->project().enabled().size() > 1);
-                menu.addSeparator();
-                menu.addAction(tr("Reset Cache and Reload Project"), m_service, &c_cmake_service::reset_cache_and_reload);
-                menu.addAction(tr("Clean Build Directories and Reload Project"), m_service,
-                               &c_cmake_service::clean_build_dirs_and_reload);
-                menu.exec(options->mapToGlobal(QPoint(options->width(), 0)));
-            });
+                                   QDesktopServices::openUrl(
+                                       QUrl::fromLocalFile(p->build_path(m_service->source_directory())));
+                               }
+                           });
+            QAction* disable = menu.addAction(tr("Disable This Profile"), this,
+                                              [this, profile]() { m_service->disable_profile(profile); });
+            disable->setEnabled(!profile.isEmpty() && m_service->project().enabled().size() > 1);
+            menu.addSeparator();
+            menu.addAction(tr("Reset Cache and Reload Project"), m_service, &c_cmake_service::reset_cache_and_reload);
+            menu.addAction(tr("Clean Build Directories and Reload Project"), m_service,
+                           &c_cmake_service::clean_build_dirs_and_reload);
+            menu.exec(options->mapToGlobal(QPoint(options->width(), 0)));
+        });
 
     connect(m_tabs, &QTabBar::currentChanged, this,
             [this](int index)
@@ -151,8 +159,8 @@ c_cmake_tool_window::c_cmake_tool_window(c_cmake_service* service, c_tool_window
             [this](const QPoint& pos)
             {
                 QMenu menu(this);
-                menu.addAction(tr("Select Next Tab"), this,
-                               [this]() { m_tabs->setCurrentIndex((m_tabs->currentIndex() + 1) % qMax(1, m_tabs->count())); });
+                menu.addAction(tr("Select Next Tab"), this, [this]()
+                               { m_tabs->setCurrentIndex((m_tabs->currentIndex() + 1) % qMax(1, m_tabs->count())); });
                 menu.addAction(tr("Select Previous Tab"), this,
                                [this]()
                                {
@@ -326,7 +334,8 @@ void c_cmake_tool_window::step_message(bool forward)
     block = forward ? block.next() : block.previous();
     while (block.isValid())
     {
-        if (block.text().startsWith(QLatin1String("CMake Error")) || block.text().startsWith(QLatin1String("CMake Warning")))
+        if (block.text().startsWith(QLatin1String("CMake Error")) ||
+            block.text().startsWith(QLatin1String("CMake Warning")))
         {
             QTextCursor cursor(block);
             c->setTextCursor(cursor);

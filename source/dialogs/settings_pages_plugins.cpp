@@ -1,15 +1,16 @@
 /**
  * @file dialogs/settings_pages_plugins.cpp
- * @brief Settings › Plugins (reference 2026.3 layout): search, "Bundled" / "Suggested" list with toggles and a detail pane.
+ * @brief Settings › Plugins (reference 2026.3 layout): search, "Bundled" / "Suggested" list with toggles and a detail
+ * pane.
  *
  * "Plugins" are the IDE's bundled modules: the core components (always on) and one language server integration
  * per language, which can be switched off (c_lsp_manager then does not start it).
  */
-#include "dialogs/settings_pages_extra.h"
-#include "dialogs/settings_dialog.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "core/user_prefs.h"
+#include "dialogs/settings_dialog.h"
+#include "dialogs/settings_pages_extra.h"
 #include "lsp/lsp_manager.h"
 
 #include <QApplication>
@@ -44,11 +45,11 @@ namespace
 /** @brief One entry of the list. */
 struct plugin_t
 {
-    QString key;          ///< Identifier (LSP key or "core.*").
-    QString name;         ///< Display name.
-    QString version;      ///< Version / status line.
-    QString vendor;       ///< Vendor.
-    QString description;  ///< HTML description.
+    QString key;             ///< Identifier (LSP key or "core.*").
+    QString name;            ///< Display name.
+    QString version;         ///< Version / status line.
+    QString vendor;          ///< Vendor.
+    QString description;     ///< HTML description.
     bool toggleable = false; ///< Can be disabled.
     bool installed = true;   ///< Installed (else "Install" button in Marketplace).
     QString install_hint;    ///< How to install.
@@ -64,7 +65,7 @@ enum e_role
 struct plugins_state_t
 {
     std::vector<plugin_t> plugins;
-    QStringList disabled;   ///< Working copy of the disabled keys.
+    QStringList disabled; ///< Working copy of the disabled keys.
 };
 
 QColor avatar_color(const QString& key)
@@ -198,8 +199,8 @@ public:
             install(idx);
             return true;
         }
-        if (plugin.installed && plugin.toggleable && switch_rect(option.rect).adjusted(-4, -4, 4, 4).contains(me->position().toPoint()) &&
-            toggled)
+        if (plugin.installed && plugin.toggleable &&
+            switch_rect(option.rect).adjusted(-4, -4, 4, 4).contains(me->position().toPoint()) && toggled)
         {
             toggled(idx);
             return true;
@@ -214,9 +215,10 @@ private:
 std::vector<plugin_t> collect_plugins()
 {
     std::vector<plugin_t> list;
-    const QString version = QStringLiteral("%1 · bundled").arg(QCoreApplication::applicationVersion().isEmpty()
-                                                                   ? QStringLiteral("1.0")
-                                                                   : QCoreApplication::applicationVersion());
+    const QString version =
+        QStringLiteral("%1 · bundled")
+            .arg(QCoreApplication::applicationVersion().isEmpty() ? QStringLiteral("1.0")
+                                                                  : QCoreApplication::applicationVersion());
     auto core = [&](const char* key, const char* name, const char* description)
     {
         plugin_t p;
@@ -233,8 +235,7 @@ std::vector<plugin_t> collect_plugins()
     core("core.cpp", "C/C++ Language Support",
          "<p>C and C++ editing: syntax highlighting, Generate (Alt+Insert), Switch Header/Source, Show Assembly "
          "and the C/C++ settings pages.</p>");
-    core("core.git", "Git",
-         "<p>Git integration: commit tool window, log, branches popup, push, update and diff.</p>");
+    core("core.git", "Git", "<p>Git integration: commit tool window, log, branches popup, push, update and diff.</p>");
     core("core.terminal", "Terminal",
          "<p>Embedded terminal emulator (ConPTY on Windows, a pseudo terminal on Linux).</p>");
     core("core.run", "Run Configurations",
@@ -331,7 +332,12 @@ void register_plugins_page(c_settings_dialog* dialog)
     body->addWidget(list);
     auto* vline = new QFrame(page);
     vline->setFixedWidth(1);
-    vline->setStyleSheet(QStringLiteral("background: %1;").arg(pal.separator.name()));
+    on_theme_changed(vline,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         vline->setStyleSheet(QStringLiteral("background: %1;").arg(pal.separator.name()));
+                     });
     body->addWidget(vline);
 
     auto* details = new QWidget(page);
@@ -345,13 +351,23 @@ void register_plugins_page(c_settings_dialog* dialog)
     name->setFont(nf);
     dv->addWidget(name);
     auto* vendor = new QLabel(details);
-    vendor->setStyleSheet(QStringLiteral("color: %1;").arg(pal.link.name()));
+    on_theme_changed(vendor,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         vendor->setStyleSheet(QStringLiteral("color: %1;").arg(pal.link.name()));
+                     });
     dv->addWidget(vendor);
     auto* action_row = new QHBoxLayout();
     auto* action = new QPushButton(details);
     action_row->addWidget(action);
     auto* version = new QLabel(details);
-    version->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(version,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         version->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     action_row->addWidget(version, 1);
     dv->addLayout(action_row);
     auto* detail_tabs = new QTabBar(details);
@@ -369,7 +385,12 @@ void register_plugins_page(c_settings_dialog* dialog)
     dv->addWidget(browser, 1);
     auto* empty = new QLabel(QObject::tr("Select a plugin to see its details"), page);
     empty->setAlignment(Qt::AlignCenter);
-    empty->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(empty,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         empty->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     auto* right = new QStackedWidget(page);
     right->addWidget(empty);
     right->addWidget(details);
@@ -427,7 +448,10 @@ void register_plugins_page(c_settings_dialog* dialog)
         list->clear();
         const QString text = search->text().trimmed();
         auto matches = [&](const plugin_t& p)
-        { return text.isEmpty() || p.name.contains(text, Qt::CaseInsensitive) || p.key.contains(text, Qt::CaseInsensitive); };
+        {
+            return text.isEmpty() || p.name.contains(text, Qt::CaseInsensitive) ||
+                   p.key.contains(text, Qt::CaseInsensitive);
+        };
         auto add_section = [&](const QString& title, const std::vector<int>& indices)
         {
             if (indices.empty())

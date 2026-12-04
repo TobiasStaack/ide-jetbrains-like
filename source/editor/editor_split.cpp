@@ -23,10 +23,10 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
-#include <QStyleOptionTab>
-#include <QStylePainter>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QStyleOptionTab>
+#include <QStylePainter>
 #include <QVBoxLayout>
 
 namespace ts_ide
@@ -113,7 +113,6 @@ private:
  */
 QWidget* create_empty_page(QWidget* parent)
 {
-    const palette_t& pal = get_palette();
     auto* page = new QWidget(parent);
     auto* outer = new QVBoxLayout(page);
     outer->addStretch(1);
@@ -129,9 +128,14 @@ QWidget* create_empty_page(QWidget* parent)
     for (const auto& [label, keys] : hints)
     {
         auto* name = new QLabel(QString::fromLatin1(label), page);
-        name->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
         auto* shortcut = new QLabel(QString::fromLatin1(keys), page);
-        shortcut->setStyleSheet(QStringLiteral("color: %1;").arg(pal.link.name()));
+        on_theme_changed(page,
+                         [name, shortcut]()
+                         {
+                             const palette_t& pal = get_palette();
+                             name->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                             shortcut->setStyleSheet(QStringLiteral("color: %1;").arg(pal.link.name()));
+                         });
         if (*keys)
         {
             grid->addWidget(name, row, 0, Qt::AlignRight);
@@ -208,6 +212,54 @@ void c_editor_tab_bar::shift_buttons(int index, int dx)
     }
 }
 
+namespace
+{
+constexpr int k_tab_margin_top = 2;    ///< Top margin of a tab in the tab style sheet.
+constexpr int k_tab_margin_bottom = 6; ///< Bottom margin of a tab in the tab style sheet.
+constexpr int k_tab_margin_right = 2;  ///< Right margin of a tab in the tab style sheet.
+constexpr int k_tab_inset = 8;         ///< EditorTabs.tabInsets left and right of the reference.
+constexpr int k_tab_icon_gap = 4;      ///< Gap between the file icon and the title.
+constexpr int k_tab_close_left = 4;    ///< EditorTabs.tabContentActionsRightInsets left of the reference.
+constexpr int k_tab_close_right = 2;   ///< EditorTabs.tabContentActionsRightInsets right of the reference.
+constexpr int k_tab_close_size = 18;   ///< Size of the close button.
+} // namespace
+
+QSize c_editor_tab_bar::tabSizeHint(int index) const
+{
+    int width = k_tab_inset + fontMetrics().horizontalAdvance(tabText(index)) + k_tab_inset + k_tab_margin_right;
+    if (!tabIcon(index).isNull())
+    {
+        width += 16 + k_tab_icon_gap;
+    }
+    if (tabButton(index, RightSide))
+    {
+        width += k_tab_close_left + k_tab_close_size + k_tab_close_right;
+    }
+    return QSize(width, QTabBar::tabSizeHint(index).height());
+}
+
+void c_editor_tab_bar::draw_tab(QPainter& painter, QStyleOptionTab option, int index) const
+{
+    const QIcon icon = option.icon;
+    const QString text = option.text;
+    const QColor color = option.palette.color(foregroundRole());
+    option.icon = QIcon();
+    option.text.clear();
+    style()->drawControl(QStyle::CE_TabBarTab, &option, &painter, this);
+    // The content box is the tab rectangle without the style sheet margins.
+    const QRect box = option.rect.adjusted(0, k_tab_margin_top, -k_tab_margin_right, -k_tab_margin_bottom);
+    int x = box.left() + k_tab_inset;
+    if (!icon.isNull())
+    {
+        icon.paint(&painter, QRect(x, box.top() + (box.height() - 16) / 2, 16, 16));
+        x += 16 + k_tab_icon_gap;
+    }
+    painter.setPen(color);
+    painter.setFont(font());
+    painter.drawText(QRect(x, box.top(), box.right() - x, box.height()), Qt::AlignLeft | Qt::AlignVCenter, text);
+    Q_UNUSED(index);
+}
+
 QPixmap c_editor_tab_bar::label_image(int index) const
 {
     // The reference paints a fresh tab label of the dragged file: icon and title, not selected, no close button,
@@ -223,11 +275,7 @@ QPixmap c_editor_tab_bar::label_image(int index) const
     option.rect = QRect(QPoint(0, 0), tab.size());
     option.state &= ~(QStyle::State_Selected | QStyle::State_MouseOver | QStyle::State_HasFocus);
     option.rightButtonSize = QSize();
-    style()->drawControl(QStyle::CE_TabBarTab, &option, &painter, this);
-    if (QWidget* icon = tabButton(index, LeftSide))
-    {
-        icon->render(&painter, icon->pos() - tab.topLeft(), QRegion(), QWidget::DrawChildren);
-    }
+    draw_tab(painter, option, index);
     return image;
 }
 
@@ -272,7 +320,44 @@ void c_editor_tab_bar::paintEvent(QPaintEvent* event)
 {
     if (m_drop_index < 0 || count() == 0)
     {
-        QTabBar::paintEvent(event);
+        // QTabBar lays the close button out from the style sheet box; place it at the reference's insets instead:
+        // 2 px after it and the 8 px tab inset before the tab's right border.
+        for (int i = 0; i < count(); ++i)
+        {
+            if (QWidget* close = tabButton(i, RightSide))
+            {
+                const QRect tab = tabRect(i);
+                const int top = tab.top() + k_tab_margin_top;
+                const int height = tab.height() - k_tab_margin_top - k_tab_margin_bottom;
+                const QPoint pos(tab.right() - k_tab_margin_right - k_tab_inset - k_tab_close_right - close->width() +
+                                     1,
+                                 top + (height - close->height()) / 2);
+                if (close->pos() != pos)
+                {
+                    close->move(pos);
+                }
+            }
+        }
+        // Same order as QTabBar: the other tabs first, the current tab on top.
+        QPainter painter(this);
+        for (int i = 0; i < count(); ++i)
+        {
+            if (i != currentIndex())
+            {
+                QStyleOptionTab option;
+                initStyleOption(&option, i);
+                if (option.rect.intersects(event->rect()))
+                {
+                    draw_tab(painter, option, i);
+                }
+            }
+        }
+        if (currentIndex() >= 0)
+        {
+            QStyleOptionTab option;
+            initStyleOption(&option, currentIndex());
+            draw_tab(painter, option, currentIndex());
+        }
         return;
     }
     const int x = m_drop_index < count() ? tabRect(m_drop_index).left() : tabRect(count() - 1).right() + 1;
@@ -296,7 +381,7 @@ void c_editor_tab_bar::paintEvent(QPaintEvent* event)
         {
             option.rect.translate(m_drop_width, 0);
         }
-        painter.drawControl(QStyle::CE_TabBarTab, option);
+        draw_tab(painter, option, i);
     }
     if (m_drop_filled)
     {
@@ -308,7 +393,6 @@ void c_editor_tab_bar::paintEvent(QPaintEvent* event)
 
 c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(parent), m_area(area)
 {
-    const palette_t& pal = get_palette();
     setAcceptDrops(true);
 
     m_layout = new QVBoxLayout(this);
@@ -328,21 +412,6 @@ c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(p
     m_tabs->setDrawBase(false);
     m_tabs->setIconSize(QSize(16, 16));
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
-    // EditorTabs of the Islands theme: blue-40 fill / blue-60 border while the editor has focus,
-    // gray-30 / gray-50 otherwise (inactiveUnderlinedTab*). The file icon is a left tab button so the
-    // icon-text gap is IntelliJ's 4 px.
-    m_tabs->setStyleSheet(QStringLiteral(R"(
-        QTabBar { background: transparent; }
-        QTabBar::tab { background: transparent; color: %1; padding: 0px 4px 0px 0px; margin: 2px 2px 6px 0px;
-                       border: 1px solid transparent; border-radius: 6px; height: 26px; }
-        QTabBar::tab:selected { background: #26282C; border: 1px solid #40434A; }
-        QTabBar[active="true"]::tab:selected { background: #233558; border: 1px solid #2E4D89; }
-        QTabBar::tab:hover:!selected { background: %2; }
-        QTabBar::close-button { image: url(:/icons/close_small.svg); subcontrol-position: right; }
-        QTabBar::close-button:hover { background: rgba(255,255,255,23); border-radius: 3px; }
-        QTabBar QToolButton { background: %3; border: none; }
-    )")
-                              .arg(pal.text.name(), QStringLiteral("rgba(255,255,255,23)"), pal.island_bg.name()));
     m_tabs->setProperty("active", false);
     row->addWidget(m_tabs, 1);
     m_kebab = new c_flat_button(e_icon::dots_v, {}, e_button_style::ghost, m_tab_row);
@@ -356,6 +425,7 @@ c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(p
     m_layout->addWidget(m_stack, 1);
 
     m_overlay = new c_drop_overlay(this);
+    on_theme_changed(this, [this]() { apply_palette(); });
 
     connect(m_tabs, &QTabBar::currentChanged, this,
             [this](int index)
@@ -397,6 +467,34 @@ c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(p
     connect(m_tabs, &QWidget::customContextMenuRequested, this, &c_editor_split::show_tab_menu);
     connect(m_kebab, &QAbstractButton::clicked, this,
             [this]() { show_tab_menu(m_tabs->mapFromGlobal(m_kebab->mapToGlobal(QPoint(0, m_kebab->height())))); });
+}
+
+void c_editor_split::apply_palette()
+{
+    const palette_t& pal = get_palette();
+    // EditorTabs.background of the reference is the editor background of the scheme.
+    m_tab_row->setAutoFillBackground(!pal.islands); // Islands draw the rounded island behind the row.
+    QPalette row_palette = m_tab_row->palette();
+    row_palette.setColor(QPalette::Window, pal.editor_bg);
+    m_tab_row->setPalette(row_palette);
+    // EditorTabs of the Islands theme: blue-40 fill / blue-60 border while the editor has focus,
+    // gray-30 / gray-50 otherwise (inactiveUnderlinedTab*). The file icon is a left tab button so the
+    // icon-text gap is the reference's 4 px.
+    m_tabs->setStyleSheet(QStringLiteral(R"(
+        QTabBar { background: transparent; }
+        QTabBar::tab { background: transparent; color: %1; padding: 0px 10px 0px 0px; margin: 2px 2px 6px 0px;
+                       border: 1px solid transparent; border-radius: 6px; height: 26px; min-height: 26px; max-height: 26px; }
+        QTabBar::tab:selected { background: %4; border: 1px solid %5; }
+        QTabBar[active="true"]::tab:selected { background: %6; border: 1px solid %7; }
+        QTabBar::tab:hover:!selected { background: %2; }
+        QTabBar::close-button { image: url(:/icons/close_small%8.svg); subcontrol-position: right; }
+        QTabBar::close-button:hover { background: %2; border-radius: 3px; }
+        QTabBar QToolButton { background: %3; border: none; }
+        QTabBar::tear { image: none; width: 0px; border: none; background: transparent; }
+    )")
+                              .arg(pal.text.name(), css_colour(pal.button_hover), pal.editor_bg.name(),
+                                   pal.window_bg.name(), pal.field_border.name(), pal.tab_selected.name(),
+                                   pal.tab_selected_border.name(), pal.dark ? QString() : QStringLiteral("_light")));
 }
 
 c_editor_area* c_editor_split::area() const
@@ -468,28 +566,15 @@ void c_editor_split::insert_editor(c_code_editor* editor, int index)
     index = m_tabs->insertTab(index < 0 ? m_tabs->count() : index, info.fileName());
     if (editor_options_t::current().tab_show_icon)
     {
-        // Measured in IntelliJ: icon 8 px inside the tab border, title 4 px after the icon.
-        auto* icon = new QLabel(m_tabs);
-        QPixmap pixmap(52, 32);
-        pixmap.setDevicePixelRatio(2.0);
-        pixmap.fill(Qt::transparent);
-        {
-            QPainter painter(&pixmap);
-            c_icon_painter::file_icon(info.fileName()).paint(&painter, QRect(9, 0, 16, 16));
-        }
-        icon->setPixmap(pixmap);
-        icon->setFixedSize(24, 16);
-        icon->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        icon->setAttribute(Qt::WA_TransparentForMouseEvents);
-        icon->setStyleSheet(QStringLiteral("background: transparent;"));
-        m_tabs->setTabButton(index, QTabBar::LeftSide, icon);
+        // The tab bar paints the icon itself at the reference's insets (draw_tab).
+        m_tabs->setTabIcon(index, c_icon_painter::file_icon(info.fileName()));
     }
     m_tabs->setTabData(index, QVariant::fromValue(editor));
     m_tabs->setTabToolTip(index, editor->file_path());
 
     auto* close = new c_flat_button(e_icon::close_small, {}, e_button_style::ghost, m_tabs);
     close->setFixedSize(18, 18);
-    close->set_icon_color(get_palette().text_muted);
+    close->set_icon_color(&palette_t::text_muted);
     connect(close, &QAbstractButton::clicked, this, [this, editor]() { m_area->close_editor(editor); });
     m_tabs->setTabButton(index, QTabBar::RightSide, close);
     update_tab_title(editor);
@@ -630,7 +715,8 @@ void c_editor_split::show_drop_feedback(e_drop_zone zone, const QPoint& pos)
     else if (!drag.active)
     {
         // Files dropped from elsewhere get a line marker in the strip.
-        m_tabs->set_drop_indicator(zone == e_drop_zone::tabs ? m_tabs->insertion_index(m_tabs->mapFrom(this, pos)) : -1);
+        m_tabs->set_drop_indicator(zone == e_drop_zone::tabs ? m_tabs->insertion_index(m_tabs->mapFrom(this, pos))
+                                                             : -1);
     }
     else
     {
@@ -811,9 +897,13 @@ void c_editor_split::show_tab_menu(const QPoint& pos)
 
 c_editor_window::c_editor_window(c_editor_area* area) : QWidget(area, Qt::Window), m_area(area)
 {
-    QPalette p = palette();
-    p.setColor(QPalette::Window, get_palette().island_bg);
-    setPalette(p);
+    on_theme_changed(this,
+                     [this]()
+                     {
+                         QPalette p = palette();
+                         p.setColor(QPalette::Window, get_palette().editor_bg);
+                         setPalette(p);
+                     });
     setAutoFillBackground(true);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 8);

@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QHeaderView>
 #include <QMap>
+#include <QStyledItemDelegate>
 #include <QTextStream>
 
 namespace ts_ide
@@ -22,6 +23,29 @@ namespace
 constexpr int k_path_role = Qt::UserRole + 1;   ///< File path of a result row.
 constexpr int k_line_role = Qt::UserRole + 2;   ///< 0-based line.
 constexpr int k_column_role = Qt::UserRole + 3; ///< 0-based column.
+constexpr int k_row_height = 24;                ///< Reference Tree.rowHeight.
+
+/**
+ * @brief Default item painting with the reference tree row height, so icons are not squeezed into text-high rows.
+ */
+class c_usage_row_delegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    /**
+     * @brief Returns the default size with the reference row height.
+     * @param option Style option.
+     * @param index  Model index.
+     * @return Size hint.
+     */
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QSize size = QStyledItemDelegate::sizeHint(option, index);
+        size.setHeight(k_row_height);
+        return size;
+    }
+};
 
 } // namespace
 
@@ -31,6 +55,7 @@ c_usages_view::c_usages_view(QWidget* parent) : QTreeWidget(parent)
     setFrameShape(QFrame::NoFrame);
     setUniformRowHeights(true);
     setIndentation(19);
+    setItemDelegate(new c_usage_row_delegate(this));
     setStyleSheet(QStringLiteral("QTreeView { padding: 4px 0px 0px 12px; }"));
     connect(this, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
         const QString path = item->data(0, k_path_role).toString();
@@ -63,7 +88,6 @@ QString c_usages_view::line_text(const QString& path, int line)
 void c_usages_view::show_results(const QString& title, const std::vector<location_t>& locations, const QString& root, bool hierarchy)
 {
     clear();
-    const palette_t& pal = get_palette();
     auto* top = new QTreeWidgetItem(this, { hierarchy ? title : tr("%1   %2 results").arg(title).arg(locations.size()) });
     QFont bold = font();
     bold.setWeight(QFont::DemiBold);
@@ -114,7 +138,7 @@ void c_usages_view::show_results(const QString& title, const std::vector<locatio
                                                                                        QString::number(it.value().size())) });
             file_row->setIcon(0, c_icon_painter::file_icon(QFileInfo(it.key()).fileName(), 16));
             file_row->setToolTip(0, relative);
-            file_row->setForeground(0, pal.text);
+            set_themed_foreground(file_row, 0, &palette_t::text);
             for (const location_t* loc : it.value())
             {
                 result_row(file_row, *loc, false);

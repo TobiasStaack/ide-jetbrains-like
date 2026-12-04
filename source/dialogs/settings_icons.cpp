@@ -4,6 +4,7 @@
  */
 #include "dialogs/settings_icons.h"
 
+#include "core/icon_painter.h"
 #include "core/theme.h"
 
 #include <QFile>
@@ -42,18 +43,24 @@ static QPixmap render(const QString& name, int size, const QColor& color, qreal 
 QIcon icon(const QString& name, int size)
 {
     static QHash<QString, QIcon> cache;
-    const palette_t& p = get_palette();
-    const QString key = QStringLiteral("%1/%2/%3").arg(name).arg(size).arg(p.icon.name());
+    const QString key = QStringLiteral("%1/%2").arg(name).arg(size);
     if (auto it = cache.constFind(key); it != cache.constEnd())
     {
         return *it;
     }
-    QIcon result;
-    for (qreal dpr : { 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0 }) // every common Windows scale factor
-    {
-        result.addPixmap(render(name, size, p.icon, dpr), QIcon::Normal);
-        result.addPixmap(render(name, size, p.text_disabled, dpr), QIcon::Disabled);
-    }
+    // The icon rebuilds its pixmaps with the active palette after a theme switch.
+    const QIcon result = c_icon_painter::themed_icon(
+        [name, size]()
+        {
+            const palette_t& p = get_palette();
+            QIcon pixmaps;
+            for (qreal dpr : { 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0 }) // every common Windows scale factor
+            {
+                pixmaps.addPixmap(render(name, size, p.icon, dpr), QIcon::Normal);
+                pixmaps.addPixmap(render(name, size, p.text_disabled, dpr), QIcon::Disabled);
+            }
+            return pixmaps;
+        });
     cache.insert(key, result);
     return result;
 }

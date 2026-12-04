@@ -3,18 +3,19 @@
  * @brief Implementation of c_new_project_dialog and c_clone_dialog.
  */
 #include "dialogs/new_project_dialog.h"
-#include "dialogs/settings_pages_appearance.h"
 #include "core/theme.h"
+#include "dialogs/settings_pages_appearance.h"
 #include "vcs/git_service.h"
+#include "widgets/flat_button.h"
 
-#include <QFileInfo>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QGridLayout>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -177,11 +178,12 @@ bool c_new_project_dialog::create_project(const QString& directory, const QStrin
                          QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1)\n\n"
                                         "set(CMAKE_CXX_STANDARD %2)\n\nadd_executable(%1 main.cpp)\n")
                              .arg(id, standard_number(options.standard, QStringLiteral("20"))));
-        ok &= write_file(directory, QStringLiteral("main.cpp"),
-                         options.onboarding_tips
-                             ? QString::fromUtf8(k_cpp_main_tips)
-                             : QStringLiteral("#include <iostream>\n\nint main() {\n    std::cout << \"Hello, World!\" << "
-                                              "std::endl;\n    return 0;\n}\n"));
+        ok &= write_file(
+            directory, QStringLiteral("main.cpp"),
+            options.onboarding_tips
+                ? QString::fromUtf8(k_cpp_main_tips)
+                : QStringLiteral("#include <iostream>\n\nint main() {\n    std::cout << \"Hello, World!\" << "
+                                 "std::endl;\n    return 0;\n}\n"));
         ignore += QStringLiteral("build/\ncmake-build-*/\n");
         break;
     case e_project_template::cpp_library:
@@ -205,11 +207,12 @@ bool c_new_project_dialog::create_project(const QString& directory, const QStrin
                          QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1 C)\n\n"
                                         "set(CMAKE_C_STANDARD %2)\n\nadd_executable(%1 main.c)\n")
                              .arg(id, standard_number(options.standard, QStringLiteral("11"))));
-        ok &= write_file(directory, QStringLiteral("main.c"),
-                         options.onboarding_tips
-                             ? QString::fromUtf8(k_c_main_tips)
-                             : QStringLiteral("#include <stdio.h>\n\nint main(void) {\n    printf(\"Hello, World!\\n\");\n"
-                                              "    return 0;\n}\n"));
+        ok &= write_file(
+            directory, QStringLiteral("main.c"),
+            options.onboarding_tips
+                ? QString::fromUtf8(k_c_main_tips)
+                : QStringLiteral("#include <stdio.h>\n\nint main(void) {\n    printf(\"Hello, World!\\n\");\n"
+                                 "    return 0;\n}\n"));
         ignore += QStringLiteral("build/\ncmake-build-*/\n");
         break;
     case e_project_template::c_library:
@@ -324,14 +327,25 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
     const palette_t& pal = get_palette();
     setWindowTitle(tr("New Project"));
     resize(860, 560);
-    setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(pal.window_bg.name()));
+    on_theme_changed(this,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(pal.window_bg.name()));
+                     });
 
     auto* root = new QHBoxLayout(this);
     // Left: template list with group headers, as in the reference.
     m_templates = new QListWidget(this);
     m_templates->setFixedWidth(240);
     m_templates->setFrameShape(QFrame::NoFrame);
-    m_templates->setStyleSheet(QStringLiteral("QListWidget { background: %1; }").arg(pal.window_bg.name()));
+    on_theme_changed(m_templates,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_templates->setStyleSheet(
+                             QStringLiteral("QListWidget { background: %1; }").arg(pal.window_bg.name()));
+                     });
     auto add_header = [this, &pal](const QString& text)
     {
         auto* item = new QListWidgetItem(text, m_templates);
@@ -339,7 +353,7 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
         QFont font = item->font();
         font.setPixelSize(11);
         item->setFont(font);
-        item->setForeground(pal.text_muted);
+        set_themed_foreground(item, &palette_t::text_muted);
     };
     auto add_template = [this](const QString& text, e_project_template kind)
     {
@@ -371,9 +385,9 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
     m_name = new QLineEdit(this);
     m_name->hide();
     m_location = new QLineEdit(unique_project_path(default_location()), this);
-    auto* browse = new QPushButton(this);
-    browse->setText(QStringLiteral("📁"));
-    browse->setFixedWidth(36);
+    // The reference browse extension: a folder icon button instead of an emoji push button.
+    auto* browse = new c_flat_button(e_icon::folder, {}, e_button_style::ghost, this);
+    browse->setFixedSize(28, 28);
     auto* location_row = new QHBoxLayout();
     location_row->addWidget(m_location);
     location_row->addWidget(browse);
@@ -408,7 +422,12 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
     m_git->setChecked(false);
     grid->addWidget(m_git, 4, 1);
     m_preview = new QLabel(this);
-    m_preview->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(m_preview,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_preview->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     grid->addWidget(m_preview, 5, 1);
     right->addLayout(grid);
     right->addStretch(1);
@@ -425,7 +444,7 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
 
     connect(m_templates, &QListWidget::currentRowChanged, this, &c_new_project_dialog::update_options);
     connect(m_location, &QLineEdit::textChanged, this, [this]() { m_preview->clear(); });
-    connect(browse, &QPushButton::clicked, this,
+    connect(browse, &QAbstractButton::clicked, this,
             [this]()
             {
                 const QString dir = QFileDialog::getExistingDirectory(this, tr("Location"),
@@ -525,10 +544,14 @@ void c_new_project_dialog::create()
 
 c_clone_dialog::c_clone_dialog(QWidget* parent) : QDialog(parent)
 {
-    const palette_t& pal = get_palette();
-    setWindowTitle(tr("Clone Repository"));
+    setWindowTitle(tr("Get from Version Control"));
     resize(640, 220);
-    setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(pal.window_bg.name()));
+    on_theme_changed(this,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(pal.window_bg.name()));
+                     });
 
     auto* root = new QVBoxLayout(this);
     auto* form = new QFormLayout();
@@ -540,7 +563,12 @@ c_clone_dialog::c_clone_dialog(QWidget* parent) : QDialog(parent)
     root->addLayout(form);
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
-    m_status->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(m_status,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_status->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     root->addWidget(m_status);
     root->addStretch(1);
 

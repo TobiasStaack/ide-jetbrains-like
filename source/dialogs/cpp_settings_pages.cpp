@@ -11,13 +11,14 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDir>
 #include <QDesktopServices>
+#include <QDir>
 #include <QDirIterator>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -54,16 +55,20 @@ QSettings store()
 QLabel* muted(QWidget* parent, const QString& text)
 {
     auto* l = new QLabel(text, parent);
-    l->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+    on_theme_changed(l, [=]() { l->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name())); });
     l->setWordWrap(true);
     return l;
 }
 
 QLabel* link(QWidget* parent, const QString& text)
 {
-    auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
-                             .arg(get_palette().link.name(), text.toHtmlEscaped()),
-                         parent);
+    auto* l = new QLabel(parent);
+    on_theme_changed(l,
+                     [=]()
+                     {
+                         l->setText(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
+                                        .arg(get_palette().link.name(), text.toHtmlEscaped()));
+                     });
     l->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
     return l;
 }
@@ -97,20 +102,28 @@ QToolButton* tool(QWidget* parent, const QString& text, const QString& tip)
 /** @brief First line of "<program> --version", or empty. */
 QString version_of(const QString& program)
 {
+    // Spawning the tool on every dialog construction is noticeable; the version is read once per session.
+    static QHash<QString, QString> cache;
+    if (const auto it = cache.constFind(program); it != cache.constEnd())
+    {
+        return it.value();
+    }
+    QString& version = cache[program];
     const QString exe = QStandardPaths::findExecutable(program);
     if (exe.isEmpty())
     {
-        return {};
+        return version;
     }
     QProcess p;
     p.start(exe, { QStringLiteral("--version") });
     if (!p.waitForFinished(3000))
     {
         p.kill();
-        return {};
+        return version;
     }
     const QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
-    return out.section(QLatin1Char('\n'), 0, 0);
+    version = out.section(QLatin1Char('\n'), 0, 0);
+    return version;
 }
 
 /** @brief Whether the project tree contains a file with one of the names (shallow, skips build dirs). */
@@ -145,7 +158,8 @@ QWidget* empty_state_page(const QString& text, const QString& detail)
     v->addStretch(1);
     auto* label = new QLabel(text, page);
     label->setAlignment(Qt::AlignCenter);
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+    on_theme_changed(label, [=]()
+                     { label->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name())); });
     v->addWidget(label);
     if (!detail.isEmpty())
     {
@@ -169,8 +183,8 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
     {
         QVBoxLayout* v = nullptr;
         m_cpp = make_page(v);
-        for (const QString& title : { tr("General"), tr("Clang-Tidy"), tr("Clangd"), tr("Code Generation"),
-                                      tr("Order of #includes") })
+        for (const QString& title :
+             { tr("General"), tr("Clang-Tidy"), tr("Clangd"), tr("Code Generation"), tr("Order of #includes") })
         {
             QLabel* l = link(m_cpp, title);
             connect(l, &QLabel::linkActivated, this, [this, cpp_path, title]() { emit open_page(cpp_path + title); });
@@ -195,7 +209,11 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         QLabel* flags_link = link(row, tr("diagnostic flags"));
         flags_link->setToolTip(QStringLiteral("https://clang.llvm.org/docs/DiagnosticsReference.html"));
         connect(flags_link, &QLabel::linkActivated, this,
-                []() { QDesktopServices::openUrl(QUrl(QStringLiteral("https://clang.llvm.org/docs/DiagnosticsReference.html"))); });
+                []()
+                {
+                    QDesktopServices::openUrl(
+                        QUrl(QStringLiteral("https://clang.llvm.org/docs/DiagnosticsReference.html")));
+                });
         h->addWidget(flags_link);
         h->addWidget(new QLabel(QStringLiteral("):"), row));
         h->addStretch(1);
@@ -213,12 +231,13 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         auto* th = new QHBoxLayout(tidy_row);
         th->setContentsMargins(0, 0, 0, 0);
         th->setSpacing(4);
-        m_tidy_via_clangd = new QCheckBox(tr("Use clang-tidy via clangd (also enables some TS IDE builtin inspections)"),
-                                          tidy_row);
+        m_tidy_via_clangd =
+            new QCheckBox(tr("Use clang-tidy via clangd (also enables some TS IDE builtin inspections)"), tidy_row);
         m_tidy_via_clangd->setChecked(s.value(QStringLiteral("cpp/clangd_tidy"), true).toBool());
         th->addWidget(m_tidy_via_clangd);
         auto* info = new QLabel(tidy_row);
-        info->setPixmap(settings_icons::icon(QStringLiteral("help"), 14).pixmap(14, 14));
+        on_theme_changed(info, [info]()
+                         { info->setPixmap(settings_icons::icon(QStringLiteral("help"), 14).pixmap(14, 14)); });
         info->setToolTip(tr("Passes --clang-tidy to clangd. The checks are read from .clang-tidy files."));
         th->addWidget(info);
         th->addStretch(1);
@@ -238,7 +257,8 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         h->setContentsMargins(0, 0, 0, 0);
         m_external_tidy = new QCheckBox(tr("Use external Clang-Tidy instead of the built-in one:"), row);
         m_external_tidy->setChecked(s.value(QStringLiteral("cpp/external_tidy"), false).toBool());
-        QWidget* path = settings_ui::browse_field(&m_external_tidy_path, tr("Select Clang-Tidy Executable"), false, row);
+        QWidget* path =
+            settings_ui::browse_field(&m_external_tidy_path, tr("Select Clang-Tidy Executable"), false, row);
         m_external_tidy_path->setText(s.value(QStringLiteral("cpp/external_tidy_path")).toString());
         path->setEnabled(m_external_tidy->isChecked());
         connect(m_external_tidy, &QCheckBox::toggled, path, &QWidget::setEnabled);
@@ -259,11 +279,10 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
     m_compdb = has_compdb ? empty_state_page(tr("Compilation Database project detected"),
                                              tr("compile_commands.json is used for code insight."))
                           : empty_state_page(tr("No Compilation Database project detected"), {});
-    const bool has_makefile =
-        !project_root.isEmpty() &&
-        (QFileInfo::exists(QDir(project_root).filePath(QStringLiteral("Makefile"))) ||
-         QFileInfo::exists(QDir(project_root).filePath(QStringLiteral("makefile")))) &&
-        !QFileInfo::exists(QDir(project_root).filePath(QStringLiteral("CMakeLists.txt")));
+    const bool has_makefile = !project_root.isEmpty() &&
+                              (QFileInfo::exists(QDir(project_root).filePath(QStringLiteral("Makefile"))) ||
+                               QFileInfo::exists(QDir(project_root).filePath(QStringLiteral("makefile")))) &&
+                              !QFileInfo::exists(QDir(project_root).filePath(QStringLiteral("CMakeLists.txt")));
     m_makefile = has_makefile ? empty_state_page(tr("Makefile project detected"),
                                                  tr("Targets are built with make from the project directory."))
                               : empty_state_page(tr("No Makefile project detected"), {});
@@ -303,7 +322,8 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         ev->addStretch(1);
         auto* none = new QLabel(tr("No targets added."), m_custom_empty);
         none->setAlignment(Qt::AlignCenter);
-        none->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+        on_theme_changed(none, [=]()
+                         { none->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name())); });
         ev->addWidget(none);
         QLabel* add_link = link(m_custom_empty, tr("Add target (Alt+Insert)"));
         add_link->setAlignment(Qt::AlignCenter);
@@ -318,8 +338,7 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         form->addRow(tr("Name:"), m_custom_name);
         m_custom_toolchain = new QComboBox(m_custom_form);
         const std::vector<toolchain_t> chains = c_toolchains::load();
-        m_custom_toolchain->addItem(chains.empty() ? tr("Use default")
-                                                   : tr("Use default  %1").arg(chains.front().name),
+        m_custom_toolchain->addItem(chains.empty() ? tr("Use default") : tr("Use default  %1").arg(chains.front().name),
                                     QString());
         for (const toolchain_t& t : chains)
         {

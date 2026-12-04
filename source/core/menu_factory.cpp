@@ -8,9 +8,9 @@
 
 #include <QAction>
 #include <QHash>
-#include <QPointer>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPointer>
 #include <QWidget>
 
 namespace ts_ide

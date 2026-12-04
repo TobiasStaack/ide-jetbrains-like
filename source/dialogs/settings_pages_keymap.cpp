@@ -2,13 +2,13 @@
  * @file dialogs/settings_pages_keymap.cpp
  * @brief Settings › Keymap: action tree with keycap badges, search, find-by-shortcut and shortcut editing.
  */
-#include "dialogs/settings_pages_extra.h"
-#include "dialogs/settings_dialog.h"
-#include "dialogs/settings_ui.h"
 #include "core/icon_painter.h"
 #include "core/menu_model.h"
 #include "core/theme.h"
 #include "core/user_prefs.h"
+#include "dialogs/settings_dialog.h"
+#include "dialogs/settings_pages_extra.h"
+#include "dialogs/settings_ui.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -50,9 +50,9 @@ enum e_role
 /** @brief Working copy of the keymap edited by the page. */
 struct keymap_state_t
 {
-    QHash<QString, QStringList> overrides;   ///< id → shortcuts.
-    QHash<QString, QString> defaults;        ///< id → default shortcut.
-    QHash<QString, QString> names;           ///< id → display name.
+    QHash<QString, QStringList> overrides; ///< id → shortcuts.
+    QHash<QString, QString> defaults;      ///< id → default shortcut.
+    QHash<QString, QString> names;         ///< id → display name.
 
     QStringList shortcuts(const QString& id) const
     {
@@ -262,8 +262,8 @@ private:
                                                             .arg(get_palette().text_muted.name(), tr("No conflicts")));
             return;
         }
-        QString html = QStringLiteral("<span style='color:#e06c75'>%1</span><ul style='margin:4px 0'>")
-                           .arg(tr("Conflicts:"));
+        QString html =
+            QStringLiteral("<span style='color:#e06c75'>%1</span><ul style='margin:4px 0'>").arg(tr("Conflicts:"));
         for (const QString& id : ids)
         {
             html += QStringLiteral("<li>%1</li>").arg(m_state.names.value(id).toHtmlEscaped());
@@ -308,20 +308,35 @@ void register_keymap_page(c_settings_dialog* dialog)
     gear->setPopupMode(QToolButton::InstantPopup);
     top->addWidget(gear);
     auto* based = new QLabel(page);
-    based->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(based,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         based->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     top->addWidget(based);
     top->addStretch(1);
     v->addLayout(top);
 
-    auto* more = new QLabel(QStringLiteral("<a href='plugins' style='color:%1;text-decoration:none'>%2</a>")
-                                .arg(pal.link.name(), QObject::tr("Get more keymaps in Settings | Plugins")),
-                            page);
+    auto* more = new QLabel(page);
+    on_theme_changed(
+        more,
+        [=]()
+        {
+            more->setText(QStringLiteral("<a href='plugins' style='color:%1;text-decoration:none'>%2</a>")
+                              .arg(get_palette().link.name(), QObject::tr("Get more keymaps in Settings | Plugins")));
+        });
     QObject::connect(more, &QLabel::linkActivated, page, [dialog]() { dialog->select_page(QObject::tr("Plugins")); });
     v->addWidget(more);
 
     auto* line = new QFrame(page);
     line->setFixedHeight(1);
-    line->setStyleSheet(QStringLiteral("background: %1;").arg(pal.separator.name()));
+    on_theme_changed(line,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         line->setStyleSheet(QStringLiteral("background: %1;").arg(pal.separator.name()));
+                     });
     v->addWidget(line);
 
     // Toolbar: expand / collapse / edit · search · find by shortcut.
@@ -367,7 +382,13 @@ void register_keymap_page(c_settings_dialog* dialog)
     tree->setUniformRowHeights(false);
     tree->setIndentation(20);
     tree->setItemDelegate(new c_keymap_delegate(state, tree));
-    tree->setStyleSheet(QStringLiteral("QTreeWidget { border: 1px solid %1; }").arg(pal.separator.name()));
+    on_theme_changed(tree,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         tree->setStyleSheet(
+                             QStringLiteral("QTreeWidget { border: 1px solid %1; }").arg(pal.separator.name()));
+                     });
     v->addWidget(tree, 1);
 
     // --- Populate ---
@@ -478,8 +499,8 @@ void register_keymap_page(c_settings_dialog* dialog)
             add_entries(vcs, menu_top.entries);
         }
     }
-    // TODO: only "Editor Actions" and "Main Menu" were visible in the reference capture; the root folders below follow the
-    // reference keymap structure but were not verified.
+    // TODO: only "Editor Actions" and "Main Menu" were visible in the reference capture; the root folders below follow
+    // the reference keymap structure but were not verified.
     add_folder(nullptr, QObject::tr("External Build Systems"));
     add_folder(nullptr, QObject::tr("Macros"));
     add_folder(nullptr, QObject::tr("Quick Lists"));
@@ -503,7 +524,7 @@ void register_keymap_page(c_settings_dialog* dialog)
             {
                 modified |= walk(item->child(i));
             }
-            item->setForeground(0, modified ? QBrush(pal.link) : QBrush(pal.text));
+            set_themed_foreground(item, 0, modified ? &palette_t::link : &palette_t::text);
             return modified;
         };
         bool any = false;
@@ -520,8 +541,8 @@ void register_keymap_page(c_settings_dialog* dialog)
     auto apply_filter = [tree, search, by_shortcut, filter_keys, state]()
     {
         const QString text = search->text().trimmed();
-        const QString keys = by_shortcut->isChecked() ? filter_keys->keySequence().toString(QKeySequence::PortableText)
-                                                      : QString();
+        const QString keys =
+            by_shortcut->isChecked() ? filter_keys->keySequence().toString(QKeySequence::PortableText) : QString();
         const bool filtering = !text.isEmpty() || !keys.isEmpty();
         std::function<bool(QTreeWidgetItem*)> walk = [&](QTreeWidgetItem* item) -> bool
         {
@@ -676,8 +697,8 @@ void register_keymap_page(c_settings_dialog* dialog)
         refresh();
     };
     tree->setContextMenuPolicy(Qt::CustomContextMenu);
-    QObject::connect(tree, &QTreeWidget::customContextMenuRequested, page,
-                     [tree, edit_menu](const QPoint& pos) { edit_menu(tree->itemAt(pos), tree->viewport()->mapToGlobal(pos)); });
+    QObject::connect(tree, &QTreeWidget::customContextMenuRequested, page, [tree, edit_menu](const QPoint& pos)
+                     { edit_menu(tree->itemAt(pos), tree->viewport()->mapToGlobal(pos)); });
     QObject::connect(tree, &QTreeWidget::itemActivated, page,
                      [tree, edit_menu](QTreeWidgetItem* item)
                      {

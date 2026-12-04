@@ -68,13 +68,31 @@ public:
     void set_drop_indicator(int index, int width = 0, bool filled = true);
 
     /**
-     * @brief Paints a tab the way the reference's drag image shows it: icon and title without selection or close button.
+     * @brief Paints a tab the way the reference's drag image shows it: icon and title without selection or close
+     * button.
      * @param index Tab index.
      * @return Opaque image of the tab.
      */
     QPixmap label_image(int index) const;
 
+private:
+    /**
+     * @brief Paints one tab: the style draws the background and border, the icon and title are placed at the
+     * reference's insets.
+     * @param painter Painter on the tab bar or a drag image.
+     * @param option  Tab options with the final rectangle.
+     * @param index   Tab index.
+     */
+    void draw_tab(QPainter& painter, QStyleOptionTab option, int index) const;
+
 protected:
+    /**
+     * @brief Sizes a tab from the reference's insets: 8 px, icon, 4 px, title, 4 px, close button, 2 px, 8 px.
+     * @param index Tab index.
+     * @return Size of the tab including its style sheet margins.
+     */
+    QSize tabSizeHint(int index) const override;
+
     /**
      * @brief Remembers the pressed tab and its snapshot for a possible drag.
      * @param event Mouse event.
@@ -231,6 +249,8 @@ public:
      * @param editor Editor whose drag events are watched.
      */
     void watch_editor(c_code_editor* editor);
+    /** @brief Applies the palette to the tab row and the tab bar style sheet; runs again after a theme switch. */
+    void apply_palette();
 
 protected:
     /**

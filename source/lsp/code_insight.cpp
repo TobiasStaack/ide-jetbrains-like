@@ -45,7 +45,8 @@ namespace
 QString markup_to_html(const QJsonValue& value)
 {
     QString markdown;
-    auto add = [&markdown](const QJsonValue& part) {
+    auto add = [&markdown](const QJsonValue& part)
+    {
         if (part.isString())
         {
             markdown += part.toString() + QStringLiteral("\n\n");
@@ -55,7 +56,8 @@ QString markup_to_html(const QJsonValue& value)
             const QJsonObject o = part.toObject();
             if (o.contains("language"))
             {
-                markdown += QStringLiteral("```%1\n%2\n```\n\n").arg(o.value("language").toString(), o.value("value").toString());
+                markdown += QStringLiteral("```%1\n%2\n```\n\n")
+                                .arg(o.value("language").toString(), o.value("value").toString());
             }
             else
             {
@@ -125,36 +127,40 @@ void c_code_insight::attach(c_code_editor* editor)
     m_lsp->attach(editor);
     connect(editor, &c_code_editor::hover_requested, this,
             [this, editor](int line, int column, const QPoint& pos) { hover(editor, line, column, pos); });
-    connect(editor, &c_code_editor::ctrl_clicked, this, [this](int, int) {
-        goto_request(QStringLiteral("textDocument/definition"), tr("Choose Declaration"));
-    });
-    connect(editor, &c_code_editor::typed, this, [this, editor](const QString& text) {
-        if (m_popup->active())
-        {
-            return;
-        }
-        // IntelliJ pops completion up while typing identifiers and after member access characters.
-        const QChar c = text.back();
-        int start = 0;
-        const QString word = editor->word_before_caret(&start);
-        const QString before = editor->textCursor().block().text().left(editor->textCursor().positionInBlock());
-        const bool trigger = c == QLatin1Char('.') || before.endsWith(QLatin1String("->")) || before.endsWith(QLatin1String("::"));
-        if (trigger || ((c.isLetter() || c == QLatin1Char('_')) && !word.isEmpty()))
-        {
-            m_completion_timer->start();
-        }
-        if (c == QLatin1Char('('))
-        {
-            QTimer::singleShot(150, this, &c_code_insight::parameter_info);
-        }
-    });
-    connect(editor, &QPlainTextEdit::cursorPositionChanged, this, [this]() {
-        if (c_code_editor* current = m_editors->current_editor())
-        {
-            current->set_usage_highlights({});
-        }
-        m_highlight_timer->start();
-    });
+    connect(editor, &c_code_editor::ctrl_clicked, this,
+            [this](int, int) { goto_request(QStringLiteral("textDocument/definition"), tr("Choose Declaration")); });
+    connect(editor, &c_code_editor::typed, this,
+            [this, editor](const QString& text)
+            {
+                if (m_popup->active())
+                {
+                    return;
+                }
+                // IntelliJ pops completion up while typing identifiers and after member access characters.
+                const QChar c = text.back();
+                int start = 0;
+                const QString word = editor->word_before_caret(&start);
+                const QString before = editor->textCursor().block().text().left(editor->textCursor().positionInBlock());
+                const bool trigger = c == QLatin1Char('.') || before.endsWith(QLatin1String("->")) ||
+                                     before.endsWith(QLatin1String("::"));
+                if (trigger || ((c.isLetter() || c == QLatin1Char('_')) && !word.isEmpty()))
+                {
+                    m_completion_timer->start();
+                }
+                if (c == QLatin1Char('('))
+                {
+                    QTimer::singleShot(150, this, &c_code_insight::parameter_info);
+                }
+            });
+    connect(editor, &QPlainTextEdit::cursorPositionChanged, this,
+            [this]()
+            {
+                if (c_code_editor* current = m_editors->current_editor())
+                {
+                    current->set_usage_highlights({});
+                }
+                m_highlight_timer->start();
+            });
 }
 
 c_lsp_client* c_code_insight::client(c_code_editor*& editor, bool quiet)
@@ -169,7 +175,8 @@ c_lsp_client* c_code_insight::client(c_code_editor*& editor, bool quiet)
     {
         if (!quiet && m_notify)
         {
-            m_notify(tr("No language server for %1 files. Install one (see Settings › Languages & Frameworks › Language Servers).")
+            m_notify(tr("No language server for %1 files. Install one (see Settings › Languages & Frameworks › "
+                        "Language Servers).")
                          .arg(QFileInfo(editor->file_path()).suffix()),
                      true);
         }
@@ -184,14 +191,15 @@ QJsonObject c_code_insight::position_params(c_code_editor* editor)
     int line = 0;
     int column = 0;
     editor->caret_position(line, column);
-    return QJsonObject{ { "textDocument", QJsonObject{ { "uri", c_lsp_client::uri(editor->file_path()) } } },
-                        { "position", QJsonObject{ { "line", line }, { "character", column } } } };
+    return QJsonObject { { "textDocument", QJsonObject { { "uri", c_lsp_client::uri(editor->file_path()) } } },
+                         { "position", QJsonObject { { "line", line }, { "character", column } } } };
 }
 
 std::vector<location_t> c_code_insight::parse_locations(const QJsonValue& value)
 {
     std::vector<location_t> result;
-    auto add = [&result](const QJsonObject& o) {
+    auto add = [&result](const QJsonObject& o)
+    {
         location_t loc;
         const bool link = o.contains("targetUri");
         loc.path = c_lsp_client::path(o.value(link ? "targetUri" : "uri").toString());
@@ -242,9 +250,10 @@ void c_code_insight::navigate(const QString& title, const std::vector<location_t
             const QStringList lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
             text = lines.value(loc.line).trimmed();
         }
-        menu->addAction(c_icon_painter::file_icon(QFileInfo(loc.path).fileName()),
-                        QStringLiteral("%1   %2:%3").arg(text.left(80), QFileInfo(loc.path).fileName()).arg(loc.line + 1), this,
-                        [this, loc]() { m_open(loc.path, loc.line + 1, loc.column + 1); });
+        menu->addAction(
+            c_icon_painter::file_icon(QFileInfo(loc.path).fileName()),
+            QStringLiteral("%1   %2:%3").arg(text.left(80), QFileInfo(loc.path).fileName()).arg(loc.line + 1), this,
+            [this, loc]() { m_open(loc.path, loc.line + 1, loc.column + 1); });
     }
     c_code_editor* editor = m_editors->current_editor();
     menu->popup(editor ? editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft()) : QCursor::pos());
@@ -268,23 +277,25 @@ void c_code_insight::goto_request(const QString& method, const QString& title)
     int line = 0;
     int column = 0;
     editor->caret_position(line, column);
-    lsp->request(method, position_params(editor), [this, title, origin, line, method, lsp](const QJsonValue& result, const QString& error) {
-        if (!error.isEmpty())
-        {
-            m_notify(error, true);
-            return;
-        }
-        std::vector<location_t> locations = parse_locations(result);
-        // Ctrl+B on a declaration shows its usages (IntelliJ "Declaration or Usages").
-        if (method == QLatin1String("textDocument/definition") && locations.size() == 1 && locations.front().path == origin
-            && locations.front().line == line)
-        {
-            find_usages();
-            return;
-        }
-        Q_UNUSED(lsp);
-        navigate(title, locations);
-    });
+    lsp->request(method, position_params(editor),
+                 [this, title, origin, line, method, lsp](const QJsonValue& result, const QString& error)
+                 {
+                     if (!error.isEmpty())
+                     {
+                         m_notify(error, true);
+                         return;
+                     }
+                     std::vector<location_t> locations = parse_locations(result);
+                     // Ctrl+B on a declaration shows its usages (IntelliJ "Declaration or Usages").
+                     if (method == QLatin1String("textDocument/definition") && locations.size() == 1 &&
+                         locations.front().path == origin && locations.front().line == line)
+                     {
+                         find_usages();
+                         return;
+                     }
+                     Q_UNUSED(lsp);
+                     navigate(title, locations);
+                 });
 }
 
 void c_code_insight::complete(bool automatic)
@@ -302,64 +313,73 @@ void c_code_insight::complete(bool automatic)
         lsp->cancel(m_completion_request);
     }
     QJsonObject params = position_params(editor);
-    params.insert("context", QJsonObject{ { "triggerKind", 1 } });
+    params.insert("context", QJsonObject { { "triggerKind", 1 } });
     const int caret = editor->textCursor().position();
-    m_completion_request = lsp->request(QStringLiteral("textDocument/completion"), params,
-                                        [this, editor, start, caret, automatic](const QJsonValue& result, const QString&) {
-                                            m_completion_request = 0;
-                                            if (m_editors->current_editor() != editor || editor->textCursor().position() < caret)
-                                            {
-                                                return;
-                                            }
-                                            const QJsonArray list = result.isArray() ? result.toArray()
-                                                                                     : result.toObject().value("items").toArray();
-                                            std::vector<completion_item_t> items;
-                                            for (const QJsonValue& v : list)
-                                            {
-                                                const QJsonObject o = v.toObject();
-                                                completion_item_t item;
-                                                item.label = o.value("label").toString().trimmed();
-                                                item.detail = o.value("detail").toString();
-                                                if (item.detail.isEmpty())
-                                                {
-                                                    item.detail = o.value("labelDetails").toObject().value("description").toString();
-                                                }
-                                                item.filter = o.value("filterText").toString(item.label);
-                                                item.insert = o.value("insertText").toString(item.label);
-                                                item.snippet = o.value("insertTextFormat").toInt() == 2;
-                                                item.kind = o.value("kind").toInt();
-                                                item.sort = o.value("sortText").toString();
-                                                item.raw = o;
-                                                items.push_back(item);
-                                            }
-                                            if (items.empty())
-                                            {
-                                                if (!automatic)
-                                                {
-                                                    m_notify(tr("No suggestions"), false);
-                                                }
-                                                return;
-                                            }
-                                            m_popup->show_items(editor, std::move(items), start);
-                                        });
+    m_completion_request =
+        lsp->request(QStringLiteral("textDocument/completion"), params,
+                     [this, editor, start, caret, automatic](const QJsonValue& result, const QString&)
+                     {
+                         m_completion_request = 0;
+                         if (m_editors->current_editor() != editor || editor->textCursor().position() < caret)
+                         {
+                             return;
+                         }
+                         const QJsonArray list =
+                             result.isArray() ? result.toArray() : result.toObject().value("items").toArray();
+                         std::vector<completion_item_t> items;
+                         for (const QJsonValue& v : list)
+                         {
+                             const QJsonObject o = v.toObject();
+                             completion_item_t item;
+                             item.label = o.value("label").toString().trimmed();
+                             item.detail = o.value("detail").toString();
+                             if (item.detail.isEmpty())
+                             {
+                                 item.detail = o.value("labelDetails").toObject().value("description").toString();
+                             }
+                             item.filter = o.value("filterText").toString(item.label);
+                             item.insert = o.value("insertText").toString(item.label);
+                             item.snippet = o.value("insertTextFormat").toInt() == 2;
+                             item.kind = o.value("kind").toInt();
+                             item.sort = o.value("sortText").toString();
+                             item.raw = o;
+                             items.push_back(item);
+                         }
+                         if (items.empty())
+                         {
+                             if (!automatic)
+                             {
+                                 m_notify(tr("No suggestions"), false);
+                             }
+                             return;
+                         }
+                         m_popup->show_items(editor, std::move(items), start);
+                     });
 }
 
 void c_code_insight::show_doc_popup(const QString& html, const QPoint& global_pos)
 {
     delete m_doc_popup;
-    const palette_t& pal = get_palette();
     auto* popup = new QLabel(m_window, Qt::ToolTip | Qt::FramelessWindowHint);
     popup->setAttribute(Qt::WA_DeleteOnClose);
     popup->setTextFormat(Qt::RichText);
     popup->setWordWrap(true);
     popup->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
-    popup->setStyleSheet(QStringLiteral("QLabel { background: %1; color: %2; border: 1px solid %3; padding: 10px 12px; }")
-                             .arg(pal.menu_bg.name(), pal.text.name(), pal.menu_border.name()));
+    on_theme_changed(
+        popup,
+        [=]()
+        {
+            const palette_t& pal = get_palette();
+            popup->setStyleSheet(
+                QStringLiteral("QLabel { background: %1; color: %2; border: 1px solid %3; padding: 10px 12px; }")
+                    .arg(pal.menu_bg.name(), pal.text.name(), pal.menu_border.name()));
+        });
     popup->setText(html);
     popup->setMaximumWidth(620);
     popup->adjustSize();
     QPoint pos = global_pos + QPoint(0, 18);
-    const QRect screen = QGuiApplication::screenAt(global_pos) ? QGuiApplication::screenAt(global_pos)->availableGeometry() : QRect();
+    const QRect screen =
+        QGuiApplication::screenAt(global_pos) ? QGuiApplication::screenAt(global_pos)->availableGeometry() : QRect();
     if (screen.isValid())
     {
         pos.setX(qMin(pos.x(), screen.right() - popup->width()));
@@ -387,15 +407,17 @@ void c_code_insight::hover(c_code_editor* editor, int line, int column, const QP
         return;
     }
     m_lsp->flush(editor);
-    const QJsonObject params{ { "textDocument", QJsonObject{ { "uri", c_lsp_client::uri(editor->file_path()) } } },
-                              { "position", QJsonObject{ { "line", line }, { "character", column } } } };
-    lsp->request(QStringLiteral("textDocument/hover"), params, [this, global_pos](const QJsonValue& result, const QString&) {
-        const QString html = markup_to_html(result.toObject().value("contents"));
-        if (!html.isEmpty())
-        {
-            show_doc_popup(html, global_pos);
-        }
-    });
+    const QJsonObject params { { "textDocument", QJsonObject { { "uri", c_lsp_client::uri(editor->file_path()) } } },
+                               { "position", QJsonObject { { "line", line }, { "character", column } } } };
+    lsp->request(QStringLiteral("textDocument/hover"), params,
+                 [this, global_pos](const QJsonValue& result, const QString&)
+                 {
+                     const QString html = markup_to_html(result.toObject().value("contents"));
+                     if (!html.isEmpty())
+                     {
+                         show_doc_popup(html, global_pos);
+                     }
+                 });
 }
 
 void c_code_insight::parameter_info()
@@ -407,56 +429,64 @@ void c_code_insight::parameter_info()
         return;
     }
     const QPoint pos = editor->viewport()->mapToGlobal(editor->cursorRect().topLeft() - QPoint(0, 40));
-    lsp->request(QStringLiteral("textDocument/signatureHelp"), position_params(editor), [this, pos](const QJsonValue& result, const QString&) {
-        const QJsonObject help = result.toObject();
-        const QJsonArray signatures = help.value("signatures").toArray();
-        if (signatures.isEmpty())
-        {
-            return;
-        }
-        const int active_signature = help.value("activeSignature").toInt();
-        QStringList rows;
-        for (int s = 0; s < signatures.size(); ++s)
-        {
-            const QJsonObject sig = signatures.at(s).toObject();
-            const int active_parameter = sig.contains("activeParameter") ? sig.value("activeParameter").toInt()
-                                                                        : help.value("activeParameter").toInt();
-            QString label = sig.value("label").toString();
-            const QJsonArray parameters = sig.value("parameters").toArray();
-            // Bold the active parameter (label offsets or substring).
-            if (active_parameter >= 0 && active_parameter < parameters.size())
-            {
-                const QJsonValue plabel = parameters.at(active_parameter).toObject().value("label");
-                int from = -1;
-                int to = -1;
-                if (plabel.isArray())
-                {
-                    from = plabel.toArray().at(0).toInt();
-                    to = plabel.toArray().at(1).toInt();
-                }
-                else
-                {
-                    from = static_cast<int>(label.indexOf(plabel.toString()));
-                    to = from + static_cast<int>(plabel.toString().size());
-                }
-                if (from >= 0 && to > from)
-                {
-                    label = label.left(from).toHtmlEscaped() + QStringLiteral("<b>") + label.mid(from, to - from).toHtmlEscaped()
-                            + QStringLiteral("</b>") + label.mid(to).toHtmlEscaped();
-                }
-                else
-                {
-                    label = label.toHtmlEscaped();
-                }
-            }
-            else
-            {
-                label = label.toHtmlEscaped();
-            }
-            rows << (s == active_signature ? label : QStringLiteral("<span style='color:#868a91'>%1</span>").arg(label));
-        }
-        show_doc_popup(QStringLiteral("<span style='font-family:\"JetBrains Mono\"'>%1</span>").arg(rows.join(QStringLiteral("<br>"))), pos);
-    });
+    lsp->request(QStringLiteral("textDocument/signatureHelp"), position_params(editor),
+                 [this, pos](const QJsonValue& result, const QString&)
+                 {
+                     const QJsonObject help = result.toObject();
+                     const QJsonArray signatures = help.value("signatures").toArray();
+                     if (signatures.isEmpty())
+                     {
+                         return;
+                     }
+                     const int active_signature = help.value("activeSignature").toInt();
+                     QStringList rows;
+                     for (int s = 0; s < signatures.size(); ++s)
+                     {
+                         const QJsonObject sig = signatures.at(s).toObject();
+                         const int active_parameter = sig.contains("activeParameter")
+                                                          ? sig.value("activeParameter").toInt()
+                                                          : help.value("activeParameter").toInt();
+                         QString label = sig.value("label").toString();
+                         const QJsonArray parameters = sig.value("parameters").toArray();
+                         // Bold the active parameter (label offsets or substring).
+                         if (active_parameter >= 0 && active_parameter < parameters.size())
+                         {
+                             const QJsonValue plabel = parameters.at(active_parameter).toObject().value("label");
+                             int from = -1;
+                             int to = -1;
+                             if (plabel.isArray())
+                             {
+                                 from = plabel.toArray().at(0).toInt();
+                                 to = plabel.toArray().at(1).toInt();
+                             }
+                             else
+                             {
+                                 from = static_cast<int>(label.indexOf(plabel.toString()));
+                                 to = from + static_cast<int>(plabel.toString().size());
+                             }
+                             if (from >= 0 && to > from)
+                             {
+                                 label = label.left(from).toHtmlEscaped() + QStringLiteral("<b>") +
+                                         label.mid(from, to - from).toHtmlEscaped() + QStringLiteral("</b>") +
+                                         label.mid(to).toHtmlEscaped();
+                             }
+                             else
+                             {
+                                 label = label.toHtmlEscaped();
+                             }
+                         }
+                         else
+                         {
+                             label = label.toHtmlEscaped();
+                         }
+                         rows << (s == active_signature
+                                      ? label
+                                      : QStringLiteral("<span style='color:#868a91'>%1</span>").arg(label));
+                     }
+                     show_doc_popup(QStringLiteral("<span style='font-family:\"JetBrains Mono\"'>%1</span>")
+                                        .arg(rows.join(QStringLiteral("<br>"))),
+                                    pos);
+                 });
 }
 
 void c_code_insight::find_usages()
@@ -474,29 +504,32 @@ void c_code_insight::find_usages()
     }
     const QString word = editor->word_at(editor->textCursor().position());
     QJsonObject params = position_params(editor);
-    params.insert("context", QJsonObject{ { "includeDeclaration", false } });
+    params.insert("context", QJsonObject { { "includeDeclaration", false } });
     m_notify(tr("Searching for usages of '%1'…").arg(word), false);
-    lsp->request(QStringLiteral("textDocument/references"), params, [this, word](const QJsonValue& result, const QString& error) {
-        if (!error.isEmpty())
-        {
-            m_notify(error, true);
-            return;
-        }
-        const std::vector<location_t> locations = parse_locations(result);
-        if (locations.empty())
-        {
-            m_notify(tr("No usages of '%1' found in the project").arg(word), false);
-            return;
-        }
-        m_results(tr("Usages of '%1'").arg(word), locations, false);
-    });
+    lsp->request(QStringLiteral("textDocument/references"), params,
+                 [this, word](const QJsonValue& result, const QString& error)
+                 {
+                     if (!error.isEmpty())
+                     {
+                         m_notify(error, true);
+                         return;
+                     }
+                     const std::vector<location_t> locations = parse_locations(result);
+                     if (locations.empty())
+                     {
+                         m_notify(tr("No usages of '%1' found in the project").arg(word), false);
+                         return;
+                     }
+                     m_results(tr("Usages of '%1'").arg(word), locations, false);
+                 });
 }
 
 int c_code_insight::apply_workspace_edit(const QJsonObject& edit)
 {
     // Collect edits per file from "changes" and "documentChanges".
     QHash<QString, std::vector<text_edit_t>> per_file;
-    auto collect = [&per_file](const QString& uri, const QJsonArray& edits) {
+    auto collect = [&per_file](const QString& uri, const QJsonArray& edits)
+    {
         for (const QJsonValue& value : edits)
         {
             const QJsonObject e = value.toObject();
@@ -519,7 +552,8 @@ int c_code_insight::apply_workspace_edit(const QJsonObject& edit)
         const QString kind = change.value("kind").toString();
         if (kind == QLatin1String("rename"))
         {
-            QFile::rename(c_lsp_client::path(change.value("oldUri").toString()), c_lsp_client::path(change.value("newUri").toString()));
+            QFile::rename(c_lsp_client::path(change.value("oldUri").toString()),
+                          c_lsp_client::path(change.value("newUri").toString()));
         }
         else if (kind == QLatin1String("create"))
         {
@@ -564,9 +598,8 @@ int c_code_insight::apply_workspace_edit(const QJsonObject& edit)
         document.setPlainText(QString::fromUtf8(file.readAll()));
         file.close();
         std::vector<text_edit_t> edits = it.value();
-        std::sort(edits.begin(), edits.end(), [](const text_edit_t& a, const text_edit_t& b) {
-            return a.line != b.line ? a.line > b.line : a.column > b.column;
-        });
+        std::sort(edits.begin(), edits.end(), [](const text_edit_t& a, const text_edit_t& b)
+                  { return a.line != b.line ? a.line > b.line : a.column > b.column; });
         for (const text_edit_t& e : edits)
         {
             QTextCursor cursor(&document);
@@ -579,7 +612,8 @@ int c_code_insight::apply_workspace_edit(const QJsonObject& edit)
         QSaveFile out(it.key());
         if (out.open(QIODevice::WriteOnly | QIODevice::Text))
         {
-            out.write(document.toPlainText().toUtf8() + (document.toPlainText().endsWith(QLatin1Char('\n')) ? "" : "\n"));
+            out.write(document.toPlainText().toUtf8() +
+                      (document.toPlainText().endsWith(QLatin1Char('\n')) ? "" : "\n"));
             out.commit();
         }
     }
@@ -605,29 +639,33 @@ void c_code_insight::rename()
         return;
     }
     bool ok = false;
-    const QString new_name = QInputDialog::getText(m_window, tr("Rename"), tr("Rename '%1' and its usages to:").arg(old_name),
-                                                   QLineEdit::Normal, old_name, &ok)
-                                 .trimmed();
+    const QString new_name =
+        QInputDialog::getText(m_window, tr("Rename"), tr("Rename '%1' and its usages to:").arg(old_name),
+                              QLineEdit::Normal, old_name, &ok)
+            .trimmed();
     if (!ok || new_name.isEmpty() || new_name == old_name)
     {
         return;
     }
     QJsonObject params = position_params(editor);
     params.insert("newName", new_name);
-    lsp->request(QStringLiteral("textDocument/rename"), params, [this, old_name, new_name](const QJsonValue& result, const QString& error) {
-        if (!error.isEmpty())
-        {
-            m_notify(tr("Rename failed: %1").arg(error), true);
-            return;
-        }
-        const int files = apply_workspace_edit(result.toObject());
-        m_notify(tr("Renamed '%1' to '%2' in %3 file(s)").arg(old_name, new_name).arg(files), false);
-    });
+    lsp->request(QStringLiteral("textDocument/rename"), params,
+                 [this, old_name, new_name](const QJsonValue& result, const QString& error)
+                 {
+                     if (!error.isEmpty())
+                     {
+                         m_notify(tr("Rename failed: %1").arg(error), true);
+                         return;
+                     }
+                     const int files = apply_workspace_edit(result.toObject());
+                     m_notify(tr("Renamed '%1' to '%2' in %3 file(s)").arg(old_name, new_name).arg(files), false);
+                 });
 }
 
 void c_code_insight::run_code_action(c_lsp_client* lsp, const QJsonObject& action)
 {
-    auto execute = [this, lsp](const QJsonObject& a) {
+    auto execute = [this, lsp](const QJsonObject& a)
+    {
         if (a.contains("edit"))
         {
             apply_workspace_edit(a.value("edit").toObject());
@@ -637,22 +675,23 @@ void c_code_insight::run_code_action(c_lsp_client* lsp, const QJsonObject& actio
         const QJsonObject cmd = command.isObject() ? command.toObject() : (command.isString() ? a : QJsonObject());
         if (!cmd.isEmpty())
         {
-            lsp->request(QStringLiteral("workspace/executeCommand"),
-                         QJsonObject{ { "command", cmd.value("command").toString() }, { "arguments", cmd.value("arguments") } },
-                         [this](const QJsonValue&, const QString& error) {
-                             if (!error.isEmpty())
-                             {
-                                 m_notify(error, true);
-                             }
-                         });
+            lsp->request(
+                QStringLiteral("workspace/executeCommand"),
+                QJsonObject { { "command", cmd.value("command").toString() }, { "arguments", cmd.value("arguments") } },
+                [this](const QJsonValue&, const QString& error)
+                {
+                    if (!error.isEmpty())
+                    {
+                        m_notify(error, true);
+                    }
+                });
         }
     };
     if (!action.contains("edit") && !action.contains("command") && action.contains("data"))
     {
         // Lazy action: resolve first.
-        lsp->request(QStringLiteral("codeAction/resolve"), action, [execute](const QJsonValue& resolved, const QString&) {
-            execute(resolved.toObject());
-        });
+        lsp->request(QStringLiteral("codeAction/resolve"), action,
+                     [execute](const QJsonValue& resolved, const QString&) { execute(resolved.toObject()); });
         return;
     }
     execute(action);
@@ -674,9 +713,11 @@ void c_code_insight::code_actions(const QStringList& kinds, const QString& title
     QTextCursor cursor = editor->textCursor();
     const QTextBlock start_block = editor->document()->findBlock(cursor.selectionStart());
     const QTextBlock end_block = editor->document()->findBlock(cursor.selectionEnd());
-    const QJsonObject range{
-        { "start", QJsonObject{ { "line", start_block.blockNumber() }, { "character", cursor.selectionStart() - start_block.position() } } },
-        { "end", QJsonObject{ { "line", end_block.blockNumber() }, { "character", cursor.selectionEnd() - end_block.position() } } }
+    const QJsonObject range {
+        { "start", QJsonObject { { "line", start_block.blockNumber() },
+                                 { "character", cursor.selectionStart() - start_block.position() } } },
+        { "end", QJsonObject { { "line", end_block.blockNumber() },
+                               { "character", cursor.selectionEnd() - end_block.position() } } }
     };
     // Diagnostics overlapping the caret line are sent as context (needed for quick fixes).
     QJsonArray diagnostics;
@@ -684,25 +725,27 @@ void c_code_insight::code_actions(const QStringList& kinds, const QString& title
     {
         if (d.line <= end_block.blockNumber() && d.end_line >= start_block.blockNumber())
         {
-            diagnostics.append(QJsonObject{
-                { "range", QJsonObject{ { "start", QJsonObject{ { "line", d.line }, { "character", d.column } } },
-                                        { "end", QJsonObject{ { "line", d.end_line }, { "character", d.end_column } } } } },
+            diagnostics.append(QJsonObject {
+                { "range",
+                  QJsonObject { { "start", QJsonObject { { "line", d.line }, { "character", d.column } } },
+                                { "end", QJsonObject { { "line", d.end_line }, { "character", d.end_column } } } } },
                 { "severity", d.severity },
                 { "message", d.message },
                 { "source", d.source } });
         }
     }
-    QJsonObject context{ { "diagnostics", diagnostics } };
+    QJsonObject context { { "diagnostics", diagnostics } };
     if (!kinds.isEmpty())
     {
         context.insert("only", QJsonArray::fromStringList(kinds));
     }
-    const QJsonObject params{ { "textDocument", QJsonObject{ { "uri", c_lsp_client::uri(editor->file_path()) } } },
-                              { "range", range },
-                              { "context", context } };
+    const QJsonObject params { { "textDocument", QJsonObject { { "uri", c_lsp_client::uri(editor->file_path()) } } },
+                               { "range", range },
+                               { "context", context } };
     const QPoint pos = editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft());
     lsp->request(QStringLiteral("textDocument/codeAction"), params,
-                 [this, lsp, title, pos, apply_single, kinds](const QJsonValue& result, const QString& error) {
+                 [this, lsp, title, pos, apply_single, kinds](const QJsonValue& result, const QString& error)
+                 {
                      if (!error.isEmpty())
                      {
                          m_notify(error, true);
@@ -734,9 +777,8 @@ void c_code_insight::code_actions(const QStringList& kinds, const QString& title
                          return;
                      }
                      // Intention popup (bulb menu): preferred quick fixes first.
-                     std::stable_sort(actions.begin(), actions.end(), [](const QJsonObject& a, const QJsonObject& b) {
-                         return a.value("isPreferred").toBool() > b.value("isPreferred").toBool();
-                     });
+                     std::stable_sort(actions.begin(), actions.end(), [](const QJsonObject& a, const QJsonObject& b)
+                                      { return a.value("isPreferred").toBool() > b.value("isPreferred").toBool(); });
                      QMenu* menu = new QMenu(m_window);
                      menu->setAttribute(Qt::WA_DeleteOnClose);
                      menu->setProperty("ts_list_popup", true);
@@ -744,11 +786,12 @@ void c_code_insight::code_actions(const QStringList& kinds, const QString& title
                      for (const QJsonObject& a : std::as_const(actions))
                      {
                          const QString kind = a.value("kind").toString();
-                         const e_icon icon = kind.startsWith(QLatin1String("quickfix")) ? e_icon::error
-                                           : kind.startsWith(QLatin1String("refactor")) ? e_icon::edit
-                                                                                        : e_icon::none;
+                         const e_icon icon = kind.startsWith(QLatin1String("quickfix"))   ? e_icon::error
+                                             : kind.startsWith(QLatin1String("refactor")) ? e_icon::edit
+                                                                                          : e_icon::none;
                          QAction* item = icon == e_icon::none ? menu->addAction(a.value("title").toString())
-                                                              : menu->addAction(c_icon_painter::make_icon(icon), a.value("title").toString());
+                                                              : menu->addAction(c_icon_painter::make_icon(icon),
+                                                                                a.value("title").toString());
                          connect(item, &QAction::triggered, this, [this, lsp, a]() { run_code_action(lsp, a); });
                      }
                      menu->setActiveAction(menu->actions().value(1));
@@ -765,17 +808,18 @@ void c_code_insight::next_error(bool forward)
     }
     std::vector<diagnostic_t> list = editor->diagnostics();
     // F2 goes to errors first; warnings only when there are no errors (IntelliJ default).
-    const bool has_errors = std::any_of(list.begin(), list.end(), [](const diagnostic_t& d) { return d.severity == 1; });
-    list.erase(std::remove_if(list.begin(), list.end(), [has_errors](const diagnostic_t& d) { return has_errors ? d.severity != 1 : d.severity > 2; }),
+    const bool has_errors =
+        std::any_of(list.begin(), list.end(), [](const diagnostic_t& d) { return d.severity == 1; });
+    list.erase(std::remove_if(list.begin(), list.end(), [has_errors](const diagnostic_t& d)
+                              { return has_errors ? d.severity != 1 : d.severity > 2; }),
                list.end());
     if (list.empty())
     {
         m_notify(tr("No problems in this file"), false);
         return;
     }
-    std::sort(list.begin(), list.end(), [](const diagnostic_t& a, const diagnostic_t& b) {
-        return a.line != b.line ? a.line < b.line : a.column < b.column;
-    });
+    std::sort(list.begin(), list.end(), [](const diagnostic_t& a, const diagnostic_t& b)
+              { return a.line != b.line ? a.line < b.line : a.column < b.column; });
     int line = 0;
     int column = 0;
     editor->caret_position(line, column);
@@ -824,8 +868,14 @@ void c_code_insight::go_to_symbol()
     // Popup like IntelliJ's "Symbols" tab of Search Everywhere.
     auto* dialog = new QDialog(m_window, Qt::Popup | Qt::FramelessWindowHint);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    const palette_t& pal = get_palette();
-    dialog->setStyleSheet(QStringLiteral("QDialog { background: %1; border: 1px solid %2; border-radius: 8px; }").arg(pal.menu_bg.name(), pal.menu_border.name()));
+    on_theme_changed(dialog,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         dialog->setStyleSheet(
+                             QStringLiteral("QDialog { background: %1; border: 1px solid %2; border-radius: 8px; }")
+                                 .arg(pal.menu_bg.name(), pal.menu_border.name()));
+                     });
     auto* layout = new QVBoxLayout(dialog);
     auto* title = new QLabel(tr("Symbols"), dialog);
     auto* input = new QLineEdit(dialog);
@@ -841,41 +891,50 @@ void c_code_insight::go_to_symbol()
     timer->setSingleShot(true);
     timer->setInterval(150);
     connect(input, &QLineEdit::textChanged, timer, qOverload<>(&QTimer::start));
-    connect(timer, &QTimer::timeout, dialog, [lsp, input, list]() {
-        lsp->request(QStringLiteral("workspace/symbol"), QJsonObject{ { "query", input->text() } },
-                     [list](const QJsonValue& result, const QString&) {
-                         list->clear();
-                         for (const QJsonValue& v : result.toArray())
-                         {
-                             const QJsonObject s = v.toObject();
-                             const QJsonObject loc = s.value("location").toObject();
-                             const QString path = c_lsp_client::path(loc.value("uri").toString());
-                             QPixmap pixmap(32, 32);
-                             pixmap.setDevicePixelRatio(2.0);
-                             pixmap.fill(Qt::transparent);
-                             QPainter painter(&pixmap);
-                             c_icon_painter::draw_svg(painter, QRectF(0, 0, 16, 16), c_completion_popup::kind_icon(s.value("kind").toInt(), true));
-                             painter.end();
-                             auto* item = new QListWidgetItem(QIcon(pixmap),
-                                                              QStringLiteral("%1   %2  %3").arg(s.value("name").toString(), s.value("containerName").toString(),
-                                                                                              QFileInfo(path).fileName()),
-                                                              list);
-                             const QJsonObject start = loc.value("range").toObject().value("start").toObject();
-                             item->setData(Qt::UserRole, path);
-                             item->setData(Qt::UserRole + 1, start.value("line").toInt());
-                             item->setData(Qt::UserRole + 2, start.value("character").toInt());
-                             if (list->count() >= 200)
+    connect(timer, &QTimer::timeout, dialog,
+            [lsp, input, list]()
+            {
+                lsp->request(QStringLiteral("workspace/symbol"), QJsonObject { { "query", input->text() } },
+                             [list](const QJsonValue& result, const QString&)
                              {
-                                 break;
-                             }
-                         }
-                         list->setCurrentRow(0);
-                     });
-    });
-    auto open = [this, dialog, list]() {
+                                 list->clear();
+                                 for (const QJsonValue& v : result.toArray())
+                                 {
+                                     const QJsonObject s = v.toObject();
+                                     const QJsonObject loc = s.value("location").toObject();
+                                     const QString path = c_lsp_client::path(loc.value("uri").toString());
+                                     QPixmap pixmap(32, 32);
+                                     pixmap.setDevicePixelRatio(2.0);
+                                     pixmap.fill(Qt::transparent);
+                                     QPainter painter(&pixmap);
+                                     c_icon_painter::draw_svg(
+                                         painter, QRectF(0, 0, 16, 16),
+                                         c_completion_popup::kind_icon(s.value("kind").toInt(), true));
+                                     painter.end();
+                                     auto* item = new QListWidgetItem(QIcon(pixmap),
+                                                                      QStringLiteral("%1   %2  %3")
+                                                                          .arg(s.value("name").toString(),
+                                                                               s.value("containerName").toString(),
+                                                                               QFileInfo(path).fileName()),
+                                                                      list);
+                                     const QJsonObject start = loc.value("range").toObject().value("start").toObject();
+                                     item->setData(Qt::UserRole, path);
+                                     item->setData(Qt::UserRole + 1, start.value("line").toInt());
+                                     item->setData(Qt::UserRole + 2, start.value("character").toInt());
+                                     if (list->count() >= 200)
+                                     {
+                                         break;
+                                     }
+                                 }
+                                 list->setCurrentRow(0);
+                             });
+            });
+    auto open = [this, dialog, list]()
+    {
         if (QListWidgetItem* item = list->currentItem())
         {
-            m_open(item->data(Qt::UserRole).toString(), item->data(Qt::UserRole + 1).toInt() + 1, item->data(Qt::UserRole + 2).toInt() + 1);
+            m_open(item->data(Qt::UserRole).toString(), item->data(Qt::UserRole + 1).toInt() + 1,
+                   item->data(Qt::UserRole + 2).toInt() + 1);
         }
         dialog->close();
     };
@@ -901,54 +960,69 @@ void c_code_insight::hierarchy(bool calls)
     const QString provider = calls ? QStringLiteral("callHierarchyProvider") : QStringLiteral("typeHierarchyProvider");
     if (!lsp->supports(provider))
     {
-        m_notify(tr("%1 does not support %2").arg(lsp->name(), calls ? tr("Call Hierarchy") : tr("Type Hierarchy")), false);
+        m_notify(tr("%1 does not support %2").arg(lsp->name(), calls ? tr("Call Hierarchy") : tr("Type Hierarchy")),
+                 false);
         return;
     }
-    const QString prepare = calls ? QStringLiteral("textDocument/prepareCallHierarchy") : QStringLiteral("textDocument/prepareTypeHierarchy");
-    lsp->request(prepare, position_params(editor), [this, lsp, calls](const QJsonValue& result, const QString& error) {
-        const QJsonArray roots = result.toArray();
-        if (!error.isEmpty() || roots.isEmpty())
+    const QString prepare = calls ? QStringLiteral("textDocument/prepareCallHierarchy")
+                                  : QStringLiteral("textDocument/prepareTypeHierarchy");
+    lsp->request(
+        prepare, position_params(editor),
+        [this, lsp, calls](const QJsonValue& result, const QString& error)
         {
-            m_notify(error.isEmpty() ? tr("No hierarchy for the element at the caret") : error, !error.isEmpty());
-            return;
-        }
-        const QJsonObject root = roots.first().toObject();
-        auto item_location = [](const QJsonObject& item, int depth) {
-            location_t loc;
-            loc.path = c_lsp_client::path(item.value("uri").toString());
-            read_position(item.value("selectionRange").toObject().value("start").toObject(), loc.line, loc.column);
-            loc.label = item.value("name").toString() + (item.value("detail").toString().isEmpty() ? QString() : QStringLiteral("  ") + item.value("detail").toString());
-            loc.depth = depth;
-            return loc;
-        };
-        const QString name = root.value("name").toString();
-        // Callers of / supertypes of (IntelliJ default views), one level deep plus the root.
-        const QString method = calls ? QStringLiteral("callHierarchy/incomingCalls") : QStringLiteral("typeHierarchy/supertypes");
-        lsp->request(method, QJsonObject{ { "item", root } }, [this, root, name, calls, item_location, lsp](const QJsonValue& level, const QString&) {
-            std::vector<location_t> locations{ item_location(root, 0) };
-            for (const QJsonValue& v : level.toArray())
+            const QJsonArray roots = result.toArray();
+            if (!error.isEmpty() || roots.isEmpty())
             {
-                const QJsonObject entry = v.toObject();
-                locations.push_back(item_location(calls ? entry.value("from").toObject() : entry, 1));
-            }
-            if (!calls)
-            {
-                // Subtypes as well.
-                lsp->request(QStringLiteral("typeHierarchy/subtypes"), QJsonObject{ { "item", root } },
-                             [this, locations, name, item_location](const QJsonValue& subs, const QString&) mutable {
-                                 for (const QJsonValue& v : subs.toArray())
-                                 {
-                                     location_t loc = item_location(v.toObject(), 1);
-                                     loc.label = QStringLiteral("↓ ") + loc.label;
-                                     locations.push_back(loc);
-                                 }
-                                 m_results(tr("Type hierarchy of '%1'").arg(name), locations, true);
-                             });
+                m_notify(error.isEmpty() ? tr("No hierarchy for the element at the caret") : error, !error.isEmpty());
                 return;
             }
-            m_results(tr("Callers of '%1'").arg(name), locations, true);
+            const QJsonObject root = roots.first().toObject();
+            auto item_location = [](const QJsonObject& item, int depth)
+            {
+                location_t loc;
+                loc.path = c_lsp_client::path(item.value("uri").toString());
+                read_position(item.value("selectionRange").toObject().value("start").toObject(), loc.line, loc.column);
+                loc.label =
+                    item.value("name").toString() + (item.value("detail").toString().isEmpty()
+                                                         ? QString()
+                                                         : QStringLiteral("  ") + item.value("detail").toString());
+                loc.depth = depth;
+                return loc;
+            };
+            const QString name = root.value("name").toString();
+            // Callers of / supertypes of (IntelliJ default views), one level deep plus the root.
+            const QString method =
+                calls ? QStringLiteral("callHierarchy/incomingCalls") : QStringLiteral("typeHierarchy/supertypes");
+            lsp->request(method, QJsonObject { { "item", root } },
+                         [this, root, name, calls, item_location, lsp](const QJsonValue& level, const QString&)
+                         {
+                             std::vector<location_t> locations { item_location(root, 0) };
+                             for (const QJsonValue& v : level.toArray())
+                             {
+                                 const QJsonObject entry = v.toObject();
+                                 locations.push_back(item_location(calls ? entry.value("from").toObject() : entry, 1));
+                             }
+                             if (!calls)
+                             {
+                                 // Subtypes as well.
+                                 lsp->request(QStringLiteral("typeHierarchy/subtypes"),
+                                              QJsonObject { { "item", root } },
+                                              [this, locations, name, item_location](const QJsonValue& subs,
+                                                                                     const QString&) mutable
+                                              {
+                                                  for (const QJsonValue& v : subs.toArray())
+                                                  {
+                                                      location_t loc = item_location(v.toObject(), 1);
+                                                      loc.label = QStringLiteral("↓ ") + loc.label;
+                                                      locations.push_back(loc);
+                                                  }
+                                                  m_results(tr("Type hierarchy of '%1'").arg(name), locations, true);
+                                              });
+                                 return;
+                             }
+                             m_results(tr("Callers of '%1'").arg(name), locations, true);
+                         });
         });
-    });
 }
 
 void c_code_insight::related_file()
@@ -961,8 +1035,10 @@ void c_code_insight::related_file()
     const QString path = editor->file_path();
     if (c_lsp_client* lsp = m_lsp->client_for(path); lsp && lsp->name().startsWith(QLatin1String("clangd")))
     {
-        lsp->request(QStringLiteral("textDocument/switchSourceHeader"), QJsonObject{ { "uri", c_lsp_client::uri(path) } },
-                     [this](const QJsonValue& result, const QString&) {
+        lsp->request(QStringLiteral("textDocument/switchSourceHeader"),
+                     QJsonObject { { "uri", c_lsp_client::uri(path) } },
+                     [this](const QJsonValue& result, const QString&)
+                     {
                          if (result.isString())
                          {
                              m_open(c_lsp_client::path(result.toString()), 0, 0);
@@ -998,7 +1074,8 @@ void c_code_insight::highlight_usages()
     }
     const int caret = editor->textCursor().position();
     lsp->request(QStringLiteral("textDocument/documentHighlight"), position_params(editor),
-                 [this, editor, caret](const QJsonValue& result, const QString&) {
+                 [this, editor, caret](const QJsonValue& result, const QString&)
+                 {
                      if (m_editors->current_editor() != editor || editor->textCursor().position() != caret)
                      {
                          return;
@@ -1022,13 +1099,28 @@ void c_code_insight::highlight_usages()
 
 bool c_code_insight::handle_action(const QString& id)
 {
-    static const QStringList ids = {
-        "code.completion", "code.quick_fix", "code.generate", "code.optimize_imports", "code.cleanup", "code.quick_doc",
-        "code.parameter_info", "navigate.declaration", "navigate.implementation", "navigate.type_declaration",
-        "navigate.super_method", "navigate.related", "navigate.symbol", "navigate.next_error", "navigate.prev_error",
-        "navigate.call_hierarchy", "navigate.type_hierarchy", "edit.find_usages", "refactor.rename", "refactor.this",
-        "refactor.extract", "refactor.inline"
-    };
+    static const QStringList ids = { "code.completion",
+                                     "code.quick_fix",
+                                     "code.generate",
+                                     "code.optimize_imports",
+                                     "code.cleanup",
+                                     "code.quick_doc",
+                                     "code.parameter_info",
+                                     "navigate.declaration",
+                                     "navigate.implementation",
+                                     "navigate.type_declaration",
+                                     "navigate.super_method",
+                                     "navigate.related",
+                                     "navigate.symbol",
+                                     "navigate.next_error",
+                                     "navigate.prev_error",
+                                     "navigate.call_hierarchy",
+                                     "navigate.type_hierarchy",
+                                     "edit.find_usages",
+                                     "refactor.rename",
+                                     "refactor.this",
+                                     "refactor.extract",
+                                     "refactor.inline" };
     if (!ids.contains(id))
     {
         return false;

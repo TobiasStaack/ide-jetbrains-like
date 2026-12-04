@@ -2,19 +2,18 @@
  * @file dialogs/settings_pages_vcs.cpp
  * @brief Settings › Version Control and all its child pages (as in the reference 2026.3).
  */
-#include "settings_pages_builder.h"
-#include "dialogs/settings_pages_extra.h"
-#include "dialogs/settings_dialog.h"
-#include "dialogs/settings_ui.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "core/user_prefs.h"
+#include "dialogs/settings_dialog.h"
+#include "dialogs/settings_pages_extra.h"
+#include "dialogs/settings_ui.h"
+#include "settings_pages_builder.h"
 
 #include <QDir>
-#include <QFrame>
-#include <tuple>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -25,6 +24,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <tuple>
 
 namespace ts_ide::settings_pages
 {
@@ -97,7 +97,6 @@ settings_page_options_t options_for(const binder_ptr& binder, bool project_level
 
 QWidget* make_git_page(const binder_ptr& b)
 {
-    const palette_t& pal = get_palette();
     auto* page = new QWidget();
     QVBoxLayout* v = page_layout(page);
 
@@ -106,8 +105,9 @@ QWidget* make_git_page(const binder_ptr& b)
     QWidget* browse = settings_ui::browse_field(&path, QObject::tr("Git Executable"), false, page);
     b->text(path, QStringLiteral("vcs/git_path"));
     const QString detected = vcs::detected_git();
-    path->setPlaceholderText(detected.isEmpty() ? QObject::tr("git")
-                                                : QObject::tr("Auto-detected: %1").arg(QDir::toNativeSeparators(detected)));
+    path->setPlaceholderText(detected.isEmpty()
+                                 ? QObject::tr("git")
+                                 : QObject::tr("Auto-detected: %1").arg(QDir::toNativeSeparators(detected)));
     auto* test = new QPushButton(QObject::tr("Test"), page);
     auto* row = new QWidget(page);
     auto* rh = new QHBoxLayout(row);
@@ -123,7 +123,8 @@ QWidget* make_git_page(const binder_ptr& b)
     QObject::connect(test, &QPushButton::clicked, page,
                      [path, version]()
                      {
-                         const QString git = path->text().trimmed().isEmpty() ? QStringLiteral("git") : path->text().trimmed();
+                         const QString git =
+                             path->text().trimmed().isEmpty() ? QStringLiteral("git") : path->text().trimmed();
                          const QString out = git_version(git);
                          version->setText(out.isEmpty() ? QObject::tr("✗ Errors while executing git --version")
                                                         : QObject::tr("✓ %1").arg(out));
@@ -131,8 +132,9 @@ QWidget* make_git_page(const binder_ptr& b)
                      });
     v->addWidget(indented(b->check(new QCheckBox(QObject::tr("Set this path only for the current project"), page),
                                    QStringLiteral("vcs/git_path_project"), false)));
-    v->addWidget(b->check(new QCheckBox(QObject::tr("Automatically exclude ignored directories from the analysis"), page),
-                          QStringLiteral("vcs/exclude_ignored"), false));
+    v->addWidget(
+        b->check(new QCheckBox(QObject::tr("Automatically exclude ignored directories from the analysis"), page),
+                 QStringLiteral("vcs/exclude_ignored"), false));
 
     // Commit.
     v->addWidget(settings_ui::titled_separator(QObject::tr("Commit"), page));
@@ -152,14 +154,24 @@ QWidget* make_git_page(const binder_ptr& b)
     v->addWidget(line(page, QString(), { large, large_mb, new QLabel(QObject::tr("MB")) }));
     QObject::connect(large, &QCheckBox::toggled, large_mb, &QWidget::setEnabled);
     large_mb->setEnabled(large->isChecked());
-    v->addWidget(b->check(new QCheckBox(QObject::tr("Warn when committing files with names that might cause issues on other systems"), page),
-                          QStringLiteral("vcs/warn_names"), true));
-    v->addWidget(b->check(new QCheckBox(QObject::tr("Add the 'cherry-picked from <hash>' suffix when picking commits pushed to protected branches"), page),
-                          QStringLiteral("vcs/cherry_suffix"), true));
+    v->addWidget(b->check(
+        new QCheckBox(QObject::tr("Warn when committing files with names that might cause issues on other systems"),
+                      page),
+        QStringLiteral("vcs/warn_names"), true));
+    v->addWidget(b->check(
+        new QCheckBox(
+            QObject::tr("Add the 'cherry-picked from <hash>' suffix when picking commits pushed to protected branches"),
+            page),
+        QStringLiteral("vcs/cherry_suffix"), true));
     auto* gpg = new QPushButton(QObject::tr("Configure GPG Key..."), page);
     gpg->setEnabled(false);
     auto* gpg_note = new QLabel(QObject::tr("Commits signing with GPG key is not configured"));
-    gpg_note->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+    on_theme_changed(gpg_note,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         gpg_note->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
+                     });
     v->addWidget(line(page, QString(), { gpg, gpg_note }));
 
     // Push.
@@ -169,13 +181,15 @@ QWidget* make_git_page(const binder_ptr& b)
     auto* show_push = b->check(new QCheckBox(QObject::tr("Show Push dialog for Commit and Push"), page),
                                QStringLiteral("vcs/show_push_dialog"), true);
     v->addWidget(show_push);
-    auto* only_protected = b->check(new QCheckBox(QObject::tr("Show Push dialog only when committing to protected branches"), page),
-                                    QStringLiteral("vcs/push_dialog_protected_only"), false);
+    auto* only_protected =
+        b->check(new QCheckBox(QObject::tr("Show Push dialog only when committing to protected branches"), page),
+                 QStringLiteral("vcs/push_dialog_protected_only"), false);
     v->addWidget(indented(only_protected));
     QObject::connect(show_push, &QCheckBox::toggled, only_protected, &QWidget::setEnabled);
     only_protected->setEnabled(show_push->isChecked());
     QLineEdit* protected_branches = nullptr;
-    QWidget* protected_field = settings_ui::expandable_field(&protected_branches, QObject::tr("Protected Branches"), page);
+    QWidget* protected_field =
+        settings_ui::expandable_field(&protected_branches, QObject::tr("Protected Branches"), page);
     b->text(protected_branches, QStringLiteral("vcs/protected_branches"), QStringLiteral("master;main"));
     auto* prow = new QWidget(page);
     auto* ph = new QHBoxLayout(prow);
@@ -184,9 +198,9 @@ QWidget* make_git_page(const binder_ptr& b)
     ph->addWidget(protected_field, 1);
     v->addWidget(prow);
     QCheckBox* github_rules = nullptr;
-    QWidget* gh = settings_ui::checkbox_with_comment(QObject::tr("Load branch protection rules from GitHub"),
-                                                     QObject::tr("GitHub rules are added to the local rules and synced on every fetch"),
-                                                     &github_rules, page);
+    QWidget* gh = settings_ui::checkbox_with_comment(
+        QObject::tr("Load branch protection rules from GitHub"),
+        QObject::tr("GitHub rules are added to the local rules and synced on every fetch"), &github_rules, page);
     b->check(github_rules, QStringLiteral("vcs/github_rules"), true);
     gh->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
     v->addWidget(gh);
@@ -305,7 +319,8 @@ QWidget* make_commit_page(const binder_ptr& b)
     p.check(QObject::tr("Reformat code"), QStringLiteral("commit/reformat"), false, 1);
     p.check(QObject::tr("Rearrange code"), QStringLiteral("commit/rearrange"), false, 1);
     p.check(QObject::tr("Optimize imports"), QStringLiteral("commit/optimize_imports"), false, 1);
-    p.check(QObject::tr("Cleanup"), QStringLiteral("commit/cleanup"), false, 1, {}, { p.link(QObject::tr("Choose profile")) });
+    p.check(QObject::tr("Cleanup"), QStringLiteral("commit/cleanup"), false, 1, {},
+            { p.link(QObject::tr("Choose profile")) });
     p.check(QObject::tr("Apply Ruff fixes"), QStringLiteral("commit/ruff"), false, 1);
     p.check(QObject::tr("Update copyright"), QStringLiteral("commit/copyright"), false, 1);
     p.check(QObject::tr("Run rustfmt"), QStringLiteral("commit/rustfmt"), false, 1);
@@ -313,19 +328,21 @@ QWidget* make_commit_page(const binder_ptr& b)
     p.section(QObject::tr("Advanced Commit Checks"));
     p.check(QObject::tr("Analyze code"), QStringLiteral("commit/analyze"), false, 1, {},
             { p.link(QObject::tr("Choose profile")) });
-    p.check(QObject::tr("Check TODO"), QStringLiteral("commit/check_todo"), true, 1, {}, { p.link(QObject::tr("Configure")) });
+    p.check(QObject::tr("Check TODO"), QStringLiteral("commit/check_todo"), true, 1, {},
+            { p.link(QObject::tr("Configure")) });
     p.check(QObject::tr("Run Configuration"), QStringLiteral("commit/run_configuration"), false, 1, {},
             { p.link(QObject::tr("Choose configuration")) });
     auto* sep = new QFrame(p.page());
     sep->setFrameShape(QFrame::HLine);
-    sep->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().separator.name()));
+    on_theme_changed(sep,
+                     [=]() { sep->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().separator.name())); });
     auto* sep_row = new QWidget(p.page());
     auto* sep_h = new QHBoxLayout(sep_row);
     sep_h->setContentsMargins(c_page_builder::k_step, 4, 0, 4);
     sep_h->addWidget(sep);
     v->addWidget(sep_row);
-    p.check(QObject::tr("Run advanced checks after a commit is done"), QStringLiteral("commit/checks_after_commit"), true, 1,
-            QObject::tr("Failed checks will not prevent a commit"));
+    p.check(QObject::tr("Run advanced checks after a commit is done"), QStringLiteral("commit/checks_after_commit"),
+            true, 1, QObject::tr("Failed checks will not prevent a commit"));
     return p.finish();
 }
 
@@ -342,7 +359,8 @@ QWidget* make_confirmation_page(const binder_ptr& b)
     outside->setEnabled(false);
     p.line(QObject::tr("When files are created:"), { created, outside }, 1);
     p.combo(QObject::tr("When files are deleted:"), { QObject::tr("Ask") }, QStringLiteral("vcs/confirm_delete"), 1);
-    auto* update = b->check(new QCheckBox(QObject::tr("Update"), p.page()), QStringLiteral("vcs/show_update_options"), true);
+    auto* update =
+        b->check(new QCheckBox(QObject::tr("Update"), p.page()), QStringLiteral("vcs/show_update_options"), true);
     p.line(QObject::tr("Show options before:"), { update }, 1);
     p.check(QObject::tr("Ask to unlock files set to read-only if you attempt to edit them"),
             QStringLiteral("vcs/ask_unlock_readonly"), true, 1, QObject::tr("Applicable to Perforce"));
@@ -350,8 +368,8 @@ QWidget* make_confirmation_page(const binder_ptr& b)
             QObject::tr("Applicable to Git"));
 
     p.section(QObject::tr("Changes"));
-    p.check_number(QObject::tr("Check for conflicts with the server every"), QStringLiteral("vcs/check_conflicts"), false,
-                   QStringLiteral("vcs/check_conflicts_minutes"), 60, QObject::tr("minutes"), 1);
+    p.check_number(QObject::tr("Check for conflicts with the server every"), QStringLiteral("vcs/check_conflicts"),
+                   false, QStringLiteral("vcs/check_conflicts_minutes"), 60, QObject::tr("minutes"), 1);
     p.check_number(QObject::tr("Highlight files changed in the last"), QStringLiteral("vcs/highlight_recent"), false,
                    QStringLiteral("vcs/highlight_recent_days"), 31, QObject::tr("days"), 1,
                    QObject::tr("Modified files will be highlighted in the external stack trace and while debugging."));
@@ -360,14 +378,16 @@ QWidget* make_confirmation_page(const binder_ptr& b)
 
     p.layout()->addSpacing(10);
     p.combo(QObject::tr("When patch is created:"), { QObject::tr("Ask") }, QStringLiteral("vcs/patch_created"));
-    p.check(QObject::tr("Restore workspace when switching branches"), QStringLiteral("vcs/restore_workspace"), true, 0,
-            QObject::tr("A workspace is a set of opened files, the current run configuration and breakpoints associated "
-                        "with a branch."));
+    p.check(
+        QObject::tr("Restore workspace when switching branches"), QStringLiteral("vcs/restore_workspace"), true, 0,
+        QObject::tr("A workspace is a set of opened files, the current run configuration and breakpoints associated "
+                    "with a branch."));
     p.check_number(QObject::tr("Limit history to"), QStringLiteral("vcs/limit_history"), true,
                    QStringLiteral("vcs/limit_history_rows"), 1000, QObject::tr("rows"));
 
     p.section(QObject::tr("Gutter"));
-    QCheckBox* gutter = p.check(QObject::tr("Highlight modified lines in the gutter"), QStringLiteral("vcs/gutter"), true, 1);
+    QCheckBox* gutter =
+        p.check(QObject::tr("Highlight modified lines in the gutter"), QStringLiteral("vcs/gutter"), true, 1);
     QCheckBox* stripe = p.check(QObject::tr("Highlight modified lines in error stripe on the scrollbar"),
                                 QStringLiteral("vcs/gutter_stripe"), true, 2);
     QCheckBox* ws = p.check(QObject::tr("Highlight lines with whitespace-only modifications with a different color"),
@@ -429,8 +449,9 @@ QWidget* make_mappings_page(const binder_ptr& b, const QString& project_root)
     {
         new QTreeWidgetItem(tree, { QDir::toNativeSeparators(project_root), QStringLiteral("Git") });
     }
-    p.comment(QObject::tr("<Project> - Content roots of all modules, all immediate descendants of project base directory, "
-                          "and .idea directory contents"));
+    p.comment(
+        QObject::tr("<Project> - Content roots of all modules, all immediate descendants of project base directory, "
+                    "and .idea directory contents"));
     p.check(QObject::tr("Enable automatic mapping detection"), QStringLiteral("vcs/auto_mapping"), true);
     return p.page();
 }
@@ -470,9 +491,8 @@ QWidget* make_file_status_colors_page(const binder_ptr& b)
     list->setFixedWidth(252);
     for (const auto& s : statuses)
     {
-        auto* item = new QListWidgetItem(QString(s.customized ? QStringLiteral("* ") : QStringLiteral("   ")) +
-                                             QObject::tr(s.name),
-                                         list);
+        auto* item = new QListWidgetItem(
+            QString(s.customized ? QStringLiteral("* ") : QStringLiteral("   ")) + QObject::tr(s.name), list);
         if (*s.color)
         {
             item->setForeground(QColor(QString::fromLatin1(s.color)));
@@ -491,8 +511,9 @@ QWidget* make_file_status_colors_page(const binder_ptr& b)
 QWidget* make_issue_navigation_page(const binder_ptr& b)
 {
     c_page_builder p(b);
-    p.text(QObject::tr("TS IDE will search for the specified patterns in check-in comments and link them to issues in your "
-                       "issue tracker"));
+    p.text(QObject::tr(
+        "TS IDE will search for the specified patterns in check-in comments and link them to issues in your "
+        "issue tracker"));
     p.table({ QObject::tr("Issue"), QObject::tr("Link") }, QObject::tr("No patterns configured"),
             { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("✎") });
     return p.page();
@@ -513,8 +534,9 @@ QWidget* make_log_page(const binder_ptr& b)
     const auto preview = [&p, &b](const QString& key, bool fallback, int location)
     {
         QCheckBox* box = p.check(QObject::tr("Show the diff preview panel"), key, fallback, 1);
-        std::vector<QRadioButton*> radios = p.radios(QObject::tr("Location:"), { QObject::tr("Bottom"), QObject::tr("Right") },
-                                                     key + QStringLiteral("_location"), location, 2);
+        std::vector<QRadioButton*> radios =
+            p.radios(QObject::tr("Location:"), { QObject::tr("Bottom"), QObject::tr("Right") },
+                     key + QStringLiteral("_location"), location, 2);
         QWidget* row = radios.front()->parentWidget();
         const auto sync = [box, row]() { row->setEnabled(box->isChecked()); };
         sync();
@@ -522,15 +544,17 @@ QWidget* make_log_page(const binder_ptr& b)
         Q_UNUSED(b);
     };
     p.section(QObject::tr("View Options"));
-    p.check(QObject::tr("Show only the first reference for a commit in the table"), QStringLiteral("log/first_ref"), true, 1);
+    p.check(QObject::tr("Show only the first reference for a commit in the table"), QStringLiteral("log/first_ref"),
+            true, 1);
     p.check(QObject::tr("Show tag names in the table"), QStringLiteral("log/tag_names"), false, 1);
     p.check(QObject::tr("Show the time when the change was committed rather than authored"),
             QStringLiteral("log/commit_time"), false, 1);
     p.check(QObject::tr("Show references on the left of commit message"), QStringLiteral("log/refs_left"), false, 1);
-    p.check(QObject::tr("Display changes to each merged commit separately"), QStringLiteral("log/merge_separately"), false,
-            1);
-    p.check_number(QObject::tr("Show the issue preview on hover over an issue id in"), QStringLiteral("log/issue_preview"),
-                   true, QStringLiteral("log/issue_preview_ms"), 500, QObject::tr("ms"), 1);
+    p.check(QObject::tr("Display changes to each merged commit separately"), QStringLiteral("log/merge_separately"),
+            false, 1);
+    p.check_number(QObject::tr("Show the issue preview on hover over an issue id in"),
+                   QStringLiteral("log/issue_preview"), true, QStringLiteral("log/issue_preview_ms"), 500,
+                   QObject::tr("ms"), 1);
     preview(QStringLiteral("log/diff_preview"), false, 0);
     columns(QStringLiteral("log/column_"));
     p.section(QObject::tr("Indexing"));
@@ -547,7 +571,8 @@ QWidget* make_log_page(const binder_ptr& b)
 QWidget* make_shelf_page(const binder_ptr& b, const QString& project_root)
 {
     c_page_builder p(b);
-    p.check(QObject::tr("Remove successfully applied files from the shelf"), QStringLiteral("shelf/remove_applied"), false);
+    p.check(QObject::tr("Remove successfully applied files from the shelf"), QStringLiteral("shelf/remove_applied"),
+            false);
     p.check(QObject::tr("Shelve base revisions of files under distributed version control systems"),
             QStringLiteral("shelf/base_revisions"), true, 0,
             QObject::tr("The base content of files larger than 500K will not be stored"));
@@ -562,11 +587,15 @@ QWidget* make_accounts_page(const binder_ptr& b, const std::function<void(c_page
     c_page_builder p(b);
     QTreeWidget* accounts = p.table({}, QObject::tr("No accounts added"),
                                     { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("✓") });
-    auto* add = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>"
-                                          " <span style=\"color:%3;\">(Alt+Insert)</span>")
-                               .arg(get_palette().link.name(), QObject::tr("Add account..."),
-                                    get_palette().text_muted.name()),
-                           accounts->viewport());
+    auto* add = new QLabel(accounts->viewport());
+    on_theme_changed(add,
+                     [=]()
+                     {
+                         add->setText(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>"
+                                                     " <span style=\"color:%3;\">(Alt+Insert)</span>")
+                                          .arg(get_palette().link.name(), QObject::tr("Add account..."),
+                                               get_palette().text_muted.name()));
+                     });
     add->setAlignment(Qt::AlignCenter);
     add->adjustSize();
     auto* relay_parent = accounts->viewport();
@@ -597,8 +626,8 @@ QWidget* make_perforce_page(const binder_ptr& b)
 {
     c_page_builder p(b);
     p.check(QObject::tr("Perforce is online"), QStringLiteral("p4/online"), true);
-    p.check(QObject::tr("Switch to offline mode automatically if Perforce is unavailable"), QStringLiteral("p4/auto_offline"),
-            false);
+    p.check(QObject::tr("Switch to offline mode automatically if Perforce is unavailable"),
+            QStringLiteral("p4/auto_offline"), false);
     p.section(QObject::tr("Config Settings"));
     // TODO: charset items besides the captured value "none" were not captured.
     p.combo(QObject::tr("Charset:"), { QObject::tr("none") }, QStringLiteral("p4/charset"), 1);
@@ -629,7 +658,8 @@ QWidget* make_perforce_page(const binder_ptr& b)
     p.comment(QObject::tr("P4IGNORE environment variable is not set"), 2);
     p.line(QString(), { ignore[1] }, 1);
     QLineEdit* ignore_edit = nullptr;
-    QWidget* ignore_field = settings_ui::browse_field(&ignore_edit, QObject::tr("Path to ignore file"), false, p.page());
+    QWidget* ignore_field =
+        settings_ui::browse_field(&ignore_edit, QObject::tr("Path to ignore file"), false, p.page());
     b->text(ignore_edit, QStringLiteral("p4/ignore_file"));
     ignore_edit->setPlaceholderText(QStringLiteral(".p4ignore"));
     QWidget* ignore_row = p.line(QObject::tr("Path to ignore file:"), { ignore_field }, 2, false);
@@ -678,8 +708,8 @@ void register_vcs_pages(c_settings_dialog* dialog, const QString& project_root)
     group.description = QObject::tr("Configure the settings related to version control used in your project");
     dialog->register_page(vc, nullptr, group);
 
-    const auto add = [&](const QString& title, const std::function<QWidget*(const binder_ptr&)>& make, bool project_level,
-                         QStringList keywords = {})
+    const auto add = [&](const QString& title, const std::function<QWidget*(const binder_ptr&)>& make,
+                         bool project_level, QStringList keywords = {})
     {
         auto binder = std::make_shared<c_settings_binder>();
         dialog->register_page(vc + sep + title, make(binder), options_for(binder, project_level, std::move(keywords)));
@@ -688,7 +718,8 @@ void register_vcs_pages(c_settings_dialog* dialog, const QString& project_root)
     add(QObject::tr("Commit"), [](const binder_ptr& b) { return make_commit_page(b); }, true,
         { QObject::tr("todo"), QObject::tr("reformat") });
     add(QObject::tr("Confirmation"), [](const binder_ptr& b) { return make_confirmation_page(b); }, true);
-    add(QObject::tr("Directory Mappings"),
+    add(
+        QObject::tr("Directory Mappings"),
         [project_root](const binder_ptr& b) { return make_mappings_page(b, project_root); }, true);
     add(QObject::tr("File Status Colors"), [](const binder_ptr& b) { return make_file_status_colors_page(b); }, false);
     add(QObject::tr("Issue Navigation"), [](const binder_ptr& b) { return make_issue_navigation_page(b); }, true);
@@ -696,7 +727,8 @@ void register_vcs_pages(c_settings_dialog* dialog, const QString& project_root)
     add(QObject::tr("Shelf"), [project_root](const binder_ptr& b) { return make_shelf_page(b, project_root); }, true);
     add(QStringLiteral("Git"), [](const binder_ptr& b) { return make_git_page(b); }, true,
         { QStringLiteral("git"), QObject::tr("push"), QObject::tr("rebase") });
-    add(QStringLiteral("GitHub"),
+    add(
+        QStringLiteral("GitHub"),
         [](const binder_ptr& b)
         {
             return make_accounts_page(b,
@@ -708,24 +740,26 @@ void register_vcs_pages(c_settings_dialog* dialog, const QString& project_root)
                                                   QStringLiteral("github/mark_viewed"), false);
                                           p.check(QObject::tr("Enable unread markers on Pull Requests in the list"),
                                                   QStringLiteral("github/unread_markers"), true);
-                                          p.number(QObject::tr("Connection timeout:"), QStringLiteral("github/timeout"), 5,
-                                                   QObject::tr("seconds"))
+                                          p.number(QObject::tr("Connection timeout:"), QStringLiteral("github/timeout"),
+                                                   5, QObject::tr("seconds"))
                                               ->setFixedWidth(42);
                                       });
         },
         true);
-    add(QStringLiteral("GitLab"),
+    add(
+        QStringLiteral("GitLab"),
         [](const binder_ptr& b)
         {
-            return make_accounts_page(b,
-                                      [](c_page_builder& p)
-                                      {
-                                          p.check(QObject::tr("Automatically mark opened files as viewed"),
-                                                  QStringLiteral("gitlab/mark_viewed"), false);
-                                          p.check(QObject::tr("Clone using SSH"), QStringLiteral("gitlab/clone_ssh"), false);
-                                          // TODO: content of the collapsed section was not captured.
-                                          p.section(QStringLiteral("›  ") + QObject::tr("Custom Server OAuth Applications"));
-                                      });
+            return make_accounts_page(
+                b,
+                [](c_page_builder& p)
+                {
+                    p.check(QObject::tr("Automatically mark opened files as viewed"),
+                            QStringLiteral("gitlab/mark_viewed"), false);
+                    p.check(QObject::tr("Clone using SSH"), QStringLiteral("gitlab/clone_ssh"), false);
+                    // TODO: content of the collapsed section was not captured.
+                    p.section(QStringLiteral("›  ") + QObject::tr("Custom Server OAuth Applications"));
+                });
         },
         true);
     add(QStringLiteral("Perforce"), [](const binder_ptr& b) { return make_perforce_page(b); }, true);

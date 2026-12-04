@@ -107,7 +107,6 @@ public:
 
 c_projects_panel::c_projects_panel(QWidget* parent) : QWidget(parent)
 {
-    const palette_t& pal = get_palette();
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -158,8 +157,14 @@ c_projects_panel::c_projects_panel(QWidget* parent) : QWidget(parent)
     m_search->setPlaceholderText(QStringLiteral("Search projects"));
     m_search->setFrame(false);
     m_search->setFixedHeight(k_search_height);
-    m_search->setStyleSheet(
-        QStringLiteral("QLineEdit { background: transparent; border: none; color: %1; }").arg(pal.text.name()));
+    on_theme_changed(
+        m_search,
+        [=]()
+        {
+            const palette_t& pal = get_palette();
+            m_search->setStyleSheet(
+                QStringLiteral("QLineEdit { background: transparent; border: none; color: %1; }").arg(pal.text.name()));
+        });
     search_row->addWidget(m_search);
     root->addLayout(search_row);
     connect(m_search, &QLineEdit::textChanged, this, &c_projects_panel::filter);

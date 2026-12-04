@@ -3,14 +3,15 @@
  * @brief Implementation of ide_settings_t and c_settings_dialog (reference "Settings" chrome).
  */
 #include "dialogs/settings_dialog.h"
-#include "dialogs/cpp_settings_pages.h"
-#include "dialogs/settings_pages_editor.h"
-#include "dialogs/settings_ui.h"
-#include "dialogs/settings_pages_extra.h"
-#include "dialogs/settings_pages_appearance.h"
 #include "cmake/cmake_settings_pages.h"
+#include "core/icon_painter.h"
 #include "core/menu_model.h"
 #include "core/theme.h"
+#include "dialogs/cpp_settings_pages.h"
+#include "dialogs/settings_pages_appearance.h"
+#include "dialogs/settings_pages_editor.h"
+#include "dialogs/settings_pages_extra.h"
+#include "dialogs/settings_ui.h"
 
 #include <QAbstractSpinBox>
 #include <QCheckBox>
@@ -18,6 +19,7 @@
 #include <QCursor>
 #include <QDesktopServices>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -27,22 +29,19 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
-#include <QProcess>
 #include <QPushButton>
-#include <QToolTip>
-#include <QCursor>
 #include <QRadioButton>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSpinBox>
 #include <QSplitter>
-#include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QTextDocument>
 #include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -53,12 +52,12 @@ namespace ts_ide
 namespace
 {
 
-constexpr int k_role_record = Qt::UserRole;          ///< Index into m_records (-1 = none yet).
-constexpr int k_role_project = Qt::UserRole + 1;     ///< Project-level node.
-constexpr int k_role_modified = Qt::UserRole + 2;    ///< Modified page.
-constexpr int k_role_match = Qt::UserRole + 3;       ///< Search text to highlight in the label.
-constexpr int k_tree_row_height = 25;                ///< Tree row height.
-const QColor k_search_hit(0x5f, 0x55, 0x22);         ///< Search match background (dark theme).
+constexpr int k_role_record = Qt::UserRole;       ///< Index into m_records (-1 = none yet).
+constexpr int k_role_project = Qt::UserRole + 1;  ///< Project-level node.
+constexpr int k_role_modified = Qt::UserRole + 2; ///< Modified page.
+constexpr int k_role_match = Qt::UserRole + 3;    ///< Search text to highlight in the label.
+constexpr int k_tree_row_height = 25;             ///< Tree row height.
+const QColor k_search_hit(0x5f, 0x55, 0x22);      ///< Search match background (dark theme).
 
 /**
  * @brief Converts a project root into a QSettings-safe key.
@@ -95,6 +94,17 @@ QPixmap project_icon_pixmap(const QColor& color, qreal dpr)
     QPainter p(&pm);
     paint_project_icon(p, QRectF(0, 0, 16, 16), color);
     return pm;
+}
+
+/**
+ * @brief Builds the rich text of the page breadcrumb.
+ * @param path Escaped tree path of the page.
+ * @return Rich text with muted separators.
+ */
+QString breadcrumb_html(const QStringList& path)
+{
+    return path.join(QStringLiteral("<span style=\"color:%1; font-weight:400;\">&nbsp;&nbsp;›&nbsp;&nbsp;</span>")
+                         .arg(get_palette().text_muted.name()));
 }
 
 /**
@@ -189,7 +199,8 @@ public:
             }
         }
         p->setPen(modified ? pal.link : pal.text);
-        p->drawText(text_rect, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(text, Qt::ElideRight, text_rect.width()));
+        p->drawText(text_rect, Qt::AlignVCenter | Qt::AlignLeft,
+                    fm.elidedText(text, Qt::ElideRight, text_rect.width()));
 
         if (index.data(k_role_project).toBool())
         {
@@ -220,10 +231,14 @@ public:
         setFocusPolicy(Qt::StrongFocus);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         // Row backgrounds are painted in drawRow(); keep the style from painting its own highlight.
-        QPalette pal = palette();
-        pal.setColor(QPalette::Highlight, Qt::transparent);
-        pal.setColor(QPalette::HighlightedText, get_palette().text);
-        setPalette(pal);
+        on_theme_changed(this,
+                         [this]()
+                         {
+                             QPalette pal = palette();
+                             pal.setColor(QPalette::Highlight, Qt::transparent);
+                             pal.setColor(QPalette::HighlightedText, get_palette().text);
+                             setPalette(pal);
+                         });
     }
 
 protected:
@@ -305,19 +320,38 @@ private:
 };
 
 /**
- * @brief Runs "<tool> --version" synchronously and returns the first output line.
+ * @brief Page scroll area with cached size hints.
+ *
+ * The page stack asks every page for its size hints on each page switch; a scroll area computes them from its
+ * scroll bars through the style sheet, which made switching cost grow with the number of visited pages.
  */
-QString tool_version(const QString& program, const QStringList& args)
+class c_page_scroll_area : public QScrollArea
 {
-    QProcess process;
-    process.setProcessChannelMode(QProcess::MergedChannels);
-    process.start(program, args);
-    if (!process.waitForFinished(3000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+public:
+    using QScrollArea::QScrollArea;
+
+    QSize sizeHint() const override
     {
-        return QObject::tr("not found");
+        if (!m_size_hint.isValid())
+        {
+            m_size_hint = QScrollArea::sizeHint();
+        }
+        return m_size_hint;
     }
-    return QString::fromUtf8(process.readAll()).section(QLatin1Char('\n'), 0, 0).trimmed();
-}
+
+    QSize minimumSizeHint() const override
+    {
+        if (!m_minimum_size_hint.isValid())
+        {
+            m_minimum_size_hint = QScrollArea::minimumSizeHint();
+        }
+        return m_minimum_size_hint;
+    }
+
+private:
+    mutable QSize m_size_hint;         ///< First computed size hint.
+    mutable QSize m_minimum_size_hint; ///< First computed minimum size hint.
+};
 
 /**
  * @brief Creates a page with a reference form layout.
@@ -354,7 +388,8 @@ QList<QWidget*> value_widgets(QWidget* page)
         }
         else if (auto* edit = qobject_cast<QLineEdit*>(w))
         {
-            if (!qobject_cast<QComboBox*>(edit->parentWidget()) && !qobject_cast<QAbstractSpinBox*>(edit->parentWidget()))
+            if (!qobject_cast<QComboBox*>(edit->parentWidget()) &&
+                !qobject_cast<QAbstractSpinBox*>(edit->parentWidget()))
             {
                 out << w;
             }
@@ -525,21 +560,27 @@ namespace
 c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QString& project_root, QWidget* parent)
     : QDialog(parent), m_root(project_root)
 {
-    const palette_t& pal = get_palette();
     setWindowTitle(tr("Settings"));
     setSizeGripEnabled(true);
     resize(980, 700);
     setFont(ui_font()); // reference: 13 px UI font everywhere in the dialog
     // reference form controls: 28 px combos / fields with a 4 px rounded #40434A border, 16 px check boxes.
-    setStyleSheet(QStringLiteral("QDialog { background: %1; }"
-                                 "QDialog QComboBox, QDialog QSpinBox { min-height: 20px; border: 1px solid #40434A;"
-                                 " border-radius: 4px; padding: 3px 8px; }"
-                                 "QDialog QComboBox:focus, QDialog QSpinBox:focus { border-color: %2; }"
-                                 // Editors embedded in tree rows (24 px) must not exceed the row height.
-                                 "QDialog QAbstractItemView QSpinBox, QDialog QAbstractItemView QLineEdit"
-                                 " { min-height: 0px; padding: 0px 4px; }"
-                                 "QDialog QCheckBox::indicator { width: 16px; height: 16px; border-radius: 3px; }")
-                      .arg(pal.window_bg.name(), pal.accent.name()));
+    on_theme_changed(
+        this,
+        [=]()
+        {
+            const palette_t& pal = get_palette();
+            setStyleSheet(
+                QStringLiteral("QDialog { background: %1; }"
+                               "QDialog QComboBox, QDialog QSpinBox { min-height: 20px; border: 1px solid #40434A;"
+                               " border-radius: 4px; padding: 3px 8px; }"
+                               "QDialog QComboBox:focus, QDialog QSpinBox:focus { border-color: %2; }"
+                               // Editors embedded in tree rows (24 px) must not exceed the row height.
+                               "QDialog QAbstractItemView QSpinBox, QDialog QAbstractItemView QLineEdit"
+                               " { min-height: 0px; padding: 0px 4px; }"
+                               "QDialog QCheckBox::indicator { width: 16px; height: 16px; border-radius: 3px; }")
+                    .arg(pal.window_bg.name(), pal.accent.name()));
+        });
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -547,7 +588,13 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     auto* splitter = new QSplitter(this);
     splitter->setHandleWidth(1);
     splitter->setChildrenCollapsible(false);
-    splitter->setStyleSheet(QStringLiteral("QSplitter::handle { background: %1; }").arg(pal.separator.name()));
+    on_theme_changed(splitter,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         splitter->setStyleSheet(
+                             QStringLiteral("QSplitter::handle { background: %1; }").arg(pal.separator.name()));
+                     });
     root->addWidget(splitter, 1);
 
     // --- Left: search + tree ---
@@ -558,21 +605,30 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     m_search = new QLineEdit(left);
     m_search->setClearButtonEnabled(true);
     m_search->setFixedHeight(28);
-    {
-        QPixmap pm(QSize(16, 16) * devicePixelRatioF());
-        pm.setDevicePixelRatio(devicePixelRatioF());
-        pm.fill(Qt::transparent);
-        QPainter p(&pm);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QPen(pal.text_muted, 1.3));
-        p.drawEllipse(QRectF(3, 3, 7.5, 7.5));
-        p.drawLine(QPointF(9.5, 9.5), QPointF(13, 13));
-        p.end();
-        m_search->addAction(QIcon(pm), QLineEdit::LeadingPosition);
-    }
+    m_search->addAction(c_icon_painter::themed_icon(
+                            [dpr = devicePixelRatioF()]()
+                            {
+                                QPixmap pm(QSize(16, 16) * dpr);
+                                pm.setDevicePixelRatio(dpr);
+                                pm.fill(Qt::transparent);
+                                QPainter p(&pm);
+                                p.setRenderHint(QPainter::Antialiasing);
+                                p.setPen(QPen(get_palette().text_muted, 1.3));
+                                p.drawEllipse(QRectF(3, 3, 7.5, 7.5));
+                                p.drawLine(QPointF(9.5, 9.5), QPointF(13, 13));
+                                p.end();
+                                return QIcon(pm);
+                            }),
+                        QLineEdit::LeadingPosition);
     left_layout->addWidget(m_search);
     m_tree = new c_settings_tree(left);
-    m_tree->setStyleSheet(QStringLiteral("QTreeView { background: %1; border: none; }").arg(pal.window_bg.name()));
+    on_theme_changed(m_tree,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_tree->setStyleSheet(
+                             QStringLiteral("QTreeView { background: %1; border: none; }").arg(pal.window_bg.name()));
+                     });
     left_layout->addWidget(m_tree, 1);
 
     // --- Right: header + pages ---
@@ -587,15 +643,25 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     QFont bold = m_breadcrumb->font();
     bold.setWeight(QFont::DemiBold);
     m_breadcrumb->setFont(bold);
+    // The separators of the breadcrumb carry a palette colour.
+    connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, m_breadcrumb,
+            [this]() { m_breadcrumb->setText(breadcrumb_html(m_breadcrumb->property("ts_path").toStringList())); });
     header->addWidget(m_breadcrumb);
     m_project_icon = new QLabel(right);
-    m_project_icon->setPixmap(project_icon_pixmap(pal.text_muted, devicePixelRatioF()));
+    on_theme_changed(
+        m_project_icon,
+        [this]() { m_project_icon->setPixmap(project_icon_pixmap(get_palette().text_muted, devicePixelRatioF())); });
     m_project_icon->setToolTip(tr("This setting applies to the current project only"));
     header->addWidget(m_project_icon);
     header->addSpacing(6);
-    m_revert = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
-                              .arg(pal.link.name(), tr("Revert changes")),
-                          right);
+    m_revert = new QLabel(right);
+    on_theme_changed(m_revert,
+                     [this]()
+                     {
+                         m_revert->setText(
+                             QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
+                                 .arg(get_palette().link.name(), tr("Revert changes")));
+                     });
     m_revert->setCursor(Qt::PointingHandCursor);
     m_revert->setVisible(false);
     header->addWidget(m_revert);
@@ -603,7 +669,8 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     auto make_arrow = [&](bool left_arrow, const QString& tip)
     {
         auto* button = new QToolButton(right);
-        button->setIcon(arrow_icon(left_arrow, pal.icon));
+        button->setIcon(
+            c_icon_painter::themed_icon([left_arrow]() { return arrow_icon(left_arrow, get_palette().icon); }));
         button->setToolTip(tip);
         button->setAutoRaise(true);
         button->setFixedSize(24, 24);
@@ -614,7 +681,11 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     m_back = make_arrow(true, tr("Back (Ctrl+Alt+Left)"));
     m_forward = make_arrow(false, tr("Forward (Ctrl+Alt+Right)"));
     right_layout->addLayout(header);
-    m_pages = new QStackedWidget(right);
+    // Pages share one grid cell and are switched by hiding / showing them: QStackedWidget toggles updatesEnabled
+    // on the whole stack on every switch, which walks every widget of every page.
+    m_pages = new QWidget(right);
+    auto* pages_layout = new QGridLayout(m_pages);
+    pages_layout->setContentsMargins(0, 0, 0, 0);
     right_layout->addWidget(m_pages, 1);
     splitter->addWidget(left);
     splitter->addWidget(right);
@@ -641,50 +712,6 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
            "Run › Edit Configurations… (stored in .tside/run_configurations.json)."),
         build_page));
 
-    auto* toolchains = new QTreeWidget();
-    toolchains->setColumnCount(3);
-    toolchains->setHeaderLabels({ tr("Language"), tr("Tool"), tr("Version") });
-    toolchains->header()->setSectionResizeMode(2, QHeaderView::Stretch);
-    toolchains->setRootIsDecorated(false);
-    toolchains->setFrameShape(QFrame::NoFrame);
-    const struct
-    {
-        const char* language;
-        const char* tool;
-        const char* arg;
-    } tools[] = { { "C", "gcc", "--version" },
-                  { "C++", "g++", "--version" },
-                  { "C/C++", "clang", "--version" },
-                  { "C/C++", "cmake", "--version" },
-                  { "C/C++", "make", "--version" },
-                  { "C/C++", "meson", "--version" },
-                  { "Java", "java", "-version" },
-                  { "Java", "javac", "-version" },
-                  { "Java", "mvn", "-v" },
-                  { "Java", "gradle", "-v" },
-                  { "Kotlin", "kotlinc", "-version" },
-                  { "Python", "python3", "--version" },
-                  { "Python", "pip3", "--version" },
-                  { "JavaScript", "node", "--version" },
-                  { "JavaScript", "npm", "--version" },
-                  { "TypeScript", "npx", "--version" },
-                  { "Go", "go", "version" },
-                  { "Rust", "cargo", "--version" },
-                  { "Rust", "rustc", "--version" },
-                  { "C#", "dotnet", "--version" },
-                  { "Ruby", "ruby", "--version" },
-                  { "PHP", "php", "--version" },
-                  { "Lua", "lua", "-v" } };
-    QStringList tool_words;
-    for (const auto& t : tools)
-    {
-        const QString version = tool_version(QString::fromLatin1(t.tool), { QString::fromLatin1(t.arg) });
-        auto* item =
-            new QTreeWidgetItem(toolchains, { QString::fromLatin1(t.language), QString::fromLatin1(t.tool), version });
-        item->setForeground(2, version == tr("not found") ? pal.text_muted : QColor(0x73, 0xbd, 0x79));
-        tool_words << QString::fromLatin1(t.language) << QString::fromLatin1(t.tool);
-    }
-
     // --- Registration (reference order) ---
     const QString core_group = QStringLiteral("core");
     auto core = [this, core_group](bool project_level = false, QStringList keywords = {})
@@ -706,7 +733,8 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     settings_pages::register_plugins_page(this);
     settings_pages::register_vcs_pages(this, project_root);
     register_page(bed, nullptr,
-                  { false, {},
+                  { false,
+                    {},
                     tr("Configure the project Execution settings, set up Deployment options, and customize the "
                        "Debugger behavior") });
 
@@ -727,19 +755,23 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     m_cpp = new c_cpp_settings_pages(project_root, this);
     connect(m_cpp, &c_cpp_settings_pages::open_page, this, &c_settings_dialog::select_page);
     // C/C++ pages register themselves in the reference order; CMake and Build Tools are slotted in at their positions.
-    m_cpp->register_build_pages(this, [this, bed]() {
-    {
-        settings_page_options_t o;
-        o.project_level = true;
-        o.keywords = { QStringLiteral("profile"), QStringLiteral("generator"), QStringLiteral("CMAKE_BUILD_TYPE"),
-                       QStringLiteral("cache") };
-        o.fingerprint = [this]() { return m_cmake->fingerprint(); };
-        o.revert = [this]() { m_cmake->revert(); };
-        o.apply = [this]() { m_cmake->save(); };
-        o.apply_group = QStringLiteral("cmake");
-        register_page(bed + QStringLiteral("|") + tr("CMake"), m_cmake, o);
-    }
-    }, nullptr);
+    m_cpp->register_build_pages(
+        this,
+        [this, bed]()
+        {
+            {
+                settings_page_options_t o;
+                o.project_level = true;
+                o.keywords = { QStringLiteral("profile"), QStringLiteral("generator"),
+                               QStringLiteral("CMAKE_BUILD_TYPE"), QStringLiteral("cache") };
+                o.fingerprint = [this]() { return m_cmake->fingerprint(); };
+                o.revert = [this]() { m_cmake->revert(); };
+                o.apply = [this]() { m_cmake->save(); };
+                o.apply_group = QStringLiteral("cmake");
+                register_page(bed + QStringLiteral("|") + tr("CMake"), m_cmake, o);
+            }
+        },
+        nullptr);
     // the reference Build Tools page replaces the old "Build command" form (build_override keeps its stored value).
     build_page->setParent(this);
     build_page->hide();
@@ -749,7 +781,6 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
                            "project");
         register_page(lf, nullptr, o);
     }
-    delete toolchains;
     m_cpp->register_language_pages(this);
     settings_pages::register_ai_pages(this);
     settings_pages::register_tools_pages(this, project_root);
@@ -769,9 +800,25 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     }
 
     // --- Behaviour ---
-    connect(m_tree, &QTreeWidget::currentItemChanged, this,
-            [this](QTreeWidgetItem* item) { show_item(item, true); });
-    connect(m_search, &QLineEdit::textChanged, this, &c_settings_dialog::apply_search);
+    connect(m_tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) { show_item(item, true); });
+    // Typing is debounced; clearing the field applies at once.
+    auto* search_delay = new QTimer(this);
+    search_delay->setSingleShot(true);
+    search_delay->setInterval(150);
+    connect(search_delay, &QTimer::timeout, this, [this]() { apply_search(m_search->text()); });
+    connect(m_search, &QLineEdit::textChanged, this,
+            [this, search_delay](const QString& text)
+            {
+                if (text.trimmed().isEmpty())
+                {
+                    search_delay->stop();
+                    apply_search(text);
+                }
+                else
+                {
+                    search_delay->start();
+                }
+            });
     connect(m_revert, &QLabel::linkActivated, this,
             [this]()
             {
@@ -825,8 +872,14 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     // --- Bottom bar: ? ... OK Cancel Apply ---
     auto* bottom = new QWidget(this);
     bottom->setObjectName(QStringLiteral("settings_bottom"));
-    bottom->setStyleSheet(
-        QStringLiteral("#settings_bottom { border-top: 1px solid %1; }").arg(pal.separator.name()));
+    on_theme_changed(
+        bottom,
+        [=]()
+        {
+            const palette_t& pal = get_palette();
+            bottom->setStyleSheet(
+                QStringLiteral("#settings_bottom { border-top: 1px solid %1; }").arg(pal.separator.name()));
+        });
     auto* buttons = new QHBoxLayout(bottom);
     buttons->setContentsMargins(12, 10, 12, 10);
     buttons->setSpacing(8);
@@ -834,10 +887,16 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     help->setText(QStringLiteral("?"));
     help->setToolTip(tr("Help"));
     help->setFixedSize(24, 24);
-    help->setStyleSheet(QStringLiteral("QToolButton { border: 1px solid %1; border-radius: 12px; color: %2; }"
-                                       "QToolButton:hover { background: %3; }")
-                            .arg(pal.separator.lighter(150).name(), pal.text.name(),
-                                 pal.button_hover.name(QColor::HexArgb)));
+    on_theme_changed(
+        help,
+        [=]()
+        {
+            const palette_t& pal = get_palette();
+            help->setStyleSheet(
+                QStringLiteral("QToolButton { border: 1px solid %1; border-radius: 12px; color: %2; }"
+                               "QToolButton:hover { background: %3; }")
+                    .arg(pal.separator.lighter(150).name(), pal.text.name(), pal.button_hover.name(QColor::HexArgb)));
+        });
     buttons->addWidget(help);
     connect(help, &QToolButton::clicked, this,
             [this]()
@@ -884,6 +943,9 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
     auto* poll = new QTimer(this);
     connect(poll, &QTimer::timeout, this, &c_settings_dialog::refresh_modified);
     poll->start(400);
+    // Lazily registered pages are built one per event loop pass once the dialog is up, so searching rarely has to
+    // wait for them.
+    QTimer::singleShot(300, this, &c_settings_dialog::build_next_pending);
 
     QSettings store(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
     const QByteArray geometry = store.value(QStringLiteral("settings_dialog/geometry")).toByteArray();
@@ -933,6 +995,11 @@ void c_settings_dialog::select_page(const QString& title)
             return;
         }
     }
+    // A missing child page (e.g. "Code Style|Plain text") falls back to its parent page.
+    if (wanted.size() > 1)
+    {
+        select_page(wanted.mid(0, wanted.size() - 1).join(QLatin1Char('|')));
+    }
 }
 
 void c_settings_dialog::register_page(const QString& path, QWidget* page, const settings_page_options_t& options)
@@ -945,18 +1012,8 @@ void c_settings_dialog::register_page(const QString& path, QWidget* page, const 
     record.item = item;
     if (page)
     {
-        // Pages scroll vertically like the reference' configurables.
-        auto* scroll = new QScrollArea(m_pages);
-        scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setWidgetResizable(true);
-        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; }"));
-        page->setParent(scroll);
-        scroll->setWidget(page);
-        scroll->viewport()->setAutoFillBackground(false);
         page->setAutoFillBackground(false);
         settings_ui::normalize_metrics(page);
-        m_pages->addWidget(scroll);
         record.widget = page;
     }
     else
@@ -965,6 +1022,92 @@ void c_settings_dialog::register_page(const QString& path, QWidget* page, const 
     }
     item->setData(0, k_role_record, static_cast<int>(m_records.size()));
     m_records.push_back(std::move(record));
+    if (page && page->parentWidget())
+    {
+        // Pages created with a parent are moved into the dialog right away; parentless pages stay detached until
+        // first shown, because re-parenting re-resolves the dialog style sheet for every child widget.
+        attach_page(m_records.back());
+    }
+}
+
+void c_settings_dialog::register_lazy_page(const QString& path, std::function<QWidget*()> build,
+                                           const settings_page_options_t& options)
+{
+    register_page(path, nullptr, options);
+    page_t& record = m_records.back();
+    record.group = false;
+    record.build = std::move(build);
+}
+
+void c_settings_dialog::ensure_built(page_t& page)
+{
+    if (!page.build)
+    {
+        return;
+    }
+    const std::function<QWidget*()> build = std::move(page.build);
+    page.build = nullptr;
+    QWidget* widget = build();
+    if (!widget)
+    {
+        page.group = true;
+        return;
+    }
+    widget->setAutoFillBackground(false);
+    settings_ui::normalize_metrics(widget);
+    page.widget = widget;
+    page.text = QString();
+    page.highlighted.clear();
+    take_baseline(page);
+    if (widget->parentWidget())
+    {
+        attach_page(page);
+    }
+}
+
+void c_settings_dialog::build_next_pending()
+{
+    for (page_t& page : m_records)
+    {
+        if (page.build)
+        {
+            ensure_built(page);
+            QTimer::singleShot(0, this, &c_settings_dialog::build_next_pending);
+            return;
+        }
+    }
+}
+
+QScrollArea* c_settings_dialog::attach_page(page_t& page)
+{
+    if (!page.scroll && page.widget)
+    {
+        // Pages scroll vertically like the reference' configurables.
+        auto* scroll = new c_page_scroll_area(m_pages);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; }"));
+        page.widget->setParent(scroll);
+        scroll->setWidget(page.widget);
+        scroll->viewport()->setAutoFillBackground(false);
+        scroll->hide();
+        static_cast<QGridLayout*>(m_pages->layout())->addWidget(scroll, 0, 0);
+        page.scroll = scroll;
+    }
+    return page.scroll;
+}
+
+c_settings_dialog::~c_settings_dialog()
+{
+    // Pages that were never shown have no parent and are deleted here.
+    for (page_t& page : m_records)
+    {
+        if (page.widget && !page.scroll)
+        {
+            delete page.widget;
+        }
+    }
 }
 
 void c_settings_dialog::mark_modified(QWidget* page, bool modified)
@@ -1029,8 +1172,7 @@ c_settings_dialog::page_t* c_settings_dialog::page_of(QTreeWidgetItem* item)
         return nullptr;
     }
     const int index = item->data(0, k_role_record).toInt();
-    return index >= 0 && index < static_cast<int>(m_records.size()) ? &m_records[static_cast<size_t>(index)]
-                                                                   : nullptr;
+    return index >= 0 && index < static_cast<int>(m_records.size()) ? &m_records[static_cast<size_t>(index)] : nullptr;
 }
 
 c_settings_dialog::page_t* c_settings_dialog::page_of(QWidget* widget)
@@ -1123,15 +1265,14 @@ void c_settings_dialog::show_item(QTreeWidgetItem* item, bool record_history)
         return;
     }
     page_t* page = page_of(item);
+    if (page)
+    {
+        ensure_built(*page);
+    }
     QWidget* target = nullptr;
     if (page && page->widget)
     {
-        target = page->widget->parentWidget() ? page->widget->parentWidget()->parentWidget() : nullptr;
-        // QScrollArea: widget → viewport → scroll area.
-        while (target && !qobject_cast<QScrollArea*>(target))
-        {
-            target = target->parentWidget();
-        }
+        target = attach_page(*page);
     }
     else
     {
@@ -1139,7 +1280,15 @@ void c_settings_dialog::show_item(QTreeWidgetItem* item, bool record_history)
     }
     if (target)
     {
-        m_pages->setCurrentWidget(target);
+        if (target != m_current_page)
+        {
+            target->show();
+            if (m_current_page)
+            {
+                m_current_page->hide();
+            }
+            m_current_page = target;
+        }
     }
 
     QStringList path;
@@ -1147,8 +1296,8 @@ void c_settings_dialog::show_item(QTreeWidgetItem* item, bool record_history)
     {
         path.prepend(p->text(0).toHtmlEscaped());
     }
-    m_breadcrumb->setText(path.join(QStringLiteral("<span style=\"color:%1; font-weight:400;\">&nbsp;&nbsp;›&nbsp;&nbsp;</span>")
-                                        .arg(get_palette().text_muted.name())));
+    m_breadcrumb->setProperty("ts_path", path);
+    m_breadcrumb->setText(breadcrumb_html(path));
     m_project_icon->setVisible(item->data(0, k_role_project).toBool());
 
     if (record_history)
@@ -1168,9 +1317,11 @@ void c_settings_dialog::show_item(QTreeWidgetItem* item, bool record_history)
     m_back->setEnabled(m_history_pos > 0);
     m_forward->setEnabled(m_history_pos + 1 < static_cast<int>(m_history.size()));
     refresh_modified();
-    if (!m_search_text.isEmpty() && page && page->widget)
+    if (page && page->widget && page->highlighted != m_search_text)
     {
+        // Hidden pages are highlighted lazily, when they are shown.
         highlight_page(page->widget, m_search_text);
+        page->highlighted = m_search_text;
     }
 }
 
@@ -1181,7 +1332,6 @@ QWidget* c_settings_dialog::group_page(QTreeWidgetItem* item)
     {
         return existing;
     }
-    const palette_t& pal = get_palette();
     auto* page = new QWidget(m_pages);
     page->setObjectName(key);
     auto* v = new QVBoxLayout(page);
@@ -1199,9 +1349,14 @@ QWidget* c_settings_dialog::group_page(QTreeWidgetItem* item)
     for (int i = 0; i < item->childCount(); ++i)
     {
         QTreeWidgetItem* child = item->child(i);
-        auto* link = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
-                                    .arg(pal.link.name(), child->text(0).toHtmlEscaped()),
-                                page);
+        auto* link = new QLabel(page);
+        on_theme_changed(link,
+                         [=]()
+                         {
+                             link->setText(
+                                 QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
+                                     .arg(get_palette().link.name(), child->text(0).toHtmlEscaped()));
+                         });
         link->setCursor(Qt::PointingHandCursor);
         link->setContentsMargins(18, 0, 0, 0);
         connect(link, &QLabel::linkActivated, this,
@@ -1216,13 +1371,18 @@ QWidget* c_settings_dialog::group_page(QTreeWidgetItem* item)
         v->addWidget(link);
     }
     v->addStretch(1);
-    m_pages->addWidget(page);
+    page->hide();
+    static_cast<QGridLayout*>(m_pages->layout())->addWidget(page, 0, 0);
     item->setData(0, Qt::UserRole + 10, QVariant::fromValue(page));
     return page;
 }
 
 QString c_settings_dialog::page_text(const page_t& page) const
 {
+    if (!page.text.isNull())
+    {
+        return page.text;
+    }
     QStringList parts = page.options.keywords;
     parts << page.options.description;
     if (page.widget)
@@ -1236,20 +1396,36 @@ QString c_settings_dialog::page_text(const page_t& page) const
             }
         }
     }
-    return parts.join(QLatin1Char('\n'));
+    page.text = parts.join(QLatin1Char('\n'));
+    return page.text;
 }
 
 void c_settings_dialog::apply_search(const QString& raw)
 {
     const QString text = raw.trimmed();
     m_search_text = text;
+    if (!text.isEmpty())
+    {
+        // Content search needs every page's labels.
+        for (page_t& page : m_records)
+        {
+            ensure_built(page);
+        }
+    }
+    if (text.isEmpty())
+    {
+        // Page labels can change between searches; the next search re-reads them.
+        for (page_t& page : m_records)
+        {
+            page.text = QString();
+        }
+    }
     // Post-order: an item is visible if it matches, an ancestor's title matches, or a descendant is visible.
     std::function<bool(QTreeWidgetItem*, bool)> filter = [&](QTreeWidgetItem* item, bool ancestor_match) -> bool
     {
         const bool title_match = text.isEmpty() || item->text(0).contains(text, Qt::CaseInsensitive);
         const page_t* page = page_of(item);
-        const bool content_match =
-            !text.isEmpty() && page && page_text(*page).contains(text, Qt::CaseInsensitive);
+        const bool content_match = !text.isEmpty() && page && page_text(*page).contains(text, Qt::CaseInsensitive);
         bool child_visible = false;
         for (int i = 0; i < item->childCount(); ++i)
         {
@@ -1297,12 +1473,11 @@ void c_settings_dialog::apply_search(const QString& raw)
         }
     }
     m_tree->viewport()->update();
-    for (const page_t& page : m_records)
+    // Only the shown page is highlighted now; show_item() catches up the others when they are selected.
+    if (page_t* page = page_of(m_tree->currentItem()); page && page->widget && page->highlighted != text)
     {
-        if (page.widget)
-        {
-            highlight_page(page.widget, text);
-        }
+        highlight_page(page->widget, text);
+        page->highlighted = text;
     }
 }
 
@@ -1328,8 +1503,9 @@ void c_settings_dialog::highlight_page(QWidget* page, const QString& text)
             // Labels get the match background; option controls also get the reference orange "spotlight" outline.
             const bool control = qobject_cast<QAbstractButton*>(w) || qobject_cast<QGroupBox*>(w);
             w->setStyleSheet(w->styleSheet() + QLatin1Char(';') + style +
-                             (control ? QStringLiteral("border: 1px solid #C77D3A; border-radius: 4px; padding: 1px 3px;")
-                                      : QString()));
+                             (control
+                                  ? QStringLiteral("border: 1px solid #C77D3A; border-radius: 4px; padding: 1px 3px;")
+                                  : QString()));
         }
         else
         {
@@ -1412,8 +1588,8 @@ void c_settings_dialog::filter_page_rows(QWidget* page, const QString& text)
         };
         for (int r = 0; r < form->rowCount(); ++r)
         {
-            QWidget* label = form->itemAt(r, QFormLayout::LabelRole) ? form->itemAt(r, QFormLayout::LabelRole)->widget()
-                                                                     : nullptr;
+            QWidget* label =
+                form->itemAt(r, QFormLayout::LabelRole) ? form->itemAt(r, QFormLayout::LabelRole)->widget() : nullptr;
             QLayoutItem* field_item = form->itemAt(r, QFormLayout::FieldRole);
             if (!field_item)
             {

@@ -44,8 +44,8 @@ namespace
 
 QLabel* link_label(const QString& text)
 {
-    auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">%1</a>")
-                             .arg(text.toHtmlEscaped()));
+    auto* l = new QLabel(
+        QStringLiteral("<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">%1</a>").arg(text.toHtmlEscaped()));
     l->setCursor(Qt::PointingHandCursor);
     return l;
 }
@@ -151,8 +151,7 @@ QWidget* c_editor_settings_pages::build_postfix()
     auto* left = new QWidget();
     auto* lv = new QVBoxLayout(left);
     lv->setContentsMargins(0, 0, 0, 0);
-    lv->addLayout(glyph_bar({ QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("✎"),
-                              QStringLiteral("⧉") }));
+    lv->addLayout(glyph_bar({ QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("✎"), QStringLiteral("⧉") }));
     // TODO: the JavaScript group continues below the captured viewport; further groups were not captured.
     lv->addWidget(check_tree(
         { QStringLiteral("TypeScript:cast"),
@@ -162,7 +161,8 @@ QWidget* c_editor_settings_pages::build_postfix()
         true));
     split->addWidget(left);
     split->addWidget(before_after(
-        tr("You have selected a postfix completion language group.\nBy clicking the checkbox, you can enable or disable "
+        tr("You have selected a postfix completion language group.\nBy clicking the checkbox, you can enable or "
+           "disable "
            "all postfix templates for this language.\nTo show the details of a particular postfix template select it "
            "inside the group."),
         tr("Sample code for the selected\ntemplate will be shown here.\nA flashing rectangle shows where\nthe template "
@@ -179,7 +179,8 @@ QWidget* c_editor_settings_pages::build_scheme_font(bool console)
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(16, 8, 16, 8);
     v->addWidget(color_scheme_row());
-    auto* use = new QCheckBox(console ? tr("Use console font instead of the") : tr("Use color scheme font instead of the"));
+    auto* use =
+        new QCheckBox(console ? tr("Use console font instead of the") : tr("Use color scheme font instead of the"));
     {
         auto* h = new QHBoxLayout();
         h->addWidget(use);
@@ -217,19 +218,21 @@ QWidget* c_editor_settings_pages::build_scheme_font(bool console)
     }
     auto* lig = new QCheckBox(tr("Enable ligatures"));
     g->addWidget(lig, 3, 0, 1, 4);
-    g->addWidget(settings_ui::comment_label(tr("See line height and ligatures also in "
-                                               "<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")),
-                 4, 0, 1, 4);
+    g->addWidget(
+        settings_ui::comment_label(tr("See line height and ligatures also in "
+                                      "<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")),
+        4, 0, 1, 4);
     g->setColumnStretch(4, 1);
     v->addWidget(box);
     ed::depends(use, { box });
     v->addStretch();
-    auto* preview_text = sample(tr("TS IDE is an Integrated\nDevelopment Environment (IDE) designed\nto maximize productivity. "
-                                   "It provides\nclever code completion, static code\nanalysis, and refactorings, and lets\n"
-                                   "you focus on the bright side of\nsoftware development making\nit an enjoyable experience.\n\n"
-                                   "Default:\nabcdefghijklmnopqrstuvwxyz\nABCDEFGHIJKLMNOPQRSTUVWXYZ\n0123456789 (){}[]\n"
-                                   "+ - * / = .,;:!? #&$%@|^\n\nBold:\nabcdefghijklmnopqrstuvwxyz\nABCDEFGHIJKLMNOPQRSTUVWXYZ\n"
-                                   "0123456789 (){}[]\n+ - * / = .,;:!? #&$%@|^\n"));
+    auto* preview_text =
+        sample(tr("TS IDE is an Integrated\nDevelopment Environment (IDE) designed\nto maximize productivity. "
+                  "It provides\nclever code completion, static code\nanalysis, and refactorings, and lets\n"
+                  "you focus on the bright side of\nsoftware development making\nit an enjoyable experience.\n\n"
+                  "Default:\nabcdefghijklmnopqrstuvwxyz\nABCDEFGHIJKLMNOPQRSTUVWXYZ\n0123456789 (){}[]\n"
+                  "+ - * / = .,;:!? #&$%@|^\n\nBold:\nabcdefghijklmnopqrstuvwxyz\nABCDEFGHIJKLMNOPQRSTUVWXYZ\n"
+                  "0123456789 (){}[]\n+ - * / = .,;:!? #&$%@|^\n"));
     v->addWidget(preview_text, 2);
     v->addWidget(settings_ui::comment_label(tr("Enter any text to preview")));
     return w;
@@ -267,7 +270,7 @@ static QWidget* language_style_page(c_editor_settings_pages* self, const QString
         v->addWidget(build(first, key), 1);
         return w;
     }
-    auto* t = new QTabWidget();
+    auto* t = new settings_ui::c_wrapping_tab_widget();
     for (int i = 0; i < tabs.size(); ++i)
     {
         // TODO: only the tab open in the capture is transcribed.
@@ -283,7 +286,8 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
 {
     const QString e = tr("Editor");
     auto path = [&e](const QString& rest) { return e + QLatin1Char('|') + rest; };
-    auto opts = [this](bool project, QStringList words = {}) {
+    auto opts = [this](bool project, QStringList words = {})
+    {
         settings_page_options_t o;
         o.project_level = project;
         o.keywords = words;
@@ -291,29 +295,33 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
         o.apply_group = QStringLiteral("editor");
         return o;
     };
-    auto spec = [&](const QString& rest, bool project = false) {
-        dialog->register_page(path(rest), build_spec_page(rest), opts(project));
-    };
-    auto group = [&](const QString& rest, const QString& description, bool project = false) {
+    auto spec = [&](const QString& rest, bool project = false)
+    { dialog->register_lazy_page(path(rest), [this, rest]() { return build_spec_page(rest); }, opts(project)); };
+    auto group = [&](const QString& rest, const QString& description, bool project = false)
+    {
         settings_page_options_t o;
         o.project_level = project;
         o.description = description;
         dialog->register_page(path(rest), nullptr, o);
     };
-    auto spec_build = [this](const QString& text, const QString& key) {
+    auto spec_build = [this](const QString& text, const QString& key)
+    {
         return spec_page::build(text, QStringLiteral("spec/Editor/") + key,
                                 [this](QWidget* w, const QString& k) { bind(w, k); });
     };
 
     // 025 — Editor (group page with the reference description).
-    dialog->register_page(e, nullptr,
-                          { false, {},
-                            tr("Personalize source code appearance by changing fonts, highlighting styles, indents, etc. "
-                               "Customize the Editor from line numbers, caret placement and tabs to source code "
-                               "inspections, setting up templates and file encodings.") });
+    dialog->register_page(
+        e, nullptr,
+        { false,
+          {},
+          tr("Personalize source code appearance by changing fonts, highlighting styles, indents, etc. "
+             "Customize the Editor from line numbers, caret placement and tabs to source code "
+             "inspections, setting up templates and file encodings.") });
 
     // 026–049 — General and its children (tree order as in the reference).
-    dialog->register_page(path(tr("General")), build_general(), opts(false, { tr("soft wrap"), tr("trailing spaces") }));
+    dialog->register_page(path(tr("General")), build_general(),
+                          opts(false, { tr("soft wrap"), tr("trailing spaces") }));
     spec(QStringLiteral("General|Auto Import"), true);
     dialog->register_page(path(QStringLiteral("General|Appearance")), build_appearance(),
                           opts(false, { tr("line numbers"), tr("whitespace"), tr("caret") }));
@@ -330,10 +338,10 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
     spec(QStringLiteral("General|Gutter Icons"));
     dialog->register_page(path(QStringLiteral("General|Postfix Completion")), build_postfix(), opts(false));
     spec(QStringLiteral("General|Smart Keys"));
-    for (const QString& lang : { QStringLiteral("YAML"), QStringLiteral("JSON"), QStringLiteral("Markdown"),
-                                 QStringLiteral("Rust"), QStringLiteral("HTML/CSS"), QStringLiteral("JavaScript"),
-                                 QStringLiteral("React"), QStringLiteral("SQL"), QStringLiteral("C/C++"),
-                                 QStringLiteral("Python") })
+    for (const QString& lang :
+         { QStringLiteral("YAML"), QStringLiteral("JSON"), QStringLiteral("Markdown"), QStringLiteral("Rust"),
+           QStringLiteral("HTML/CSS"), QStringLiteral("JavaScript"), QStringLiteral("React"), QStringLiteral("SQL"),
+           QStringLiteral("C/C++"), QStringLiteral("Python") })
     {
         spec(QStringLiteral("General|Smart Keys|") + lang);
     }
@@ -341,12 +349,14 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
 
     // 050–051
     spec(QStringLiteral("Code Editing"));
-    dialog->register_page(path(tr("Font")), build_font(), opts(false, { tr("size"), tr("ligatures"), tr("line height") }));
+    dialog->register_page(path(tr("Font")), build_font(),
+                          opts(false, { tr("size"), tr("ligatures"), tr("line height") }));
 
     // 052–101 — Color Scheme.
     const QString cs = path(tr("Color Scheme"));
     dialog->register_page(cs, build_color_scheme(), opts(false, { tr("theme"), tr("colors") }));
-    auto scheme_print = []() {
+    auto scheme_print = []()
+    {
         const preview::scheme_t& sc = preview::c_preview_hub::instance().scheme();
         const preview::scheme_t base = preview::scheme_t::named(sc.name);
         QString out;
@@ -355,7 +365,11 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
             if (!(base.attrs.value(it.key()) == it.value()))
             {
                 const preview::attr_style_t& a = it.value();
-                out += QStringLiteral("|%1:%2:%3:%4:%5:%6").arg(it.key(), a.fg.name(), a.bg.name()).arg(a.bold).arg(a.italic).arg(a.effect);
+                out += QStringLiteral("|%1:%2:%3:%4:%5:%6")
+                           .arg(it.key(), a.fg.name(), a.bg.name())
+                           .arg(a.bold)
+                           .arg(a.italic)
+                           .arg(a.effect);
             }
         }
         return out;
@@ -364,23 +378,30 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
     {
         settings_page_options_t o = opts(false);
         o.fingerprint = scheme_print;
-        o.revert = [this]() {
+        o.revert = [this]()
+        {
             preview::c_preview_hub::instance().reset_from_saved();
             publish_font();
         };
-        QWidget* page = child == QLatin1String("Color Scheme Font") ? build_scheme_font(false)
-                        : child == QLatin1String("Console Font")    ? build_scheme_font(true)
-                                                                    : build_color_child(child.section(QLatin1Char('|'), -1));
-        dialog->register_page(cs + QLatin1Char('|') + child, page, child.contains(QLatin1String("Font")) ? opts(false) : o);
+        auto page = [this, child]()
+        {
+            return child == QLatin1String("Color Scheme Font") ? build_scheme_font(false)
+                   : child == QLatin1String("Console Font")    ? build_scheme_font(true)
+                                                               : build_color_child(child.section(QLatin1Char('|'), -1));
+        };
+        dialog->register_lazy_page(cs + QLatin1Char('|') + child, page,
+                                   child.contains(QLatin1String("Font")) ? opts(false) : o);
     }
 
     // 102–142 — Code Style.
     const QString style = path(tr("Code Style"));
     dialog->register_page(style, build_code_style(), opts(false, { tr("hard wrap"), tr("line separator") }));
-    dialog->register_page(style + QStringLiteral("|C/C++"), build_cpp_style(),
-                          opts(false, { tr("indent"), tr("braces"), tr("clang-format") }));
-    dialog->register_page(style + QStringLiteral("|Java"), build_java_style(),
-                          opts(false, { tr("indent"), tr("braces"), tr("wrapping"), tr("blank lines") }));
+    dialog->register_lazy_page(
+        style + QStringLiteral("|C/C++"), [this]() { return build_cpp_style(); },
+        opts(false, { tr("indent"), tr("braces"), tr("clang-format") }));
+    dialog->register_lazy_page(
+        style + QStringLiteral("|Java"), [this]() { return build_java_style(); },
+        opts(false, { tr("indent"), tr("braces"), tr("wrapping"), tr("blank lines") }));
     const QString tabs_indents = QStringLiteral(R"([ ] Use tab character
   [ ] Smart tabs
 Tab size: ¦ {4}
@@ -396,44 +417,86 @@ Continuation indent: ¦ {8}
     };
     QString ti = tabs_indents;
     const QList<lang_t> langs = {
-        { QStringLiteral("CMake"), { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines"), tr("Other") }, 0, ti },
-        { QStringLiteral("Angular HTML template"), { tr("Spaces"), tr("Wrapping and Braces"), tr("Arrangement") }, 0,
+        { QStringLiteral("CMake"),
+          { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines"), tr("Other") },
+          0,
+          ti },
+        { QStringLiteral("Angular HTML template"),
+          { tr("Spaces"), tr("Wrapping and Braces"), tr("Arrangement") },
+          0,
           QStringLiteral("## Within\n[x] Interpolations") },
-        { QStringLiteral("Devicetree"), { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines") }, 0,
+        { QStringLiteral("Devicetree"),
+          { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines") },
+          0,
           QString(ti).replace(QStringLiteral("[ ] Use tab"), QStringLiteral("[x] Use tab")) },
-        { QStringLiteral("HTML"), { tr("Tabs and Indents"), tr("Other"), tr("Arrangement"), tr("Code Generation") }, 3,
-          QStringLiteral("## Comments\n[x] Line comment at first column\n[x] Block comment at first column\n[ ] Add spaces around block comments") },
-        { QStringLiteral("HTTP Request"), { tr("Tabs and Indents"), tr("Wrapping and Braces"), tr("Spaces") }, 0,
+        { QStringLiteral("HTML"),
+          { tr("Tabs and Indents"), tr("Other"), tr("Arrangement"), tr("Code Generation") },
+          3,
+          QStringLiteral("## Comments\n[x] Line comment at first column\n[x] Block comment at first column\n[ ] Add "
+                         "spaces around block comments") },
+        { QStringLiteral("HTTP Request"),
+          { tr("Tabs and Indents"), tr("Wrapping and Braces"), tr("Spaces") },
+          0,
           QStringLiteral("Indent: ¦ {4}\nURL parts indent: ¦ {4}") },
-        { QStringLiteral("JavaScript"), { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines"),
-                                          tr("Punctuation"), tr("Code Generation"), tr("Imports"), tr("Arrangement") }, 0,
-          QString(ti).replace(QStringLiteral("{8}"), QStringLiteral("{4}")) + QStringLiteral("\n[x] Indent chained methods\n[ ] Indent all chained calls in a group") },
-        { QStringLiteral("JSON"), { tr("Tabs and Indents"), tr("Spaces"), tr("Blank Lines"), tr("Wrapping and Braces") }, 0,
+        { QStringLiteral("JavaScript"),
+          { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines"), tr("Punctuation"),
+            tr("Code Generation"), tr("Imports"), tr("Arrangement") },
+          0,
+          QString(ti).replace(QStringLiteral("{8}"), QStringLiteral("{4}")) +
+              QStringLiteral("\n[x] Indent chained methods\n[ ] Indent all chained calls in a group") },
+        { QStringLiteral("JSON"),
+          { tr("Tabs and Indents"), tr("Spaces"), tr("Blank Lines"), tr("Wrapping and Braces") },
+          0,
           QString(ti).replace(QStringLiteral("Indent: ¦ {4}"), QStringLiteral("Indent: ¦ {2}")) },
-        { QStringLiteral("Makefile"), { tr("Tabs and Indents") }, 0, QStringLiteral("[x] Use tab character\nTab size: ¦ {4}\nIndent: ¦ {4}") },
+        { QStringLiteral("Makefile"),
+          { tr("Tabs and Indents") },
+          0,
+          QStringLiteral("[x] Use tab character\nTab size: ¦ {4}\nIndent: ¦ {4}") },
         // TODO: Markdown's "Wrapping and Braces" is an option table; only its visible rows are transcribed.
-        { QStringLiteral("Markdown"), { tr("Wrapping and Braces"), tr("Tabs and Indents"), tr("Blank Lines"), tr("Spaces") }, 0,
-          QStringLiteral("Hard wrap at: ¦ ~Default: 120~\nWrap on typing ¦ ~Default: No~\n[x] Wrap long text\n[x] Wrap text inside block quotes\n"
-                         "Visual guides ¦ ~Default: None~\n## When reformatting\n[x] Keep line breaks inside text blocks\n"
-                         "[x] Insert block quote arrows\n[x] Format tables\nTable style ¦ ~Aligned~") },
+        { QStringLiteral("Markdown"),
+          { tr("Wrapping and Braces"), tr("Tabs and Indents"), tr("Blank Lines"), tr("Spaces") },
+          0,
+          QStringLiteral(
+              "Hard wrap at: ¦ ~Default: 120~\nWrap on typing ¦ ~Default: No~\n[x] Wrap long text\n[x] Wrap text "
+              "inside block quotes\n"
+              "Visual guides ¦ ~Default: None~\n## When reformatting\n[x] Keep line breaks inside text blocks\n"
+              "[x] Insert block quote arrows\n[x] Format tables\nTable style ¦ ~Aligned~") },
         { QStringLiteral("Mermaid"), { tr("Tabs and Indents"), tr("Blank Lines"), tr("Spaces") }, 0, ti },
-        { QStringLiteral("Python"), { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines"),
-                                      tr("Imports"), tr("Other") }, 0, ti },
-        { QStringLiteral("QML"), { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines") }, 0,
-          QString(ti).replace(QStringLiteral("{8}"), QStringLiteral("{4}")) + QStringLiteral("\n[x] Indent chained methods\n[ ] Indent all chained calls in a group") },
-        { QStringLiteral("Rust"), { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines"),
-                                    tr("Code Generation") }, 0, QString(ti).replace(QStringLiteral("{8}"), QStringLiteral("{4}")) },
-        { QStringLiteral("Shell Script"), {}, 0,
-          QStringLiteral("[ ] Allow line breaks after binary operators\n[ ] Indent case statements\n[ ] Add space after redirect operators\n"
-                         "[ ] Keep column alignment padding\n[ ] Minify program to reduce its size\n[x] Use Unix line separators (\\n)\n"
-                         "## Indent\n[ ] Use tab character\nTab size: ¦ [[2]]\nIndent: ¦ [[2]]\n## Shfmt formatter\nPath: ¦ [[]]\n"
-                         "-- ⚠ Invalid path. Download missing formatter") },
+        { QStringLiteral("Python"),
+          { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines"), tr("Imports"),
+            tr("Other") },
+          0,
+          ti },
+        { QStringLiteral("QML"),
+          { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines") },
+          0,
+          QString(ti).replace(QStringLiteral("{8}"), QStringLiteral("{4}")) +
+              QStringLiteral("\n[x] Indent chained methods\n[ ] Indent all chained calls in a group") },
+        { QStringLiteral("Rust"),
+          { tr("Tabs and Indents"), tr("Spaces"), tr("Wrapping and Braces"), tr("Blank Lines"), tr("Code Generation") },
+          0,
+          QString(ti).replace(QStringLiteral("{8}"), QStringLiteral("{4}")) },
+        { QStringLiteral("Shell Script"),
+          {},
+          0,
+          QStringLiteral(
+              "[ ] Allow line breaks after binary operators\n[ ] Indent case statements\n[ ] Add space after redirect "
+              "operators\n"
+              "[ ] Keep column alignment padding\n[ ] Minify program to reduce its size\n[x] Use Unix line separators "
+              "(\\n)\n"
+              "## Indent\n[ ] Use tab character\nTab size: ¦ [[2]]\nIndent: ¦ [[2]]\n## Shfmt formatter\nPath: ¦ [[]]\n"
+              "-- ⚠ Invalid path. Download missing formatter") },
     };
     for (const lang_t& l : langs)
     {
-        dialog->register_page(style + QLatin1Char('|') + l.name,
-                              language_style_page(this, l.tabs, l.open, l.first, QStringLiteral("code_style/") + l.name, spec_build),
-                              opts(false));
+        dialog->register_lazy_page(
+            style + QLatin1Char('|') + l.name,
+            [this, l, spec_build]()
+            {
+                return language_style_page(this, l.tabs, l.open, l.first, QStringLiteral("code_style/") + l.name,
+                                           spec_build);
+            },
+            opts(false));
     }
     // SQL: reference lists "SQL" twice (the first entry is a plain page, captured empty) and a group with dialects.
     group(QStringLiteral("Code Style|SQL"), tr("Set of code styles based on SQL."), false);
@@ -451,11 +514,11 @@ Quoted identifiers ¦ <Do not change>
 [ ] Use original case
 ## Quotation
 Identifier quotation ¦ <Do not change>)");
-    for (const QString& dialect : { QStringLiteral("SQL:2016, Generic"), QStringLiteral("Apache Derby"), QStringLiteral("Db2"),
-                                    QStringLiteral("H2"), QStringLiteral("HSQLDB"), QStringLiteral("MS SQL Server, MS Azure"),
-                                    QStringLiteral("MySQL, MariaDB"), QStringLiteral("Oracle"),
-                                    QStringLiteral("PostgreSQL, Greenplum, Redshift"), QStringLiteral("SQLite"),
-                                    QStringLiteral("Sybase ASE") })
+    for (const QString& dialect :
+         { QStringLiteral("SQL:2016, Generic"), QStringLiteral("Apache Derby"), QStringLiteral("Db2"),
+           QStringLiteral("H2"), QStringLiteral("HSQLDB"), QStringLiteral("MS SQL Server, MS Azure"),
+           QStringLiteral("MySQL, MariaDB"), QStringLiteral("Oracle"),
+           QStringLiteral("PostgreSQL, Greenplum, Redshift"), QStringLiteral("SQLite"), QStringLiteral("Sybase ASE") })
     {
         const bool quote_char = dialect == QLatin1String("H2") || dialect.startsWith(QLatin1String("MS SQL")) ||
                                 dialect.startsWith(QLatin1String("MySQL")) || dialect == QLatin1String("Sybase ASE");
@@ -464,15 +527,21 @@ Identifier quotation ¦ <Do not change>)");
         {
             text += QStringLiteral("\nQuotation character ¦ <Auto>");
         }
-        dialog->register_page(style + QStringLiteral("|SQL|") + dialect,
-                              language_style_page(this, { tr("Case"), tr("Queries"), tr("DDL"), tr("Code"), tr("Expressions"),
-                                                          tr("Tabs and Indents"), tr("Wrapping"), tr("Code Generation") },
-                                                  0, text, QStringLiteral("code_style/SQL/") + dialect, spec_build),
-                              opts(false));
+        dialog->register_lazy_page(
+            style + QStringLiteral("|SQL|") + dialect,
+            [this, text, dialect, spec_build]()
+            {
+                return language_style_page(this,
+                                           { tr("Case"), tr("Queries"), tr("DDL"), tr("Code"), tr("Expressions"),
+                                             tr("Tabs and Indents"), tr("Wrapping"), tr("Code Generation") },
+                                           0, text, QStringLiteral("code_style/SQL/") + dialect, spec_build);
+            },
+            opts(false));
     }
     group(QStringLiteral("Code Style|Style Sheets"), tr("Set of code styles based on Style Sheets."), false);
     // TODO: "Style Sheets › CSS" was still loading when captured.
-    dialog->register_page(style + QStringLiteral("|Style Sheets|CSS"), ed::description_page(tr("Loading...")), opts(false));
+    dialog->register_page(style + QStringLiteral("|Style Sheets|CSS"), ed::description_page(tr("Loading...")),
+                          opts(false));
     const QString ss = QString(ti).replace(QStringLiteral("Indent: ¦ {4}"), QStringLiteral("Indent: ¦ {2}"));
     dialog->register_page(style + QStringLiteral("|Style Sheets|Less"),
                           language_style_page(this, { tr("Tabs and Indents"), tr("Blank Lines"), tr("Other") }, 0, ss,
@@ -482,13 +551,15 @@ Identifier quotation ¦ <Do not change>)");
                           language_style_page(this, { tr("Tabs and Indents"), tr("Blank Lines"), tr("Other") }, 0, ss,
                                               QStringLiteral("code_style/Sass"), spec_build),
                           opts(false));
-    dialog->register_page(style + QStringLiteral("|Style Sheets|SCSS"),
-                          language_style_page(this, { tr("Tabs and Indents"), tr("Blank Lines"), tr("Other"), tr("Arrangement") },
-                                              0, ss, QStringLiteral("code_style/SCSS"), spec_build),
-                          opts(false));
-    dialog->register_page(style + QStringLiteral("|TOML"),
-                          language_style_page(this, { tr("Tabs and Indents") }, 0, ti, QStringLiteral("code_style/TOML"), spec_build),
-                          opts(false));
+    dialog->register_page(
+        style + QStringLiteral("|Style Sheets|SCSS"),
+        language_style_page(this, { tr("Tabs and Indents"), tr("Blank Lines"), tr("Other"), tr("Arrangement") }, 0, ss,
+                            QStringLiteral("code_style/SCSS"), spec_build),
+        opts(false));
+    dialog->register_page(
+        style + QStringLiteral("|TOML"),
+        language_style_page(this, { tr("Tabs and Indents") }, 0, ti, QStringLiteral("code_style/TOML"), spec_build),
+        opts(false));
     // TODO: these pages were still loading when captured.
     for (const QString& name : { QStringLiteral("TypeScript"), QStringLiteral("Vue template"), QStringLiteral("XML"),
                                  QStringLiteral("YAML"), QStringLiteral("Other File Types") })
@@ -499,7 +570,8 @@ Identifier quotation ¦ <Do not change>)");
     // 143–146
     dialog->register_page(path(tr("Inspections")), build_inspections(), opts(true));
     settings_page_options_t templ = opts(true, { tr("template"), tr("file header") });
-    templ.fingerprint = [this]() {
+    templ.fingerprint = [this]()
+    {
         QString f;
         for (auto it = m_templates.begin(); it != m_templates.end(); ++it)
         {
@@ -507,7 +579,8 @@ Identifier quotation ¦ <Do not change>)");
         }
         return f;
     };
-    templ.revert = [this]() {
+    templ.revert = [this]()
+    {
         for (auto it = m_templates.begin(); it != m_templates.end(); ++it)
         {
             it.value() = file_templates::text(it.key());
@@ -519,28 +592,31 @@ Identifier quotation ¦ <Do not change>)");
     };
     dialog->register_page(path(tr("File and Code Templates")), build_templates(), templ);
     spec(QStringLiteral("File Encodings"), true);
-    dialog->register_page(path(tr("File Types")), build_file_types(), opts(false, { tr("patterns"), tr("ignored files") }));
+    dialog->register_page(path(tr("File Types")), build_file_types(),
+                          opts(false, { tr("patterns"), tr("ignored files") }));
 
     // 147–167 — Copyright.
     spec(QStringLiteral("Copyright"), true);
     spec(QStringLiteral("Copyright|Copyright Profiles"), true);
     dialog->register_page(path(QStringLiteral("Copyright|Formatting")), build_copyright_formatting({}), opts(true));
-    for (const QString& lang : { QStringLiteral("C/C++"), QStringLiteral("CSS"), QStringLiteral("DTD"), QStringLiteral("HTML"),
-                                 QStringLiteral("JavaScript"), QStringLiteral("Less"), QStringLiteral("PostCSS"),
-                                 QStringLiteral("Python"), QStringLiteral("Rust"), QStringLiteral("Sass"), QStringLiteral("SCSS"),
-                                 QStringLiteral("Shell Script"), QStringLiteral("SQL"), QStringLiteral("SVG"),
-                                 QStringLiteral("TypeScript"), QStringLiteral("Vue template"), QStringLiteral("XHTML"),
-                                 QStringLiteral("XML") })
+    for (const QString& lang :
+         { QStringLiteral("C/C++"), QStringLiteral("CSS"), QStringLiteral("DTD"), QStringLiteral("HTML"),
+           QStringLiteral("JavaScript"), QStringLiteral("Less"), QStringLiteral("PostCSS"), QStringLiteral("Python"),
+           QStringLiteral("Rust"), QStringLiteral("Sass"), QStringLiteral("SCSS"), QStringLiteral("Shell Script"),
+           QStringLiteral("SQL"), QStringLiteral("SVG"), QStringLiteral("TypeScript"), QStringLiteral("Vue template"),
+           QStringLiteral("XHTML"), QStringLiteral("XML") })
     {
-        dialog->register_page(path(QStringLiteral("Copyright|Formatting|") + lang), build_copyright_formatting(lang), opts(true));
+        dialog->register_page(path(QStringLiteral("Copyright|Formatting|") + lang), build_copyright_formatting(lang),
+                              opts(true));
     }
 
     // 168–174 — Inlay Hints.
-    dialog->register_page(path(tr("Inlay Hints")), build_inlay_hints(), opts(false, { tr("parameter names"), tr("types") }));
+    dialog->register_page(path(tr("Inlay Hints")), build_inlay_hints(),
+                          opts(false, { tr("parameter names"), tr("types") }));
     spec(QStringLiteral("Inlay Hints|C/C++"), true);
-    for (const QString& child : { QStringLiteral("Aggregate Initialization"), QStringLiteral("Other"),
-                                  QStringLiteral("Parameter Name Hints"), QStringLiteral("Type Conversion Hints"),
-                                  QStringLiteral("Type Name Hints") })
+    for (const QString& child :
+         { QStringLiteral("Aggregate Initialization"), QStringLiteral("Other"), QStringLiteral("Parameter Name Hints"),
+           QStringLiteral("Type Conversion Hints"), QStringLiteral("Type Name Hints") })
     {
         spec(QStringLiteral("Inlay Hints|C/C++|") + child, true);
     }
@@ -556,7 +632,8 @@ Identifier quotation ¦ <Do not change>)");
     dialog->register_page(path(tr("Language Injections")), ed::description_page(tr("Loading...")), opts(true));
     group(QStringLiteral("Live Templates"), {}, true);
     dialog->register_page(path(QStringLiteral("Live Templates|C/C++")), build_live_templates_cpp(), opts(true));
-    dialog->register_page(path(QStringLiteral("Live Templates|Other Languages")), build_live_templates_other(), opts(true));
+    dialog->register_page(path(QStringLiteral("Live Templates|Other Languages")), build_live_templates_other(),
+                          opts(true));
     spec(QStringLiteral("Natural Languages"));
     spec(QStringLiteral("Natural Languages|Grammar and Style"));
     spec(QStringLiteral("Natural Languages|Spelling"), true);
@@ -568,20 +645,55 @@ Identifier quotation ¦ <Do not change>)");
 QStringList c_editor_settings_pages::color_scheme_children()
 {
     // Tree order of the reference Color Scheme children (052–101).
-    return { QStringLiteral("General"), QStringLiteral("Language Defaults"), QStringLiteral("Color Scheme Font"),
-             QStringLiteral("Console Font"), QStringLiteral("Code Review"), QStringLiteral("Console Colors"),
-             QStringLiteral("Debugger"), QStringLiteral("Diff & Merge"), QStringLiteral("Next Edit Suggestions"),
-             QStringLiteral("Next Edit Suggestions|User-Defined File Types"), QStringLiteral("VCS"), QStringLiteral("CMake"),
-             QStringLiteral("Meson"), QStringLiteral("C/C++"), QStringLiteral("Angular Template"), QStringLiteral("CSS"),
-             QStringLiteral("Data Editor and Viewer"), QStringLiteral("Database"), QStringLiteral("Devicetree"),
-             QStringLiteral("Diagrams"), QStringLiteral("Dockerfile"), QStringLiteral("GitLab CI Expression"),
-             QStringLiteral("HTML"), QStringLiteral("HTTP Request"), QStringLiteral("Ini"), QStringLiteral("JavaScript"),
-             QStringLiteral("JSON"), QStringLiteral("JSONPath"), QStringLiteral("Less"), QStringLiteral("LinkerScript"),
-             QStringLiteral("Makefile"), QStringLiteral("Markdown"), QStringLiteral("Mermaid"), QStringLiteral("PostCSS"),
-             QStringLiteral("Python"), QStringLiteral("RegExp"), QStringLiteral("Rust"), QStringLiteral("Sass/SCSS"),
-             QStringLiteral("Shell Script"), QStringLiteral("SQL"), QStringLiteral("Table Diff"), QStringLiteral("TOML"),
-             QStringLiteral("TypeScript"), QStringLiteral("XML"), QStringLiteral("XPath"), QStringLiteral("XSLT"),
-             QStringLiteral("YAML"), QStringLiteral("By Scope"), QStringLiteral("Images") };
+    return { QStringLiteral("General"),
+             QStringLiteral("Language Defaults"),
+             QStringLiteral("Color Scheme Font"),
+             QStringLiteral("Console Font"),
+             QStringLiteral("Code Review"),
+             QStringLiteral("Console Colors"),
+             QStringLiteral("Debugger"),
+             QStringLiteral("Diff & Merge"),
+             QStringLiteral("Next Edit Suggestions"),
+             QStringLiteral("Next Edit Suggestions|User-Defined File Types"),
+             QStringLiteral("VCS"),
+             QStringLiteral("CMake"),
+             QStringLiteral("Meson"),
+             QStringLiteral("C/C++"),
+             QStringLiteral("Angular Template"),
+             QStringLiteral("CSS"),
+             QStringLiteral("Data Editor and Viewer"),
+             QStringLiteral("Database"),
+             QStringLiteral("Devicetree"),
+             QStringLiteral("Diagrams"),
+             QStringLiteral("Dockerfile"),
+             QStringLiteral("GitLab CI Expression"),
+             QStringLiteral("HTML"),
+             QStringLiteral("HTTP Request"),
+             QStringLiteral("Ini"),
+             QStringLiteral("JavaScript"),
+             QStringLiteral("JSON"),
+             QStringLiteral("JSONPath"),
+             QStringLiteral("Less"),
+             QStringLiteral("LinkerScript"),
+             QStringLiteral("Makefile"),
+             QStringLiteral("Markdown"),
+             QStringLiteral("Mermaid"),
+             QStringLiteral("PostCSS"),
+             QStringLiteral("Python"),
+             QStringLiteral("RegExp"),
+             QStringLiteral("Rust"),
+             QStringLiteral("Sass/SCSS"),
+             QStringLiteral("Shell Script"),
+             QStringLiteral("SQL"),
+             QStringLiteral("Table Diff"),
+             QStringLiteral("TOML"),
+             QStringLiteral("TypeScript"),
+             QStringLiteral("XML"),
+             QStringLiteral("XPath"),
+             QStringLiteral("XSLT"),
+             QStringLiteral("YAML"),
+             QStringLiteral("By Scope"),
+             QStringLiteral("Images") };
 }
 
 QWidget* c_editor_settings_pages::build_color_scheme()
@@ -670,7 +782,8 @@ QWidget* c_editor_settings_pages::build_copyright_formatting(const QString& lang
     left->addWidget(after);
     auto* right = new QVBoxLayout();
     right->addWidget(settings_ui::titled_separator(tr("Borders")));
-    auto length_row = [&](const QString& text) {
+    auto length_row = [&](const QString& text)
+    {
         auto* h = new QHBoxLayout();
         auto* c = new QCheckBox(text);
         auto* len = new QLineEdit(QStringLiteral("80"));
@@ -716,21 +829,30 @@ QWidget* c_editor_settings_pages::build_copyright_formatting(const QString& lang
         v->addWidget(doctype);
         v->addWidget(root);
     }
-    for (auto [c, k] : { std::pair<QAbstractButton*, const char*> { block, "block" }, { prefix, "prefix" },
-                         { line_c, "line" }, { before, "before" }, { after, "after" }, { box, "box" },
-                         { blank_before, "blank_before" }, { blank_after, "blank_after" } })
+    for (auto [c, k] : { std::pair<QAbstractButton*, const char*> { block, "block" },
+                         { prefix, "prefix" },
+                         { line_c, "line" },
+                         { before, "before" },
+                         { after, "after" },
+                         { box, "box" },
+                         { blank_before, "blank_before" },
+                         { blank_after, "blank_after" } })
     {
         bind(c, key + QLatin1Char('/') + QLatin1String(k));
     }
     // Preview: the copyright notice rendered in the language's comment style (texts as captured).
     QString text;
-    const QStringList lines = { QStringLiteral("Copyright (c) 2026. Lorem ipsum dolor sit amet, consectetur adipiscing elit."),
-                                QStringLiteral("Morbi non lorem porttitor neque feugiat blandit. Ut vitae ipsum eget quam lacinia accumsan."),
-                                QStringLiteral("Etiam sed turpis ac ipsum condimentum fringilla. Maecenas magna."),
-                                QStringLiteral("Proin dapibus sapien vel ante. Aliquam erat volutpat. Pellentesque sagittis ligula eget metus."),
-                                QStringLiteral("Vestibulum commodo. Ut rhoncus gravida arcu.") };
-    const bool xml_like = lang == QLatin1String("DTD") || lang == QLatin1String("HTML") || lang == QLatin1String("SVG") ||
-                          lang == QLatin1String("Vue template") || lang == QLatin1String("XHTML") || lang == QLatin1String("XML");
+    const QStringList lines = {
+        QStringLiteral("Copyright (c) 2026. Lorem ipsum dolor sit amet, consectetur adipiscing elit."),
+        QStringLiteral("Morbi non lorem porttitor neque feugiat blandit. Ut vitae ipsum eget quam lacinia accumsan."),
+        QStringLiteral("Etiam sed turpis ac ipsum condimentum fringilla. Maecenas magna."),
+        QStringLiteral(
+            "Proin dapibus sapien vel ante. Aliquam erat volutpat. Pellentesque sagittis ligula eget metus."),
+        QStringLiteral("Vestibulum commodo. Ut rhoncus gravida arcu.")
+    };
+    const bool xml_like = lang == QLatin1String("DTD") || lang == QLatin1String("HTML") ||
+                          lang == QLatin1String("SVG") || lang == QLatin1String("Vue template") ||
+                          lang == QLatin1String("XHTML") || lang == QLatin1String("XML");
     if (lang.isEmpty())
     {
         text = QStringLiteral("<No comments>");
@@ -770,7 +892,7 @@ QWidget* c_editor_settings_pages::build_copyright_formatting(const QString& lang
     else if (xml_like)
     {
         const QString mark = lang == QLatin1String("HTML") || lang == QLatin1String("XML") ? QStringLiteral("  ~ ")
-                                                                                             : QStringLiteral("  - ");
+                                                                                           : QStringLiteral("  - ");
         text = QStringLiteral("<!--\n");
         for (const QString& l : lines)
         {
@@ -818,27 +940,32 @@ QWidget* c_editor_settings_pages::build_intentions()
     // TODO: the list continues below the captured viewport (HTTP Client and later groups).
     lv->addWidget(check_tree(
         { QStringLiteral("Air:Add to agent context"),
-          QStringLiteral("Angular:Extract Angular component template to a separate file;Inline Angular component template;"
-                         "Introduce local variable"),
-          QStringLiteral("CSS:Apply width and height of background image;Change color;Convert color to #-hex;"
-                         "Convert color to hsl();Convert color to hwb();Convert color to lch();Convert color to oklch();"
-                         "Convert color to rgb();Create selector;Expand shorthand property;Extract image;Extract inline CSS;"
-                         "Extract ruleset;Replace quotes;Replace var() with its fallback value;Replace with color name"),
+          QStringLiteral(
+              "Angular:Extract Angular component template to a separate file;Inline Angular component template;"
+              "Introduce local variable"),
+          QStringLiteral(
+              "CSS:Apply width and height of background image;Change color;Convert color to #-hex;"
+              "Convert color to hsl();Convert color to hwb();Convert color to lch();Convert color to oklch();"
+              "Convert color to rgb();Create selector;Expand shorthand property;Extract image;Extract inline CSS;"
+              "Extract ruleset;Replace quotes;Replace var() with its fallback value;Replace with color name"),
           QStringLiteral("Database:Run query in console"),
           QStringLiteral("Dev Containers:Add currently modified settings from IDE"),
           QStringLiteral("Docker:Pull Docker image"), QStringLiteral("Flow JS:Specify variable type explicitly"),
           QStringLiteral("GitLab CI:CD"), QStringLiteral("HTML:Update image size"),
-          QStringLiteral("HTTP Client:Acquire or refresh Auth token;Add GraphQL JSON variables block;Clear browser cookies;"
-                         "Convert to cURL and copy to clipboard;Force acquire Auth token;Move HTTP Requests;"
-                         "Put parameters on one line") },
+          QStringLiteral(
+              "HTTP Client:Acquire or refresh Auth token;Add GraphQL JSON variables block;Clear browser cookies;"
+              "Convert to cURL and copy to clipboard;Force acquire Auth token;Move HTTP Requests;"
+              "Put parameters on one line") },
         true));
     split->addWidget(left);
-    split->addWidget(before_after(
-        tr("You have selected the Air intention group.\nBy clicking the checkbox, you can enable or disable all intentions "
-           "in this group.\nTo show the details of a particular intention, select it inside the group."),
-        tr("Sample code for the selected\nintention will be shown here.\nA flashing rectangle shows where\nthe intention "
-           "can be used."),
-        tr("The result of the intention\nwill be shown here.")));
+    split->addWidget(
+        before_after(tr("You have selected the Air intention group.\nBy clicking the checkbox, you can enable or "
+                        "disable all intentions "
+                        "in this group.\nTo show the details of a particular intention, select it inside the group."),
+                     tr("Sample code for the selected\nintention will be shown here.\nA flashing rectangle shows "
+                        "where\nthe intention "
+                        "can be used."),
+                     tr("The result of the intention\nwill be shown here.")));
     split->setSizes({ 380, 400 });
     v->addWidget(split, 1);
     return w;
@@ -852,28 +979,52 @@ QWidget* c_editor_settings_pages::build_live_templates_cpp()
     auto* top = new QHBoxLayout();
     auto* list = new QListWidget();
     const QStringList items = {
-        QStringLiteral("()"), QStringLiteral("cast (C-like cast expression)"),
-        QStringLiteral("cctor (Copy constructor declaration with body)"), QStringLiteral("cerr (Write to standard error stream)"),
-        QStringLiteral("cin (Read from standard input stream)"), QStringLiteral("class (Class declaration)"),
-        QStringLiteral("clog (Write to standard log stream)"), QStringLiteral("const_cast (const_cast expression)"),
-        QStringLiteral("cout (Write to standard output stream)"), QStringLiteral("ctor (Default constructor declaration with body)"),
-        QStringLiteral("ctx (Current file context)"), QStringLiteral("do (do while loop)"), QStringLiteral("doc (Documentation template)"),
-        QStringLiteral("dtor (Destructor declaration with body)"), QStringLiteral("dynamic_cast (dynamic_cast expression)"),
-        QStringLiteral("else (else statement)"), QStringLiteral("enum (Enum declaration)"),
-        QStringLiteral("enum_to_string (Function 'to_string' for enum)"), QStringLiteral("enumclass (Enum class declaration)"),
-        QStringLiteral("for (Indexed for(;;) loop)"), QStringLiteral("for (For loop with integer index)"),
-        QStringLiteral("foreach (Range-based for loop)"), QStringLiteral("forr (Reverse for loop)"),
-        QStringLiteral("if (if statement)"), QStringLiteral("if...else (if else statement)"), QStringLiteral("incg (Include guard)"),
-        QStringLiteral("include_guard (Include guard surround template)"), QStringLiteral("iter (Iterate range (C++11))"),
-        QStringLiteral("itit (Iterate using begin/end member functions)"), QStringLiteral("main (main declaration)"),
-        QStringLiteral("mctor (Move constructor declaration with body)"), QStringLiteral("namespace (Namespace declaration)"),
-        QStringLiteral("namespace () (Anonymous namespace)"), QStringLiteral("nguid (Insert new GUID)"),
-        QStringLiteral("reinterpret_cast (reinterpret_cast expression)"), QStringLiteral("static_cast (static_cast expression)"),
-        QStringLiteral("struct (struct declaration)"), QStringLiteral("switch (switch statement)"),
-        QStringLiteral("try (try catch statement)"), QStringLiteral("union (union declaration)"),
-        QStringLiteral("vdtor (Virtual destructor declaration with body)"), QStringLiteral("wcerr (Write to standard error stream)"),
-        QStringLiteral("wcin (Read from standard input stream)"), QStringLiteral("wclog (Write to standard log stream)"),
-        QStringLiteral("wcout (Write to standard output stream)"), QStringLiteral("while (while statement)"),
+        QStringLiteral("()"),
+        QStringLiteral("cast (C-like cast expression)"),
+        QStringLiteral("cctor (Copy constructor declaration with body)"),
+        QStringLiteral("cerr (Write to standard error stream)"),
+        QStringLiteral("cin (Read from standard input stream)"),
+        QStringLiteral("class (Class declaration)"),
+        QStringLiteral("clog (Write to standard log stream)"),
+        QStringLiteral("const_cast (const_cast expression)"),
+        QStringLiteral("cout (Write to standard output stream)"),
+        QStringLiteral("ctor (Default constructor declaration with body)"),
+        QStringLiteral("ctx (Current file context)"),
+        QStringLiteral("do (do while loop)"),
+        QStringLiteral("doc (Documentation template)"),
+        QStringLiteral("dtor (Destructor declaration with body)"),
+        QStringLiteral("dynamic_cast (dynamic_cast expression)"),
+        QStringLiteral("else (else statement)"),
+        QStringLiteral("enum (Enum declaration)"),
+        QStringLiteral("enum_to_string (Function 'to_string' for enum)"),
+        QStringLiteral("enumclass (Enum class declaration)"),
+        QStringLiteral("for (Indexed for(;;) loop)"),
+        QStringLiteral("for (For loop with integer index)"),
+        QStringLiteral("foreach (Range-based for loop)"),
+        QStringLiteral("forr (Reverse for loop)"),
+        QStringLiteral("if (if statement)"),
+        QStringLiteral("if...else (if else statement)"),
+        QStringLiteral("incg (Include guard)"),
+        QStringLiteral("include_guard (Include guard surround template)"),
+        QStringLiteral("iter (Iterate range (C++11))"),
+        QStringLiteral("itit (Iterate using begin/end member functions)"),
+        QStringLiteral("main (main declaration)"),
+        QStringLiteral("mctor (Move constructor declaration with body)"),
+        QStringLiteral("namespace (Namespace declaration)"),
+        QStringLiteral("namespace () (Anonymous namespace)"),
+        QStringLiteral("nguid (Insert new GUID)"),
+        QStringLiteral("reinterpret_cast (reinterpret_cast expression)"),
+        QStringLiteral("static_cast (static_cast expression)"),
+        QStringLiteral("struct (struct declaration)"),
+        QStringLiteral("switch (switch statement)"),
+        QStringLiteral("try (try catch statement)"),
+        QStringLiteral("union (union declaration)"),
+        QStringLiteral("vdtor (Virtual destructor declaration with body)"),
+        QStringLiteral("wcerr (Write to standard error stream)"),
+        QStringLiteral("wcin (Read from standard input stream)"),
+        QStringLiteral("wclog (Write to standard log stream)"),
+        QStringLiteral("wcout (Write to standard output stream)"),
+        QStringLiteral("while (while statement)"),
         QStringLiteral("xmldoc (XML documentation template)"),
     };
     list->addItems(items);
@@ -948,8 +1099,8 @@ QWidget* c_editor_settings_pages::build_live_templates_other()
                               QStringLiteral("HTML/XML"), QStringLiteral("HTTP Request"), QStringLiteral("JavaScript"),
                               QStringLiteral("JavaScript Testing"), QStringLiteral("Python"), QStringLiteral("React"),
                               QStringLiteral("React hooks"), QStringLiteral("Rust"), QStringLiteral("Shell Script"),
-                              QStringLiteral("SQL"), QStringLiteral("Vue"), QStringLiteral("xsl"), QStringLiteral("Zen CSS"),
-                              QStringLiteral("Zen HTML"), QStringLiteral("Zen XSL") },
+                              QStringLiteral("SQL"), QStringLiteral("Vue"), QStringLiteral("xsl"),
+                              QStringLiteral("Zen CSS"), QStringLiteral("Zen HTML"), QStringLiteral("Zen XSL") },
                             false);
     // C/C++ is a leaf with a note in reference (its templates moved to their own page).
     if (QTreeWidgetItem* cpp = tree->topLevelItem(1))
@@ -969,7 +1120,8 @@ QWidget* c_editor_settings_pages::build_textmate()
     auto* w = new QWidget();
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(16, 8, 16, 8);
-    v->addWidget(new QLabel(tr("Use this page to add TextMate bundles for languages that do not have first-class support in TS IDE.")));
+    v->addWidget(new QLabel(
+        tr("Use this page to add TextMate bundles for languages that do not have first-class support in TS IDE.")));
     v->addLayout(glyph_bar({ QStringLiteral("+"), QStringLiteral("−") }));
     auto* table = new QTableWidget();
     table->setColumnCount(2);
@@ -980,20 +1132,68 @@ QWidget* c_editor_settings_pages::build_textmate()
     table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     // TODO: one row between "hlsl" and "java" was unreadable in the capture.
     const QStringList bundles = {
-        QStringLiteral("adoc"), QStringLiteral("bat"), QStringLiteral("bazel"), QStringLiteral("bicep"), QStringLiteral("clojure"),
-        QStringLiteral("cmake"), QStringLiteral("coffeescript"), QStringLiteral("cpp"), QStringLiteral("csharp"), QStringLiteral("css"),
-        QStringLiteral("dart"), QStringLiteral("diff"), QStringLiteral("docker"), QStringLiteral("dotenv"), QStringLiteral("erlang"),
-        QStringLiteral("fsharp"), QStringLiteral("git-base"), QStringLiteral("go"), QStringLiteral("groovy"),
-        QStringLiteral("handlebars"), QStringLiteral("hcl"), QStringLiteral("hlsl"), QStringLiteral("html"), QStringLiteral("ini"),
-        QStringLiteral("java"), QStringLiteral("javascript"), QStringLiteral("json"), QStringLiteral("jsp"), QStringLiteral("julia"),
-        QStringLiteral("kconfig"), QStringLiteral("kotlin"), QStringLiteral("latex"), QStringLiteral("less"), QStringLiteral("log"),
-        QStringLiteral("lua"), QStringLiteral("make"), QStringLiteral("markdown-basics"), QStringLiteral("markdown-math"),
-        QStringLiteral("mdx"), QStringLiteral("objective-c"), QStringLiteral("perl"), QStringLiteral("php"),
-        QStringLiteral("powershell"), QStringLiteral("prompt-basics"), QStringLiteral("pug"), QStringLiteral("python"),
-        QStringLiteral("razor"), QStringLiteral("restructuredtext"), QStringLiteral("ruby"), QStringLiteral("rust"),
-        QStringLiteral("scss"), QStringLiteral("search-result"), QStringLiteral("shaderlab"), QStringLiteral("shellscript"),
-        QStringLiteral("sql"), QStringLiteral("swift"), QStringLiteral("terraform"), QStringLiteral("twig"),
-        QStringLiteral("typescript-basics"), QStringLiteral("vb"), QStringLiteral("viml"), QStringLiteral("xml"),
+        QStringLiteral("adoc"),
+        QStringLiteral("bat"),
+        QStringLiteral("bazel"),
+        QStringLiteral("bicep"),
+        QStringLiteral("clojure"),
+        QStringLiteral("cmake"),
+        QStringLiteral("coffeescript"),
+        QStringLiteral("cpp"),
+        QStringLiteral("csharp"),
+        QStringLiteral("css"),
+        QStringLiteral("dart"),
+        QStringLiteral("diff"),
+        QStringLiteral("docker"),
+        QStringLiteral("dotenv"),
+        QStringLiteral("erlang"),
+        QStringLiteral("fsharp"),
+        QStringLiteral("git-base"),
+        QStringLiteral("go"),
+        QStringLiteral("groovy"),
+        QStringLiteral("handlebars"),
+        QStringLiteral("hcl"),
+        QStringLiteral("hlsl"),
+        QStringLiteral("html"),
+        QStringLiteral("ini"),
+        QStringLiteral("java"),
+        QStringLiteral("javascript"),
+        QStringLiteral("json"),
+        QStringLiteral("jsp"),
+        QStringLiteral("julia"),
+        QStringLiteral("kconfig"),
+        QStringLiteral("kotlin"),
+        QStringLiteral("latex"),
+        QStringLiteral("less"),
+        QStringLiteral("log"),
+        QStringLiteral("lua"),
+        QStringLiteral("make"),
+        QStringLiteral("markdown-basics"),
+        QStringLiteral("markdown-math"),
+        QStringLiteral("mdx"),
+        QStringLiteral("objective-c"),
+        QStringLiteral("perl"),
+        QStringLiteral("php"),
+        QStringLiteral("powershell"),
+        QStringLiteral("prompt-basics"),
+        QStringLiteral("pug"),
+        QStringLiteral("python"),
+        QStringLiteral("razor"),
+        QStringLiteral("restructuredtext"),
+        QStringLiteral("ruby"),
+        QStringLiteral("rust"),
+        QStringLiteral("scss"),
+        QStringLiteral("search-result"),
+        QStringLiteral("shaderlab"),
+        QStringLiteral("shellscript"),
+        QStringLiteral("sql"),
+        QStringLiteral("swift"),
+        QStringLiteral("terraform"),
+        QStringLiteral("twig"),
+        QStringLiteral("typescript-basics"),
+        QStringLiteral("vb"),
+        QStringLiteral("viml"),
+        QStringLiteral("xml"),
     };
     table->setRowCount(static_cast<int>(bundles.size()));
     for (int r = 0; r < bundles.size(); ++r)
@@ -1003,7 +1203,7 @@ QWidget* c_editor_settings_pages::build_textmate()
         name->setCheckState(Qt::Checked);
         table->setItem(r, 0, name);
         auto* kind = new QTableWidgetItem(tr("Built-in"));
-        kind->setForeground(get_palette().text_muted);
+        set_themed_foreground(kind, &palette_t::text_muted);
         table->setItem(r, 1, kind);
     }
     v->addWidget(table, 1);

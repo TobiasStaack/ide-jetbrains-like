@@ -33,13 +33,14 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 
-#include <memory>
 #include <QVBoxLayout>
+#include <memory>
 
 namespace ts_ide
 {
@@ -74,8 +75,10 @@ QHBoxLayout* toolbar(const QList<QToolButton*>& buttons)
 /** @brief Read-only code preview that always uses the selected (unapplied) font and colour scheme. */
 preview::c_code_preview* code_preview(const QString& text, const QString& file_name)
 {
-    const bool cmake = file_name.endsWith(QLatin1String("CMakeLists.txt")) || file_name.endsWith(QLatin1String(".cmake"));
-    auto* e = new preview::c_code_preview(cmake ? preview::e_preview_language::cmake : preview::e_preview_language::cpp);
+    const bool cmake =
+        file_name.endsWith(QLatin1String("CMakeLists.txt")) || file_name.endsWith(QLatin1String(".cmake"));
+    auto* e =
+        new preview::c_code_preview(cmake ? preview::e_preview_language::cmake : preview::e_preview_language::cpp);
     e->set_code(text);
     return e;
 }
@@ -88,32 +91,30 @@ QLabel* link(const QString& text)
     return l;
 }
 
-const char* k_cpp_sample =
-    "#include <vector>\n"
-    "\n"
-    "namespace demo {\n"
-    "class Shape {\n"
-    "public:\n"
-    "    virtual ~Shape() = default;\n"
-    "    virtual double area() const = 0;\n"
-    "};\n"
-    "\n"
-    "int sum(const std::vector<int>& values) {\n"
-    "    int total = 0;\n"
-    "    for (int v : values) {\n"
-    "        if (v > 0)\n"
-    "            total += v;\n"
-    "    }\n"
-    "    switch (total) {\n"
-    "    case 0:\n"
-    "        return -1;\n"
-    "    default:\n"
-    "        break;\n"
-    "    }\n"
-    "    return total;\n"
-    "}\n"
-    "}\n";
-
+const char* k_cpp_sample = "#include <vector>\n"
+                           "\n"
+                           "namespace demo {\n"
+                           "class Shape {\n"
+                           "public:\n"
+                           "    virtual ~Shape() = default;\n"
+                           "    virtual double area() const = 0;\n"
+                           "};\n"
+                           "\n"
+                           "int sum(const std::vector<int>& values) {\n"
+                           "    int total = 0;\n"
+                           "    for (int v : values) {\n"
+                           "        if (v > 0)\n"
+                           "            total += v;\n"
+                           "    }\n"
+                           "    switch (total) {\n"
+                           "    case 0:\n"
+                           "        return -1;\n"
+                           "    default:\n"
+                           "        break;\n"
+                           "    }\n"
+                           "    return total;\n"
+                           "}\n"
+                           "}\n";
 
 } // namespace
 
@@ -130,52 +131,148 @@ namespace
 const QHash<QString, QString>& color_entries()
 {
     static const QHash<QString, QString> map = {
-        { QStringLiteral("General"), QStringLiteral(">Code;>Editor;>Hyperlinks;>Line Coverage;>Live Templates;>Popups and Hints;>Preview;>Search Results;>Text") },
-        { QStringLiteral("Language Defaults"), QStringLiteral("Bad character;>Braces and Operators;>Classes;>Comments;>Identifiers;>Inline hints;Keyword;>Markup;Metadata;Number;Semantic highlighting;>String;Template language") },
+        { QStringLiteral("General"), QStringLiteral(">Code;>Editor;>Hyperlinks;>Line Coverage;>Live Templates;>Popups "
+                                                    "and Hints;>Preview;>Search Results;>Text") },
+        { QStringLiteral("Language Defaults"),
+          QStringLiteral("Bad character;>Braces and Operators;>Classes;>Comments;>Identifiers;>Inline "
+                         "hints;Keyword;>Markup;Metadata;Number;Semantic highlighting;>String;Template language") },
         { QStringLiteral("Code Review"), QStringLiteral(">Editor Gutter") },
-        { QStringLiteral("Console Colors"), QStringLiteral(">ANSI colors;>Console;>Log console;>Reworked terminal;>Terminal") },
-        { QStringLiteral("Debugger"), QStringLiteral("Breakpoint line;Evaluated expression text;Evaluated expression text for execution line;Execution point;Inline stack frames;Inlined modified values;Inlined values;Inlined values for execution line;Not top frame;Smart step into selection;Smart step into target") },
-        { QStringLiteral("Diff & Merge"), QStringLiteral(">Changed lines/Changed;>Changed lines/Conflict;>Changed lines/Deleted;>Changed lines/Inserted;>Folded unchanged fragments") },
-        { QStringLiteral("Next Edit Suggestions"), QStringLiteral("Comparison panel border;Comparison view background;Gutter indicator background;Suggested addition background;Suggested deletion background;Suggested refactoring highlight background;Suggestion area background;Suggestion hint background") },
-        { QStringLiteral("User-Defined File Types"), QStringLiteral("Block comment;Invalid string escape;Keyword1;Keyword2;Keyword3;Keyword4;Line comment;Number;String;Valid string escape") },
+        { QStringLiteral("Console Colors"),
+          QStringLiteral(">ANSI colors;>Console;>Log console;>Reworked terminal;>Terminal") },
+        { QStringLiteral("Debugger"),
+          QStringLiteral("Breakpoint line;Evaluated expression text;Evaluated expression text for execution "
+                         "line;Execution point;Inline stack frames;Inlined modified values;Inlined values;Inlined "
+                         "values for execution line;Not top frame;Smart step into selection;Smart step into target") },
+        { QStringLiteral("Diff & Merge"),
+          QStringLiteral(">Changed lines/Changed;>Changed lines/Conflict;>Changed lines/Deleted;>Changed "
+                         "lines/Inserted;>Folded unchanged fragments") },
+        { QStringLiteral("Next Edit Suggestions"),
+          QStringLiteral("Comparison panel border;Comparison view background;Gutter indicator background;Suggested "
+                         "addition background;Suggested deletion background;Suggested refactoring highlight "
+                         "background;Suggestion area background;Suggestion hint background") },
+        { QStringLiteral("User-Defined File Types"),
+          QStringLiteral("Block comment;Invalid string escape;Keyword1;Keyword2;Keyword3;Keyword4;Line "
+                         "comment;Number;String;Valid string escape") },
         { QStringLiteral("VCS"), QStringLiteral(">Editor Gutter;>VCS Annotations") },
-        { QStringLiteral("CMake"), QStringLiteral(">Arguments/Variable reference=cmake_variable;>Braces and Operators;Command=cmake_command;>Comments/Line comment=line_comment;Keywords=keyword;Semantic highlighting;>String/String=string") },
-        { QStringLiteral("Meson"), QStringLiteral(">Braces and Operators;>Call;Comment;Identifier;Key;Keyword;>Literal;>String") },
-        { QStringLiteral("C/C++"), QStringLiteral("Bad character;>Braces and Operators/Operator sign=operator;>Braces and Operators/Braces=brace;Class/struct/enum/union=class;>Comments/Line comment=line_comment;>Comments/Block comment=block_comment;>Comments/Doc comment=doc_comment;>Comments/Doc comment tag=doc_tag;Conditionally non-compiled code;Enum constant;>Function/Function declaration=function_decl;>Function/Function call=function_call;>Keywords/Keyword=keyword;Macro name=macro;Namespace;Number=number;>Parameters;>Preprocessor/Directive=directive;Semantic highlighting;>String/String=string;Struct field;>Templates;Typedef;>Variables/Local variable=local_variable") },
-        { QStringLiteral("Angular Template"), QStringLiteral("Block braces;Block name;Braces in interpolation;Braces in plural expression;Comma in plural expression;Event binding '(event)';Plural expression;Property binding '[property]';Pseudo selector '::ng-deep';Semantic highlighting;Signal;Structural directive '*directive';Template expression;Template variable;Two way data binding '[(...)]'") },
-        { QStringLiteral("CSS"), QStringLiteral("Ampersand selector;At-keyword;Attribute name;Bad character;Braces;Brackets;Class name;Colon;Comma;Comment;Dot;Function;Hex color;Id selector;Identifier;Important;Number;Operation sign;Parenthesis;Property name;...") },
+        { QStringLiteral("CMake"),
+          QStringLiteral(
+              ">Arguments/Variable reference=cmake_variable;>Braces and Operators;Command=cmake_command;>Comments/Line "
+              "comment=line_comment;Keywords=keyword;Semantic highlighting;>String/String=string") },
+        { QStringLiteral("Meson"),
+          QStringLiteral(">Braces and Operators;>Call;Comment;Identifier;Key;Keyword;>Literal;>String") },
+        { QStringLiteral("C/C++"),
+          QStringLiteral("Bad character;>Braces and Operators/Operator sign=operator;>Braces and "
+                         "Operators/Braces=brace;Class/struct/enum/union=class;>Comments/Line "
+                         "comment=line_comment;>Comments/Block comment=block_comment;>Comments/Doc "
+                         "comment=doc_comment;>Comments/Doc comment tag=doc_tag;Conditionally non-compiled code;Enum "
+                         "constant;>Function/Function declaration=function_decl;>Function/Function "
+                         "call=function_call;>Keywords/Keyword=keyword;Macro "
+                         "name=macro;Namespace;Number=number;>Parameters;>Preprocessor/Directive=directive;Semantic "
+                         "highlighting;>String/String=string;Struct field;>Templates;Typedef;>Variables/Local "
+                         "variable=local_variable") },
+        { QStringLiteral("Angular Template"),
+          QStringLiteral("Block braces;Block name;Braces in interpolation;Braces in plural expression;Comma in plural "
+                         "expression;Event binding '(event)';Plural expression;Property binding '[property]';Pseudo "
+                         "selector '::ng-deep';Semantic highlighting;Signal;Structural directive '*directive';Template "
+                         "expression;Template variable;Two way data binding '[(...)]'") },
+        { QStringLiteral("CSS"),
+          QStringLiteral("Ampersand selector;At-keyword;Attribute name;Bad character;Braces;Brackets;Class "
+                         "name;Colon;Comma;Comment;Dot;Function;Hex color;Id "
+                         "selector;Identifier;Important;Number;Operation sign;Parenthesis;Property name;...") },
         { QStringLiteral("Data Editor and Viewer"), QStringLiteral(">Data Grid") },
         { QStringLiteral("Database"), QStringLiteral(">Console;>Parameters") },
-        { QStringLiteral("Devicetree"), QStringLiteral("Bad Character;>Braces and Operators;Comment;Compiler Directive;Inactive;Inactive;Label;>Node;Number;>String") },
-        { QStringLiteral("Diagrams"), QStringLiteral(">Bends;Coarse grid;>Edges;Fine grid;Hot spots;>Nodes;>Notes;Port;>Selection Box;Snapping lines") },
-        { QStringLiteral("Dockerfile"), QStringLiteral("Brackets;Comma;Comments;Dot;Keyword;Number;Parenthesis;String;Variable") },
-        { QStringLiteral("GitLab CI Expression"), QStringLiteral("Bad character;Comparison operator (==, !=, =~, !~);Identifier;Logical operator (&&, ||);Parentheses;Regular expression;String;Variable prefix ($)") },
-        { QStringLiteral("HTML"), QStringLiteral("Attribute name;Attribute value;Comment;Custom Tag Name;Entity reference;HTML code;Injected Language Fragment;Tag;Tag name;Tag tree (level 1);Tag tree (level 2);Tag tree (level 3);Tag tree (level 4);Tag tree (level 5);Tag tree (level 6)") },
-        { QStringLiteral("HTTP Request"), QStringLiteral("Comment;Comment tag;>Dynamic Variable;Environment Variable;Escaped Value;Header Field Key;Header Field Value;HTTP protocol;Import;>In-Place Variable;Input File Path;Input File Sign;Method Type;Multipart Boundary;Request Body;Request Name;Request Parameter Name;Request Parameter Value;Request Port;Requests Separator;...") },
+        { QStringLiteral("Devicetree"), QStringLiteral("Bad Character;>Braces and Operators;Comment;Compiler "
+                                                       "Directive;Inactive;Inactive;Label;>Node;Number;>String") },
+        { QStringLiteral("Diagrams"),
+          QStringLiteral(
+              ">Bends;Coarse grid;>Edges;Fine grid;Hot spots;>Nodes;>Notes;Port;>Selection Box;Snapping lines") },
+        { QStringLiteral("Dockerfile"),
+          QStringLiteral("Brackets;Comma;Comments;Dot;Keyword;Number;Parenthesis;String;Variable") },
+        { QStringLiteral("GitLab CI Expression"),
+          QStringLiteral("Bad character;Comparison operator (==, !=, =~, !~);Identifier;Logical operator (&&, "
+                         "||);Parentheses;Regular expression;String;Variable prefix ($)") },
+        { QStringLiteral("HTML"),
+          QStringLiteral("Attribute name;Attribute value;Comment;Custom Tag Name;Entity reference;HTML code;Injected "
+                         "Language Fragment;Tag;Tag name;Tag tree (level 1);Tag tree (level 2);Tag tree (level 3);Tag "
+                         "tree (level 4);Tag tree (level 5);Tag tree (level 6)") },
+        { QStringLiteral("HTTP Request"),
+          QStringLiteral("Comment;Comment tag;>Dynamic Variable;Environment Variable;Escaped Value;Header Field "
+                         "Key;Header Field Value;HTTP protocol;Import;>In-Place Variable;Input File Path;Input File "
+                         "Sign;Method Type;Multipart Boundary;Request Body;Request Name;Request Parameter Name;Request "
+                         "Parameter Value;Request Port;Requests Separator;...") },
         { QStringLiteral("Ini"), QStringLiteral("Comment;Equal;Property key;Property value;Section") },
-        { QStringLiteral("JavaScript"), QStringLiteral("Bad character;>Braces and Operators;>Classes;>Comments;Decorator;>Identifiers;Injected Language Fragment;JSX client component;Keyword;Number;>Object;Regular expression;Semantic highlighting;>String;>Template literal") },
-        { QStringLiteral("JSON"), QStringLiteral("Block comment;Braces;Brackets;Colon;Comma;Invalid escape sequence;Keyword;Line comment;Number;Parameter;Property key;Semantic highlighting;String;Valid escape sequence") },
-        { QStringLiteral("JSONPath"), QStringLiteral("Boolean;>Braces and Operators;Context variable;Function call;Identifier;Keyword;Number;String") },
-        { QStringLiteral("Less"), QStringLiteral("At-keyword;Attribute name;Bad character;Braces;Brackets;Class name;Colon;Comma;Comment;Dot;Function;Hex color;Id selector;Identifier;Important;JS code delimiter;JS code injection;Number;Operation sign;Parent selector;...") },
-        { QStringLiteral("LinkerScript"), QStringLiteral(">Braces and Operators;>Comments;>Keywords;>Literals;>Symbols") },
-        { QStringLiteral("Makefile"), QStringLiteral("Braces;Comment;Documentation Comment;Function;Function Param;Keyword;Line Split;Prerequisite;Separator;Special Target;Tab;Target;Variable Name;Variable Value") },
-        { QStringLiteral("Markdown"), QStringLiteral(">Alerts;>Blockquote;>Code;>Definition list;>Footnotes;>Header;Horizontal rule;>HTML;>Links;>Lists;>Style;Table separator;Text") },
-        { QStringLiteral("Mermaid"), QStringLiteral("Arrow;Comment;Constant;Diagram name;Frontmatter delimiter;Generic type;Identifier;Keyword;Note;Operator;String;Title value") },
-        { QStringLiteral("PostCSS"), QStringLiteral("Ampersand;At-keyword;Attribute name;Bad character;Braces;Brackets;Class name;Colon;Comma;Comment;Dot;Function;Hex color;Id selector;Identifier;Important;Number;Operators;Parenthesis;Property name;...") },
-        { QStringLiteral("Python"), QStringLiteral(">Braces and Operators;Built-in name;Class definition;Decorator;>Docstring;>Errors and Warnings;>Functions;>Identifiers;Keyword;Keyword argument;Line comment;Local variables;Number;>Parameters;Semantic highlighting;>Special names;>String;Type annotation;Type parameters") },
-        { QStringLiteral("RegExp"), QStringLiteral("Bad character;Brace;Bracket;Character class;Comma;Comment;Dot;Escaped character;Inline option;Invalid escape sequence;Matched groups;Name;Operator character;Parenthesis;Plain character;Quantifier;Quote escape;Redundant escape sequence") },
-        { QStringLiteral("Rust"), QStringLiteral("Attribute;>Braces and Operators;>Comments;Conditionally disabled code;>Functions;Inline error messages;Inline explanations;Inline warning messages;Items generated by macros;>Keywords;>Literals;>Parameters;>Rustdoc;>Types;Unsafe code;>Variables") },
-        { QStringLiteral("Sass/SCSS"), QStringLiteral("At-keyword;Attribute name;Bad character;Braces;Brackets;Class name;Colon;Comma;Comment;Default;Dot;Extend;Function;Global;Hex color;Id selector;Identifier;Important;Interpolation;Mixin;...") },
-        { QStringLiteral("Shell Script"), QStringLiteral("Backquotes;>Braces;>Commands;Conditional operators;Function declaration;Here documents;Here documents end;Here documents start;Keyword;Line comment;Number;Raw string;Redirection;Shebang comment;String;>Variables") },
-        { QStringLiteral("SQL"), QStringLiteral("Bad token;Braces;Brackets;Column;Comma;Comment;Database object;Dot;External command;Keyword;Label;Number token;Outer query column;Parameter;Parentheses;Procedure or function;Schema;Semicolon;String token;Synthetic entity;...") },
-        { QStringLiteral("Table Diff"), QStringLiteral("Excluded from diff;Fuzzy match - matched;Fuzzy match - mismatched") },
+        { QStringLiteral("JavaScript"),
+          QStringLiteral("Bad character;>Braces and Operators;>Classes;>Comments;Decorator;>Identifiers;Injected "
+                         "Language Fragment;JSX client component;Keyword;Number;>Object;Regular expression;Semantic "
+                         "highlighting;>String;>Template literal") },
+        { QStringLiteral("JSON"),
+          QStringLiteral("Block comment;Braces;Brackets;Colon;Comma;Invalid escape sequence;Keyword;Line "
+                         "comment;Number;Parameter;Property key;Semantic highlighting;String;Valid escape sequence") },
+        { QStringLiteral("JSONPath"),
+          QStringLiteral(
+              "Boolean;>Braces and Operators;Context variable;Function call;Identifier;Keyword;Number;String") },
+        { QStringLiteral("Less"),
+          QStringLiteral("At-keyword;Attribute name;Bad character;Braces;Brackets;Class "
+                         "name;Colon;Comma;Comment;Dot;Function;Hex color;Id selector;Identifier;Important;JS code "
+                         "delimiter;JS code injection;Number;Operation sign;Parent selector;...") },
+        { QStringLiteral("LinkerScript"),
+          QStringLiteral(">Braces and Operators;>Comments;>Keywords;>Literals;>Symbols") },
+        { QStringLiteral("Makefile"),
+          QStringLiteral("Braces;Comment;Documentation Comment;Function;Function Param;Keyword;Line "
+                         "Split;Prerequisite;Separator;Special Target;Tab;Target;Variable Name;Variable Value") },
+        { QStringLiteral("Markdown"),
+          QStringLiteral(">Alerts;>Blockquote;>Code;>Definition list;>Footnotes;>Header;Horizontal "
+                         "rule;>HTML;>Links;>Lists;>Style;Table separator;Text") },
+        { QStringLiteral("Mermaid"), QStringLiteral("Arrow;Comment;Constant;Diagram name;Frontmatter delimiter;Generic "
+                                                    "type;Identifier;Keyword;Note;Operator;String;Title value") },
+        { QStringLiteral("PostCSS"),
+          QStringLiteral("Ampersand;At-keyword;Attribute name;Bad character;Braces;Brackets;Class "
+                         "name;Colon;Comma;Comment;Dot;Function;Hex color;Id "
+                         "selector;Identifier;Important;Number;Operators;Parenthesis;Property name;...") },
+        { QStringLiteral("Python"),
+          QStringLiteral(">Braces and Operators;Built-in name;Class definition;Decorator;>Docstring;>Errors and "
+                         "Warnings;>Functions;>Identifiers;Keyword;Keyword argument;Line comment;Local "
+                         "variables;Number;>Parameters;Semantic highlighting;>Special names;>String;Type "
+                         "annotation;Type parameters") },
+        { QStringLiteral("RegExp"),
+          QStringLiteral("Bad character;Brace;Bracket;Character class;Comma;Comment;Dot;Escaped character;Inline "
+                         "option;Invalid escape sequence;Matched groups;Name;Operator character;Parenthesis;Plain "
+                         "character;Quantifier;Quote escape;Redundant escape sequence") },
+        { QStringLiteral("Rust"),
+          QStringLiteral("Attribute;>Braces and Operators;>Comments;Conditionally disabled code;>Functions;Inline "
+                         "error messages;Inline explanations;Inline warning messages;Items generated by "
+                         "macros;>Keywords;>Literals;>Parameters;>Rustdoc;>Types;Unsafe code;>Variables") },
+        { QStringLiteral("Sass/SCSS"),
+          QStringLiteral("At-keyword;Attribute name;Bad character;Braces;Brackets;Class "
+                         "name;Colon;Comma;Comment;Default;Dot;Extend;Function;Global;Hex color;Id "
+                         "selector;Identifier;Important;Interpolation;Mixin;...") },
+        { QStringLiteral("Shell Script"),
+          QStringLiteral("Backquotes;>Braces;>Commands;Conditional operators;Function declaration;Here documents;Here "
+                         "documents end;Here documents start;Keyword;Line comment;Number;Raw "
+                         "string;Redirection;Shebang comment;String;>Variables") },
+        { QStringLiteral("SQL"),
+          QStringLiteral("Bad token;Braces;Brackets;Column;Comma;Comment;Database object;Dot;External "
+                         "command;Keyword;Label;Number token;Outer query column;Parameter;Parentheses;Procedure or "
+                         "function;Schema;Semicolon;String token;Synthetic entity;...") },
+        { QStringLiteral("Table Diff"),
+          QStringLiteral("Excluded from diff;Fuzzy match - matched;Fuzzy match - mismatched") },
         { QStringLiteral("TOML"), QStringLiteral("Boolean;Comments;Date;Keys;Number;>String") },
-        { QStringLiteral("TypeScript"), QStringLiteral("Bad character;>Braces and Operators;>Classes;>Comments;Decorator;>Enum;>Identifiers;Injected Language Fragment;Interface;Keyword;Module name;Number;>Object;Regular expression;Semantic highlighting;>String;>Template literal;>Types") },
-        { QStringLiteral("XML"), QStringLiteral("Attribute Name;Attribute Value;Comment;Custom Tag Name;Entity Reference;Injected Language Fragment;Matched Tag;Namespace Prefix;Prologue;Tag;Tag Data;Tag Name") },
-        { QStringLiteral("XPath"), QStringLiteral("Brackets;Extension Prefix;Function;Keyword;Name;Number;Operator;Other;Parentheses;String;Variable") },
+        { QStringLiteral("TypeScript"),
+          QStringLiteral("Bad character;>Braces and Operators;>Classes;>Comments;Decorator;>Enum;>Identifiers;Injected "
+                         "Language Fragment;Interface;Keyword;Module name;Number;>Object;Regular expression;Semantic "
+                         "highlighting;>String;>Template literal;>Types") },
+        { QStringLiteral("XML"),
+          QStringLiteral("Attribute Name;Attribute Value;Comment;Custom Tag Name;Entity Reference;Injected Language "
+                         "Fragment;Matched Tag;Namespace Prefix;Prologue;Tag;Tag Data;Tag Name") },
+        { QStringLiteral("XPath"),
+          QStringLiteral(
+              "Brackets;Extension Prefix;Function;Keyword;Name;Number;Operator;Other;Parentheses;String;Variable") },
         { QStringLiteral("XSLT"), QStringLiteral("XSLT Directive") },
-        { QStringLiteral("YAML"), QStringLiteral("'>' block;'|' block;Anchor/Alias;Comment;Double quoted string;Key;Sign: brace, comma, etc;String;Text") },
-        { QStringLiteral("By Scope"), QStringLiteral("All;All Changed Files;Markdown;Non-Project Files;Open Files;Project Files;Scratches and Consoles") },
+        { QStringLiteral("YAML"), QStringLiteral("'>' block;'|' block;Anchor/Alias;Comment;Double quoted "
+                                                 "string;Key;Sign: brace, comma, etc;String;Text") },
+        { QStringLiteral("By Scope"),
+          QStringLiteral(
+              "All;All Changed Files;Markdown;Non-Project Files;Open Files;Project Files;Scratches and Consoles") },
         { QStringLiteral("Images"), QStringLiteral("'Black' cell;'White' cell;Background;Grid line") },
     };
     return map;
@@ -191,13 +288,17 @@ QWidget* c_editor_settings_pages::color_scheme_row()
     h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(8);
     // TODO: only "Islands Dark (Theme default)" is visible in the captures; the others are our bundled schemes.
-    auto* scheme = ed::combo({ tr("Islands Dark  Theme default"), QStringLiteral("Classic Light"), QStringLiteral("Darcula"),
-                               QStringLiteral("High contrast"), QStringLiteral("Light") },
+    auto* scheme = ed::combo({ tr("Islands Dark  Theme default"), QStringLiteral("Classic Light"),
+                               QStringLiteral("Darcula"), QStringLiteral("High contrast"), QStringLiteral("Light") },
                              {});
-    connect(scheme, &QComboBox::currentIndexChanged, this, [scheme](int i) {
-        preview::c_preview_hub::instance().set_scheme_name(i == 0 ? QStringLiteral("Islands Dark") : scheme->itemText(i));
-    });
-    auto sync = [scheme]() {
+    connect(scheme, &QComboBox::currentIndexChanged, this,
+            [scheme](int i)
+            {
+                preview::c_preview_hub::instance().set_scheme_name(i == 0 ? QStringLiteral("Islands Dark")
+                                                                          : scheme->itemText(i));
+            });
+    auto sync = [scheme]()
+    {
         const QString name = c_preview_hub::instance().scheme().name;
         const QSignalBlocker block(scheme);
         for (int i = 0; i < scheme->count(); ++i)
@@ -276,7 +377,8 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
         item->setData(0, Qt::UserRole, key);
     }
     // Tree entries are drawn in their own scheme colour, like the reference.
-    auto colour_tree = [tree]() {
+    auto colour_tree = [tree]()
+    {
         const preview::scheme_t& s = c_preview_hub::instance().scheme();
         for (QTreeWidgetItemIterator it(tree); *it; ++it)
         {
@@ -324,7 +426,9 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
     auto* effect = ed::combo({ tr("Bordered"), tr("Underscored"), tr("Bold Underscored"), tr("Underwaved"),
                                tr("Strikeout"), tr("Dotted line") },
                              tr("Underscored"));
-    for (auto [c, e] : { std::pair<QWidget*, QWidget*> { fg, fg_value }, { bg, bg_value }, { stripe, stripe_value },
+    for (auto [c, e] : { std::pair<QWidget*, QWidget*> { fg, fg_value },
+                         { bg, bg_value },
+                         { stripe, stripe_value },
                          { effects, effect_value } })
     {
         auto* h = new QHBoxLayout();
@@ -345,7 +449,8 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
 
     auto current = std::make_shared<QString>();
     auto loading = std::make_shared<bool>(false);
-    auto fill = [=]() {
+    auto fill = [=]()
+    {
         const preview::scheme_t& s = c_preview_hub::instance().scheme();
         const preview::attr_style_t a = s.attrs.value(*current);
         *loading = true;
@@ -364,7 +469,8 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
         *loading = false;
     };
     // Any property edit goes straight into the hub, so every preview re-highlights at once.
-    auto push = [=]() {
+    auto push = [=]()
+    {
         if (*loading || current->isEmpty())
         {
             return;
@@ -398,69 +504,78 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
     connect(fg_value, &QLineEdit::textEdited, w, push);
     connect(bg_value, &QLineEdit::textEdited, w, push);
     connect(effect, &QComboBox::currentIndexChanged, w, push);
-    connect(tree, &QTreeWidget::currentItemChanged, w, [=](QTreeWidgetItem* item) {
-        *current = item ? item->data(0, Qt::UserRole).toString() : QString();
-        fill();
-        // reference marks the occurrences of the selected attribute in the preview.
-        c_preview_hub::instance().set_focus_attr(*current);
-    });
-    connect(&hub, &c_preview_hub::scheme_changed, w, [=]() {
-        if (!*loading)
-        {
-            fill();
-        }
-    });
+    connect(tree, &QTreeWidget::currentItemChanged, w,
+            [=](QTreeWidgetItem* item)
+            {
+                *current = item ? item->data(0, Qt::UserRole).toString() : QString();
+                fill();
+                // reference marks the occurrences of the selected attribute in the preview.
+                c_preview_hub::instance().set_focus_attr(*current);
+            });
+    connect(&hub, &c_preview_hub::scheme_changed, w,
+            [=]()
+            {
+                if (!*loading)
+                {
+                    fill();
+                }
+            });
     split->addWidget(top);
 
-    // Preview: the beginning of the reference sample (as captured; the rest of the sample is below the captured viewport).
+    // Preview: the beginning of the reference sample (as captured; the rest of the sample is below the captured
+    // viewport).
     QWidget* code = nullptr;
     if (cmake || cpp)
     {
-        auto* p = new preview::c_code_preview(cmake ? preview::e_preview_language::cmake : preview::e_preview_language::cpp);
-        p->set_code(cmake ? QStringLiteral("cmake_minimum_required(VERSION 3.23)\n"
-                                           "# set the project name\n"
-                                           "project(Tutorial)\n"
-                                           "message([=[     This is the first line in a bracket argument with bracket length 1.      ]=])\n"
-                                           "# specify the C++ standard\n"
-                                           "if(ENABLE_CXX_20)\n"
-                                           "  set(CMAKE_CXX_STANDARD 20)\n"
-                                           "else()\n"
-                                           "  set(CMAKE_CXX_STANDARD 17)\n"
-                                           "endif()\n"
-                                           "# add the MathFunctions library\n"
-                                           "add_subdirectory(MathFunctions)\n"
-                                           "\n"
-                                           "#  Semantic highlighting:\n"
-                                           "#  Generated spectrum to pick colors for local variables and parameters:\n"
-                                           "#   Color#1 SC1.1 SC1.2 SC1.3 SC1.4 Color#2 SC2.1 SC2.2 SC2.3 SC2.4 Color#3\n"
-                                           "#   Color#3 SC3.1 SC3.2 SC3.3 SC3.4 Color#4 SC4.1 SC4.2 SC4.3 SC4.4 Color#5\n"
-                                           "# add the executable\n"
-                                           "add_executable(Tutorial tutorial.cxx)\n"
-                                           "set_target_properties(Tutorial PROPERTIES\n"
-                                           "    CXX_STANDARD 11\n"
-                                           "    CXX_EXTENSIONS OFF\n")
-                          : QStringLiteral("/*\n"
-                                           " * Block comment\n"
-                                           " */\n"
-                                           "#include <cstdio>\n"
-                                           "#include <vector>\n"
-                                           "#include <iostream>\n"
-                                           "\n"
-                                           "#define STRINGIFY(x) #x\n"
-                                           "\n"
-                                           "using namespace std;  // line comment\n"
-                                           "namespace foo {\n"
-                                           "\n"
-                                           "  typedef struct Struct {\n"
-                                           "    int field;\n"
-                                           "  } Typedef;\n"
-                                           "  enum Enum {Foo = 1, Bar = 2};\n"
-                                           "\n"
-                                           "  Typedef *globalVar;\n"
-                                           "  extern Typedef *externVar;\n"
-                                           "  constexpr int globalConstant = 123;\n"
-                                           "\n"
-                                           "  template<typename T, int N>\n"));
+        auto* p =
+            new preview::c_code_preview(cmake ? preview::e_preview_language::cmake : preview::e_preview_language::cpp);
+        p->set_code(
+            cmake
+                ? QStringLiteral(
+                      "cmake_minimum_required(VERSION 3.23)\n"
+                      "# set the project name\n"
+                      "project(Tutorial)\n"
+                      "message([=[     This is the first line in a bracket argument with bracket length 1.      ]=])\n"
+                      "# specify the C++ standard\n"
+                      "if(ENABLE_CXX_20)\n"
+                      "  set(CMAKE_CXX_STANDARD 20)\n"
+                      "else()\n"
+                      "  set(CMAKE_CXX_STANDARD 17)\n"
+                      "endif()\n"
+                      "# add the MathFunctions library\n"
+                      "add_subdirectory(MathFunctions)\n"
+                      "\n"
+                      "#  Semantic highlighting:\n"
+                      "#  Generated spectrum to pick colors for local variables and parameters:\n"
+                      "#   Color#1 SC1.1 SC1.2 SC1.3 SC1.4 Color#2 SC2.1 SC2.2 SC2.3 SC2.4 Color#3\n"
+                      "#   Color#3 SC3.1 SC3.2 SC3.3 SC3.4 Color#4 SC4.1 SC4.2 SC4.3 SC4.4 Color#5\n"
+                      "# add the executable\n"
+                      "add_executable(Tutorial tutorial.cxx)\n"
+                      "set_target_properties(Tutorial PROPERTIES\n"
+                      "    CXX_STANDARD 11\n"
+                      "    CXX_EXTENSIONS OFF\n")
+                : QStringLiteral("/*\n"
+                                 " * Block comment\n"
+                                 " */\n"
+                                 "#include <cstdio>\n"
+                                 "#include <vector>\n"
+                                 "#include <iostream>\n"
+                                 "\n"
+                                 "#define STRINGIFY(x) #x\n"
+                                 "\n"
+                                 "using namespace std;  // line comment\n"
+                                 "namespace foo {\n"
+                                 "\n"
+                                 "  typedef struct Struct {\n"
+                                 "    int field;\n"
+                                 "  } Typedef;\n"
+                                 "  enum Enum {Foo = 1, Bar = 2};\n"
+                                 "\n"
+                                 "  Typedef *globalVar;\n"
+                                 "  extern Typedef *externVar;\n"
+                                 "  constexpr int globalConstant = 123;\n"
+                                 "\n"
+                                 "  template<typename T, int N>\n"));
         code = p;
     }
     else if (name == QLatin1String("By Scope"))
@@ -1041,16 +1156,16 @@ QWidget* c_editor_settings_pages::build_code_style()
     v->setContentsMargins(16, 8, 16, 8);
     v->addLayout(code_style_scheme_row());
     v->addLayout(indents_detection_row());
-    auto* tabs = new QTabWidget();
+    auto* tabs = new settings_ui::c_wrapping_tab_widget();
 
     auto* general = new QWidget();
     auto* gv = new QVBoxLayout(general);
     gv->setContentsMargins(8, 12, 8, 8);
     gv->setAlignment(Qt::AlignTop);
     // TODO: only "System-Dependent" is visible in the captures; the other separators are kept for the wiring.
-    m_line_separator = combo({ tr("System-Dependent"), tr("Unix and macOS (\\n)"), tr("Windows (\\r\\n)"),
-                               tr("Classic Mac OS (\\r)") },
-                             m_options.line_separator);
+    m_line_separator = combo(
+        { tr("System-Dependent"), tr("Unix and macOS (\\n)"), tr("Windows (\\r\\n)"), tr("Classic Mac OS (\\r)") },
+        m_options.line_separator);
     row(gv, tr("Line separator:"), m_line_separator);
     gv->addWidget(settings_ui::comment_label(tr("Applied to new files"), nullptr, 96));
     m_hard_wrap = spin(10, 1000, m_options.hard_wrap_at, 96);
@@ -1079,10 +1194,10 @@ QWidget* c_editor_settings_pages::build_code_style()
         QLineEdit* excluded = nullptr;
         QWidget* field = settings_ui::expandable_field(&excluded, tr("Do not format"));
         row(fv, tr("Do not format:"), field);
-        fv->addWidget(settings_ui::comment_label(
-            tr("Specify file name patterns and directories with a <a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">"
-               "glob pattern ↗</a>"),
-            nullptr, 96));
+        fv->addWidget(settings_ui::comment_label(tr("Specify file name patterns and directories with a <a href=\"#\" "
+                                                    "style=\"color:#71A1FE;text-decoration:none\">"
+                                                    "glob pattern ↗</a>"),
+                                                 nullptr, 96));
         bind(excluded, QStringLiteral("formatter_excluded"));
     }
     auto* markers = check(fv, tr("Turn formatter on/off with markers in code comments"), true);
@@ -1096,7 +1211,8 @@ QWidget* c_editor_settings_pages::build_code_style()
         row(fv, tr("On:"), on, {}, settings_ui::k_checkbox_indent);
         bind(off, QStringLiteral("formatter_off"));
         bind(on, QStringLiteral("formatter_on"));
-        auto* regex = check(fv, tr("Enable regular expressions in formatter markers"), false, settings_ui::k_checkbox_indent);
+        auto* regex =
+            check(fv, tr("Enable regular expressions in formatter markers"), false, settings_ui::k_checkbox_indent);
         bind(regex, QStringLiteral("formatter_regex"));
         depends(markers, { off, on, regex });
     }
@@ -1122,7 +1238,17 @@ QWidget* c_editor_settings_pages::style_split(QWidget* options, const QString& p
     split->addWidget(code);
     split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
-    split->setSizes({ 440, 600 });
+    int options_width = 440;
+    if (auto* tree = qobject_cast<QTreeWidget*>(options))
+    {
+        // Wide enough for the whole title and value columns, as the reference sizes its option table.
+        tree->ensurePolished();
+        const QAbstractItemView* view = tree; // sizeHintForColumn() is only public on the base class.
+        options_width = qMax(options->minimumWidth(), view->sizeHintForColumn(0) + view->sizeHintForColumn(1) + 10 +
+                                                          2 * tree->frameWidth() +
+                                                          tree->style()->pixelMetric(QStyle::PM_ScrollBarExtent));
+    }
+    split->setSizes({ options_width, 600 });
     auto* tab = new QWidget();
     auto* tv = new QVBoxLayout(tab);
     tv->setContentsMargins(0, 4, 0, 0);
@@ -1138,14 +1264,22 @@ QWidget* c_editor_settings_pages::style_option_tab(const QString& prefix, const 
     tree->setHeaderHidden(true);
     tree->setIndentation(20);
     tree->setSelectionMode(QAbstractItemView::SingleSelection);
-    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    tree->header()->setStretchLastSection(false);
+    // The reference fixes the title column to the widest title (plus 10 px) and never elides it; a narrow pane
+    // scrolls horizontally instead.
+    tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    tree->header()->setStretchLastSection(true);
     tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     // Full-width rows like the reference: the selection covers the branch area too and has no rounded corners.
-    const palette_t& pal = get_palette();
-    tree->setStyleSheet(QStringLiteral("QTreeView::item { height: 24px; border-radius: 0px; }"
-                                       "QTreeView::item:selected, QTreeView::branch:selected { background: %1; }")
-                            .arg(pal.selection.name()));
+    on_theme_changed(tree,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         tree->setStyleSheet(
+                             QStringLiteral("QTreeView::item { height: 24px; border-radius: 0px; }"
+                                            "QTreeView::item:selected, QTreeView::branch:selected { background: %1; }")
+                                 .arg(pal.selection.name()));
+                     });
     QFont group_font = tree->font();
     group_font.setWeight(QFont::DemiBold);
     QTreeWidgetItem* parent = nullptr;
@@ -1241,6 +1375,9 @@ QWidget* c_editor_settings_pages::style_option_tab(const QString& prefix, const 
             }
             auto* cb = static_cast<settings_ui::c_menu_combo*>(ed::combo(items, current));
             cb->set_flat(true);
+            // The global combo minimum height (26 px) would make value rows taller than the 24 px check box rows.
+            cb->setStyleSheet(QStringLiteral("QComboBox { min-height: 0px; }"));
+            cb->setFixedHeight(20);
             editor = cb;
         }
         // Editing a value selects its row, as clicking the row text does.
@@ -1374,7 +1511,7 @@ QWidget* c_editor_settings_pages::build_cpp_style()
     v->addLayout(code_style_scheme_row(link(tr("Set from..."))));
     v->addLayout(indents_detection_row());
 
-    auto* tabs = new QTabWidget();
+    auto* tabs = new settings_ui::c_wrapping_tab_widget();
     // General: formatting engine.
     {
         auto* general = new QWidget();
@@ -1388,10 +1525,12 @@ QWidget* c_editor_settings_pages::build_cpp_style()
         m_engine_clangformat->setChecked(m_options.clang_format);
         gv->addWidget(own);
         gv->addWidget(settings_ui::comment_label(
-            tr("Use TS IDE formatter to format code and run formatting inspections. It can be configured manually or via "
+            tr("Use TS IDE formatter to format code and run formatting inspections. It can be configured manually or "
+               "via "
                "autodetection. It can also read formatting settings from .clang-format configuration files."),
             nullptr, settings_ui::k_checkbox_indent));
-        auto* read_cf = check(gv, tr("Read code style from .clang-format files"), false, settings_ui::k_checkbox_indent);
+        auto* read_cf =
+            check(gv, tr("Read code style from .clang-format files"), false, settings_ui::k_checkbox_indent);
         bind(read_cf, QStringLiteral("read_clang_format"));
         gv->addWidget(m_engine_clangformat);
         gv->addWidget(settings_ui::comment_label(
@@ -1410,15 +1549,18 @@ QWidget* c_editor_settings_pages::build_cpp_style()
             h->addWidget(browse);
             gv->addLayout(h);
         }
-        connect(browse, &QPushButton::clicked, w, [w, path]() {
-            const QString f = QFileDialog::getOpenFileName(w, tr("Select clang-format"));
-            if (!f.isEmpty())
-            {
-                path->setText(f);
-            }
-        });
+        connect(browse, &QPushButton::clicked, w,
+                [w, path]()
+                {
+                    const QString f = QFileDialog::getOpenFileName(w, tr("Select clang-format"));
+                    if (!f.isEmpty())
+                    {
+                        path->setText(f);
+                    }
+                });
         bind(path, QStringLiteral("external_clang_format_path"));
-        auto sync = [own, read_cf, external, path, browse]() {
+        auto sync = [own, read_cf, external, path, browse]()
+        {
             read_cf->setEnabled(own->isChecked());
             external->setEnabled(!own->isChecked());
             path->setEnabled(!own->isChecked() && external->isChecked());
@@ -1432,25 +1574,27 @@ QWidget* c_editor_settings_pages::build_cpp_style()
         auto* write = new QPushButton(tr("Write current style to .clang-format..."));
         write->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         gv->addWidget(write);
-        connect(write, &QPushButton::clicked, w, [this, w]() {
-            const QString target = QFileDialog::getSaveFileName(
-                w, tr("Write .clang-format"),
-                QDir(m_root.isEmpty() ? QDir::homePath() : m_root).filePath(QStringLiteral(".clang-format")));
-            if (target.isEmpty())
-            {
-                return;
-            }
-            editor_options_t o = m_options;
-            o.use_tabs = m_indent_style && m_indent_style->isChecked();
-            o.indent_size = m_indent_size ? m_indent_size->value() : o.indent_size;
-            o.tab_width = m_tab_width ? m_tab_width->value() : o.tab_width;
-            o.hard_wrap_at = m_hard_wrap ? m_hard_wrap->value() : o.hard_wrap_at;
-            QFile f(target);
-            if (f.open(QIODevice::WriteOnly | QIODevice::Text))
-            {
-                f.write(o.clang_format_yaml().toUtf8());
-            }
-        });
+        connect(write, &QPushButton::clicked, w,
+                [this, w]()
+                {
+                    const QString target = QFileDialog::getSaveFileName(
+                        w, tr("Write .clang-format"),
+                        QDir(m_root.isEmpty() ? QDir::homePath() : m_root).filePath(QStringLiteral(".clang-format")));
+                    if (target.isEmpty())
+                    {
+                        return;
+                    }
+                    editor_options_t o = m_options;
+                    o.use_tabs = m_indent_style && m_indent_style->isChecked();
+                    o.indent_size = m_indent_size ? m_indent_size->value() : o.indent_size;
+                    o.tab_width = m_tab_width ? m_tab_width->value() : o.tab_width;
+                    o.hard_wrap_at = m_hard_wrap ? m_hard_wrap->value() : o.hard_wrap_at;
+                    QFile f(target);
+                    if (f.open(QIODevice::WriteOnly | QIODevice::Text))
+                    {
+                        f.write(o.clang_format_yaml().toUtf8());
+                    }
+                });
         tabs->addTab(general, tr("General"));
     }
 
@@ -1572,8 +1716,8 @@ QWidget* c_editor_settings_pages::build_cpp_style()
         h->setContentsMargins(0, 4, 0, 0);
         auto* left = new QVBoxLayout();
         auto* bar = new QHBoxLayout();
-        for (const QString& glyph : { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("↑"),
-                                      QStringLiteral("↓") })
+        for (const QString& glyph :
+             { QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("↑"), QStringLiteral("↓") })
         {
             bar->addWidget(tool(glyph, {}));
         }
@@ -1582,7 +1726,8 @@ QWidget* c_editor_settings_pages::build_cpp_style()
         auto* list = new QListWidget();
         list->addItems({ QStringLiteral(".cpp / .h (<none>)"), QStringLiteral(".c / .h (<none>)"),
                          QStringLiteral(".cu / .cuh (<none>)"), QStringLiteral(".ixx"), QStringLiteral(".mxx"),
-                         QStringLiteral(".cppm"), QStringLiteral(".ccm"), QStringLiteral(".cxxm"), QStringLiteral(".c++m") });
+                         QStringLiteral(".cppm"), QStringLiteral(".ccm"), QStringLiteral(".cxxm"),
+                         QStringLiteral(".c++m") });
         list->setCurrentRow(0);
         list->setFixedWidth(200);
         left->addWidget(list, 1);
@@ -1611,7 +1756,7 @@ QWidget* c_editor_settings_pages::build_java_style()
     v->setContentsMargins(16, 8, 16, 8);
     v->addLayout(code_style_scheme_row(link(tr("Set from..."))));
     v->addLayout(indents_detection_row());
-    auto* tabs = new QTabWidget();
+    auto* tabs = new settings_ui::c_wrapping_tab_widget();
     const QString prefix = QStringLiteral("java_style/");
     tabs->addTab(style_form_tab(prefix, tr("Tabs and Indents"), QString::fromUtf8(k_java_tabs),
                                 QString::fromUtf8(k_java_sample_tabs)),
@@ -1700,25 +1845,26 @@ void c_editor_settings_pages::track_style(QWidget* editor, const QString& key)
 preview::cpp_style_t c_editor_settings_pages::current_cpp_style() const
 {
     preview::cpp_style_t st;
-    auto widget = [this](const QString& tab, const QString& name) -> QWidget* {
-        return m_style_widgets.value(QStringLiteral("cpp_style/") + tab + QLatin1Char('/') + name);
-    };
-    auto on = [&](const QString& tab, const QString& name, bool fallback) {
+    auto widget = [this](const QString& tab, const QString& name) -> QWidget*
+    { return m_style_widgets.value(QStringLiteral("cpp_style/") + tab + QLatin1Char('/') + name); };
+    auto on = [&](const QString& tab, const QString& name, bool fallback)
+    {
         auto* c = qobject_cast<QCheckBox*>(widget(tab, name));
         return c ? c->isChecked() : fallback;
     };
-    auto num = [&](const QString& tab, const QString& name, int fallback) {
+    auto num = [&](const QString& tab, const QString& name, int fallback)
+    {
         auto* sp = qobject_cast<QSpinBox*>(widget(tab, name));
         return sp ? sp->value() : fallback;
     };
-    auto text = [&](const QString& tab, const QString& name, const QString& fallback) {
+    auto text = [&](const QString& tab, const QString& name, const QString& fallback)
+    {
         auto* cb = qobject_cast<QComboBox*>(widget(tab, name));
         return cb ? cb->currentText() : fallback;
     };
     // "At the end of line (K&R style)" → 0, "At next line (BSD style)" → 1.
-    auto brace = [&](const QString& name) {
-        return text(tr("Braces Layout"), name, {}).startsWith(QLatin1String("At next line")) ? 1 : 0;
-    };
+    auto brace = [&](const QString& name)
+    { return text(tr("Braces Layout"), name, {}).startsWith(QLatin1String("At next line")) ? 1 : 0; };
     if (m_indent_style)
     {
         st.use_tabs = m_indent_style->isChecked();
@@ -1726,12 +1872,15 @@ preview::cpp_style_t c_editor_settings_pages::current_cpp_style() const
         st.tab_width = m_tab_width->value();
     }
     const QString indentation = tr("Indentation and Alignment");
-    st.namespace_indent = text(indentation, tr("Indent namespace members"), {}) == QLatin1String("Indent all") ? st.indent_size : 0;
+    st.namespace_indent =
+        text(indentation, tr("Indent namespace members"), {}) == QLatin1String("Indent all") ? st.indent_size : 0;
     st.access_indent = on(indentation, tr("Indent access specifier from class"), false) ? 0 : -st.indent_size;
-    st.continuation = text(indentation, tr("Continuous line indent"), {}) == QLatin1String("Double") ? 2 * st.indent_size
-                                                                                                     : st.indent_size;
+    st.continuation = text(indentation, tr("Continuous line indent"), {}) == QLatin1String("Double")
+                          ? 2 * st.indent_size
+                          : st.indent_size;
     // reference naming styles → the preview renderer's conventions.
-    auto convention = [this](const QString& rule, const QString& fallback) {
+    auto convention = [this](const QString& rule, const QString& fallback)
+    {
         if (!m_naming_table)
         {
             return fallback;
@@ -1764,7 +1913,8 @@ preview::cpp_style_t c_editor_settings_pages::current_cpp_style() const
     const QString syntax = tr("Syntax Style");
     st.pointer_init = text(syntax, tr("Default pointer initializer"), st.pointer_init);
     st.force_braces_if = text(syntax, tr("In 'if' statement"), {}) == QLatin1String("Enforce always") ? 2 : 0;
-    st.insert_override = text(syntax, tr("Specifiers to use on overriding functions"), {}).contains(QLatin1String("override"));
+    st.insert_override =
+        text(syntax, tr("Specifiers to use on overriding functions"), {}).contains(QLatin1String("override"));
     st.brace_namespace = brace(tr("Namespace declaration"));
     st.brace_class = brace(tr("Type declaration"));
     st.brace_function = brace(tr("Function definition"));
@@ -1778,7 +1928,8 @@ preview::cpp_style_t c_editor_settings_pages::current_cpp_style() const
     st.blank_around_method = num(blank, tr("Around function definitions"), 1);
     st.blank_around_namespace = num(blank, tr("Around namespaces"), 1);
     st.space_fn_decl = on(tr("Spaces"), tr("Before parentheses in function parameters"), false);
-    st.else_new_line = on(tr("Line Breaks and Wrapping"), tr("Place 'else' on a new line after a compound statement"), false);
+    st.else_new_line =
+        on(tr("Line Breaks and Wrapping"), tr("Place 'else' on a new line after a compound statement"), false);
     return st;
 }
 
@@ -1839,20 +1990,48 @@ QWidget* c_editor_settings_pages::build_inspections()
     // Top-level groups as captured (043_1); the list continues below the viewport and the groups' children were
     // not captured (TODO).
     const QList<QPair<QString, QStringList>> groups = {
-        { tr("User defined"), {} }, { tr("AI Agent Specifications"), {} }, { tr("Air workflows"), {} },
-        { QStringLiteral("Angular"), {} }, { QStringLiteral("C/C++"), {} }, { QStringLiteral("CMake"), {} },
-        { QStringLiteral("CSS"), {} }, { tr("Dependencies"), {} }, { tr("Dev Container"), {} },
-        { QStringLiteral("Devicetree"), {} }, { tr("Directive isn't supported"), {} }, { QStringLiteral("Docker-compose"), {} },
-        { QStringLiteral("Dockerfile"), {} }, { tr("General"), {} }, { tr("Generic won't be rendered"), {} },
-        { tr("Git Graph inspection"), {} }, { tr("GitHub actions"), {} }, { QStringLiteral("GitLab CI/CD"), {} },
-        { QStringLiteral("HTML"), {} }, { QStringLiteral("HTTP Client"), {} }, { tr("Ini files"), {} },
-        { tr("Internationalization"), {} }, { tr("JavaScript and TypeScript"), {} }, { tr("JSON and JSON5"), {} },
-        { QStringLiteral("JSONPath"), {} }, { QStringLiteral("Less"), {} }, { QStringLiteral("Makefile"), {} },
-        { QStringLiteral("Markdown"), {} }, { QStringLiteral("MongoJS"), {} }, { QStringLiteral("MySQL"), {} },
-        { QStringLiteral("Oracle"), {} }, { QStringLiteral("Pandas"), {} }, { QStringLiteral("PostCSS"), {} },
-        { QStringLiteral("PostgreSQL"), {} }, { tr("Proofreading"), {} }, { QStringLiteral("Python"), {} },
-        { QStringLiteral("RegExp"), {} }, { QStringLiteral("RELAX NG"), {} }, { QStringLiteral("Rust"), {} },
-        { QStringLiteral("Sass/SCSS"), {} }, { tr("Security"), {} }, { tr("Shell script"), {} },
+        { tr("User defined"), {} },
+        { tr("AI Agent Specifications"), {} },
+        { tr("Air workflows"), {} },
+        { QStringLiteral("Angular"), {} },
+        { QStringLiteral("C/C++"), {} },
+        { QStringLiteral("CMake"), {} },
+        { QStringLiteral("CSS"), {} },
+        { tr("Dependencies"), {} },
+        { tr("Dev Container"), {} },
+        { QStringLiteral("Devicetree"), {} },
+        { tr("Directive isn't supported"), {} },
+        { QStringLiteral("Docker-compose"), {} },
+        { QStringLiteral("Dockerfile"), {} },
+        { tr("General"), {} },
+        { tr("Generic won't be rendered"), {} },
+        { tr("Git Graph inspection"), {} },
+        { tr("GitHub actions"), {} },
+        { QStringLiteral("GitLab CI/CD"), {} },
+        { QStringLiteral("HTML"), {} },
+        { QStringLiteral("HTTP Client"), {} },
+        { tr("Ini files"), {} },
+        { tr("Internationalization"), {} },
+        { tr("JavaScript and TypeScript"), {} },
+        { tr("JSON and JSON5"), {} },
+        { QStringLiteral("JSONPath"), {} },
+        { QStringLiteral("Less"), {} },
+        { QStringLiteral("Makefile"), {} },
+        { QStringLiteral("Markdown"), {} },
+        { QStringLiteral("MongoJS"), {} },
+        { QStringLiteral("MySQL"), {} },
+        { QStringLiteral("Oracle"), {} },
+        { QStringLiteral("Pandas"), {} },
+        { QStringLiteral("PostCSS"), {} },
+        { QStringLiteral("PostgreSQL"), {} },
+        { tr("Proofreading"), {} },
+        { QStringLiteral("Python"), {} },
+        { QStringLiteral("RegExp"), {} },
+        { QStringLiteral("RELAX NG"), {} },
+        { QStringLiteral("Rust"), {} },
+        { QStringLiteral("Sass/SCSS"), {} },
+        { tr("Security"), {} },
+        { tr("Shell script"), {} },
         { QStringLiteral("SQL"), {} },
     };
     QSettings s;
@@ -1866,7 +2045,8 @@ QWidget* c_editor_settings_pages::build_inspections()
         {
             auto* item = new QTreeWidgetItem(g, { name });
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-            const bool on = s.value(QStringLiteral("editor_stored/inspection/") + group + QLatin1Char('/') + name, true).toBool();
+            const bool on =
+                s.value(QStringLiteral("editor_stored/inspection/") + group + QLatin1Char('/') + name, true).toBool();
             item->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
         }
     }
@@ -1900,38 +2080,45 @@ QWidget* c_editor_settings_pages::build_inspections()
     split->setSizes({ 380, 300 });
     v->addWidget(split, 1);
 
-    connect(tree, &QTreeWidget::currentItemChanged, w, [desc, sev_row](QTreeWidgetItem* item) {
-        const bool leaf = item && item->parent();
-        sev_row->setVisible(leaf);
-        desc->setText(leaf ? tr("Reports %1 problems in %2 code.").arg(item->text(0).toLower(), item->parent()->text(0))
-                           : tr("Use the + button in the toolbar to create a new inspection."));
-    });
+    connect(tree, &QTreeWidget::currentItemChanged, w,
+            [desc, sev_row](QTreeWidgetItem* item)
+            {
+                const bool leaf = item && item->parent();
+                sev_row->setVisible(leaf);
+                desc->setText(
+                    leaf ? tr("Reports %1 problems in %2 code.").arg(item->text(0).toLower(), item->parent()->text(0))
+                         : tr("Use the + button in the toolbar to create a new inspection."));
+            });
     connect(expand, &QToolButton::clicked, tree, &QTreeWidget::expandAll);
     connect(collapse, &QToolButton::clicked, tree, &QTreeWidget::collapseAll);
-    connect(reset, &QToolButton::clicked, tree, [tree]() {
-        for (int i = 0; i < tree->topLevelItemCount(); ++i)
-        {
-            for (int j = 0; j < tree->topLevelItem(i)->childCount(); ++j)
+    connect(reset, &QToolButton::clicked, tree,
+            [tree]()
             {
-                tree->topLevelItem(i)->child(j)->setCheckState(0, Qt::Checked);
-            }
-        }
-    });
-    connect(filter, &QLineEdit::textChanged, tree, [tree](const QString& text) {
-        for (int i = 0; i < tree->topLevelItemCount(); ++i)
-        {
-            QTreeWidgetItem* g = tree->topLevelItem(i);
-            bool any = false;
-            for (int j = 0; j < g->childCount(); ++j)
+                for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                {
+                    for (int j = 0; j < tree->topLevelItem(i)->childCount(); ++j)
+                    {
+                        tree->topLevelItem(i)->child(j)->setCheckState(0, Qt::Checked);
+                    }
+                }
+            });
+    connect(filter, &QLineEdit::textChanged, tree,
+            [tree](const QString& text)
             {
-                const bool match = g->child(j)->text(0).contains(text, Qt::CaseInsensitive);
-                g->child(j)->setHidden(!match);
-                any = any || match;
-            }
-            g->setHidden(!any && !g->text(0).contains(text, Qt::CaseInsensitive));
-            g->setExpanded(!text.isEmpty());
-        }
-    });
+                for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                {
+                    QTreeWidgetItem* g = tree->topLevelItem(i);
+                    bool any = false;
+                    for (int j = 0; j < g->childCount(); ++j)
+                    {
+                        const bool match = g->child(j)->text(0).contains(text, Qt::CaseInsensitive);
+                        g->child(j)->setHidden(!match);
+                        any = any || match;
+                    }
+                    g->setHidden(!any && !g->text(0).contains(text, Qt::CaseInsensitive));
+                    g->setExpanded(!text.isEmpty());
+                }
+            });
     // Persist check states through the stored-option mechanism: mirror into hidden checkboxes.
     for (int i = 0; i < tree->topLevelItemCount(); ++i)
     {
@@ -1943,12 +2130,14 @@ QWidget* c_editor_settings_pages::build_inspections()
             mirror->hide();
             mirror->setChecked(item->checkState(0) == Qt::Checked);
             bind(mirror, QStringLiteral("inspection/") + g->text(0) + QLatin1Char('/') + item->text(0));
-            connect(tree, &QTreeWidget::itemChanged, mirror, [item, mirror](QTreeWidgetItem* changed) {
-                if (changed == item)
-                {
-                    mirror->setChecked(item->checkState(0) == Qt::Checked);
-                }
-            });
+            connect(tree, &QTreeWidget::itemChanged, mirror,
+                    [item, mirror](QTreeWidgetItem* changed)
+                    {
+                        if (changed == item)
+                        {
+                            mirror->setChecked(item->checkState(0) == Qt::Checked);
+                        }
+                    });
         }
     }
     return w;
@@ -1973,7 +2162,7 @@ QWidget* c_editor_settings_pages::build_templates()
         }
     }
 
-    auto* tabs = new QTabWidget();
+    auto* tabs = new settings_ui::c_wrapping_tab_widget();
     struct tab_state_t
     {
         QListWidget* list = nullptr;
@@ -2024,19 +2213,22 @@ QWidget* c_editor_settings_pages::build_templates()
 
     auto current = std::make_shared<QString>();
     auto lists = std::make_shared<QList<QListWidget*>>();
-    auto show = [this, name, ext, editor, current](const QString& t) {
+    auto show = [this, name, ext, editor, current](const QString& t)
+    {
         *current = t;
         name->setText(t);
         ext->setText(file_templates::extension(t));
         QSignalBlocker block(editor);
         editor->setPlainText(m_templates.value(t));
     };
-    connect(editor, &QPlainTextEdit::textChanged, this, [this, editor, current]() {
-        if (!current->isEmpty())
-        {
-            m_templates[*current] = editor->toPlainText();
-        }
-    });
+    connect(editor, &QPlainTextEdit::textChanged, this,
+            [this, editor, current]()
+            {
+                if (!current->isEmpty())
+                {
+                    m_templates[*current] = editor->toPlainText();
+                }
+            });
 
     auto* list_side = new QWidget();
     auto* lv = new QVBoxLayout(list_side);
@@ -2065,31 +2257,38 @@ QWidget* c_editor_settings_pages::build_templates()
         tv->addWidget(list, 1);
         tabs->addTab(tab, title);
         lists->append(list);
-        connect(list, &QListWidget::currentTextChanged, this, [show](const QString& t) {
-            if (!t.isEmpty())
-            {
-                show(t);
-            }
-        });
-        connect(reset, &QToolButton::clicked, this, [this, list, show]() {
-            if (QListWidgetItem* item = list->currentItem())
-            {
-                m_templates[item->text()] = file_templates::default_text(item->text());
-                show(item->text());
-            }
-        });
+        connect(list, &QListWidget::currentTextChanged, this,
+                [show](const QString& t)
+                {
+                    if (!t.isEmpty())
+                    {
+                        show(t);
+                    }
+                });
+        connect(reset, &QToolButton::clicked, this,
+                [this, list, show]()
+                {
+                    if (QListWidgetItem* item = list->currentItem())
+                    {
+                        m_templates[item->text()] = file_templates::default_text(item->text());
+                        show(item->text());
+                    }
+                });
     }
     tabs->addTab(new QWidget(), tr("Other"));
-    connect(tabs, &QTabWidget::currentChanged, this, [lists](int index) {
-        if (index >= 0 && index < lists->size() && lists->at(index)->count() > 0)
-        {
-            QListWidget* list = lists->at(index);
-            list->setCurrentRow(qMax(0, list->currentRow()));
-            emit list->currentTextChanged(list->currentItem()->text());
-        }
-    });
+    connect(tabs, &QTabWidget::currentChanged, this,
+            [lists](int index)
+            {
+                if (index >= 0 && index < lists->size() && lists->at(index)->count() > 0)
+                {
+                    QListWidget* list = lists->at(index);
+                    list->setCurrentRow(qMax(0, list->currentRow()));
+                    emit list->currentTextChanged(list->currentItem()->text());
+                }
+            });
     lists->first()->setCurrentRow(0);
-    m_reload_templates = [current, show]() {
+    m_reload_templates = [current, show]()
+    {
         if (!current->isEmpty())
         {
             show(*current);
@@ -2109,7 +2308,7 @@ QWidget* c_editor_settings_pages::build_file_types()
     auto* w = new QWidget();
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(16, 8, 16, 8);
-    auto* tabs = new QTabWidget();
+    auto* tabs = new settings_ui::c_wrapping_tab_widget();
 
     // Recognized File Types.
     {
@@ -2126,22 +2325,45 @@ QWidget* c_editor_settings_pages::build_file_types()
         // selected .dockerignore entry.
         const QList<QPair<QString, QString>> known = {
             { QStringLiteral(".dockerignore (DockerIgnore)"), QStringLiteral("*.dockerignore") },
-            { QStringLiteral(".gitignore (GitIgnore)"), {} }, { QStringLiteral(".ignore (IgnoreLang)"), {} },
-            { tr("Air session archive"), {} }, { tr("Analysis ignore"), {} }, { tr("Angular HTML Template"), {} },
-            { tr("Angular HTML Template (17+)"), {} }, { tr("Angular HTML Template (18.1+)"), {} },
-            { tr("Angular HTML Template (20+)"), {} }, { tr("Angular HTML Template (22+)"), {} },
-            { tr("Angular SVG Template"), {} }, { tr("Angular SVG Template (17+)"), {} },
-            { tr("Angular SVG Template (18.1+)"), {} }, { tr("Angular SVG Template (20+)"), {} },
-            { tr("Angular SVG Template (22+)"), {} }, { tr("Archive"), {} }, { tr("Assembly language file"), {} },
-            { tr("C/C++ files"), {} }, { tr("C/C++ header files"), {} }, { tr("Cascading style sheet"), {} },
-            { QStringLiteral("CassandraQL"), {} }, { QStringLiteral("CMake"), {} }, { tr("CMake cache"), {} },
-            { tr("Cookie storage file"), {} }, { tr("CSV/TSV data"), {} }, { QStringLiteral("Devicetree"), {} },
-            { tr("Diagram"), {} }, { tr("Docker Compose configuration"), {} }, { QStringLiteral("Dockerfile"), {} },
-            { QStringLiteral("exclude (GitExclude)"), {} }, { tr("File type auto-detected by file content"), {} },
-            { tr("Files opened in associated applications"), {} }, { QStringLiteral("Flow JS"), {} },
-            { tr("GitHub actions expression language"), {} }, { tr("GitLab CI Expression language"), {} },
-            { tr("GNU Makefile"), {} }, { QStringLiteral("HiveQL"), {} }, { QStringLiteral("HTML"), {} },
-            { tr("HTTP requests"), {} }, { tr("Image"), {} },
+            { QStringLiteral(".gitignore (GitIgnore)"), {} },
+            { QStringLiteral(".ignore (IgnoreLang)"), {} },
+            { tr("Air session archive"), {} },
+            { tr("Analysis ignore"), {} },
+            { tr("Angular HTML Template"), {} },
+            { tr("Angular HTML Template (17+)"), {} },
+            { tr("Angular HTML Template (18.1+)"), {} },
+            { tr("Angular HTML Template (20+)"), {} },
+            { tr("Angular HTML Template (22+)"), {} },
+            { tr("Angular SVG Template"), {} },
+            { tr("Angular SVG Template (17+)"), {} },
+            { tr("Angular SVG Template (18.1+)"), {} },
+            { tr("Angular SVG Template (20+)"), {} },
+            { tr("Angular SVG Template (22+)"), {} },
+            { tr("Archive"), {} },
+            { tr("Assembly language file"), {} },
+            { tr("C/C++ files"), {} },
+            { tr("C/C++ header files"), {} },
+            { tr("Cascading style sheet"), {} },
+            { QStringLiteral("CassandraQL"), {} },
+            { QStringLiteral("CMake"), {} },
+            { tr("CMake cache"), {} },
+            { tr("Cookie storage file"), {} },
+            { tr("CSV/TSV data"), {} },
+            { QStringLiteral("Devicetree"), {} },
+            { tr("Diagram"), {} },
+            { tr("Docker Compose configuration"), {} },
+            { QStringLiteral("Dockerfile"), {} },
+            { QStringLiteral("exclude (GitExclude)"), {} },
+            { tr("File type auto-detected by file content"), {} },
+            { tr("Files opened in associated applications"), {} },
+            { QStringLiteral("Flow JS"), {} },
+            { tr("GitHub actions expression language"), {} },
+            { tr("GitLab CI Expression language"), {} },
+            { tr("GNU Makefile"), {} },
+            { QStringLiteral("HiveQL"), {} },
+            { QStringLiteral("HTML"), {} },
+            { tr("HTTP requests"), {} },
+            { tr("Image"), {} },
         };
         for (const auto& [name, patterns] : known)
         {
@@ -2167,16 +2389,18 @@ QWidget* c_editor_settings_pages::build_file_types()
         empty->setFlags(Qt::NoItemFlags);
         rv->addWidget(hashbang, 1);
         th->addWidget(right, 1);
-        connect(types, &QListWidget::currentItemChanged, patterns, [patterns](QListWidgetItem* item) {
-            patterns->clear();
-            if (item)
-            {
-                for (const QString& p : item->data(Qt::UserRole).toString().split(QStringLiteral("; ")))
+        connect(types, &QListWidget::currentItemChanged, patterns,
+                [patterns](QListWidgetItem* item)
                 {
-                    patterns->addItem(p);
-                }
-            }
-        });
+                    patterns->clear();
+                    if (item)
+                    {
+                        for (const QString& p : item->data(Qt::UserRole).toString().split(QStringLiteral("; ")))
+                        {
+                            patterns->addItem(p);
+                        }
+                    }
+                });
         types->setCurrentRow(0);
         tabs->addTab(tab, tr("Recognized File Types"));
     }
@@ -2232,19 +2456,23 @@ QWidget* c_editor_settings_pages::build_inlay_hints()
         {
             auto* item = new QTreeWidgetItem(g, { name });
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-            const bool on = QSettings().value(QStringLiteral("editor_stored/inlay/") + group + QLatin1Char('/') + name,
-                                              group != tr("Values")).toBool();
+            const bool on = QSettings()
+                                .value(QStringLiteral("editor_stored/inlay/") + group + QLatin1Char('/') + name,
+                                       group != tr("Values"))
+                                .toBool();
             item->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
             auto* mirror = new QCheckBox(w);
             mirror->hide();
             mirror->setChecked(on);
             bind(mirror, QStringLiteral("inlay/") + group + QLatin1Char('/') + name);
-            connect(tree, &QTreeWidget::itemChanged, mirror, [item, mirror](QTreeWidgetItem* changed) {
-                if (changed == item)
-                {
-                    mirror->setChecked(item->checkState(0) == Qt::Checked);
-                }
-            });
+            connect(tree, &QTreeWidget::itemChanged, mirror,
+                    [item, mirror](QTreeWidgetItem* changed)
+                    {
+                        if (changed == item)
+                        {
+                            mirror->setChecked(item->checkState(0) == Qt::Checked);
+                        }
+                    });
         }
     }
     split->addWidget(tree);
@@ -2257,14 +2485,16 @@ QWidget* c_editor_settings_pages::build_inlay_hints()
     auto* hint_view = new preview::c_code_preview(preview::e_preview_language::cpp);
     rv->addWidget(hint_view, 1);
     // The preview shows exactly the hints that are currently checked (unapplied), drawn as inlays.
-    auto render = [tree, hint_view]() {
-        auto checked = [tree](const QString& group, const QString& name) {
+    auto render = [tree, hint_view]()
+    {
+        auto checked = [tree](const QString& group, const QString& name)
+        {
             for (QTreeWidgetItemIterator it(tree); *it; ++it)
             {
                 QTreeWidgetItem* item = *it;
-                const bool match = name.isEmpty() ? (!item->parent() && item->text(0) == group)
-                                                  : (item->parent() && item->parent()->text(0) == group &&
-                                                     item->text(0) == name);
+                const bool match = name.isEmpty()
+                                       ? (!item->parent() && item->text(0) == group)
+                                       : (item->parent() && item->parent()->text(0) == group && item->text(0) == name);
                 if (match)
                 {
                     return item->checkState(0) != Qt::Unchecked;
@@ -2275,7 +2505,8 @@ QWidget* c_editor_settings_pages::build_inlay_hints()
         QString text;
         QList<preview::inlay_t> hints;
         auto plain = [&](const QString& t) { text += t; };
-        auto hint = [&](const QString& t) {
+        auto hint = [&](const QString& t)
+        {
             hints.push_back({ static_cast<int>(text.size()), static_cast<int>(t.size()) });
             text += t;
         };
@@ -2341,13 +2572,16 @@ QWidget* c_editor_settings_pages::build_inlay_hints()
     split->addWidget(right);
     split->setSizes({ 300, 400 });
     v->addWidget(split, 1);
-    connect(tree, &QTreeWidget::currentItemChanged, desc, [desc](QTreeWidgetItem* item) {
-        if (item)
-        {
-            desc->setText(item->parent() ? tr("Shows %1 hints (%2).").arg(item->parent()->text(0).toLower(), item->text(0))
-                                         : tr("Shows %1 hints in the editor.").arg(item->text(0).toLower()));
-        }
-    });
+    connect(tree, &QTreeWidget::currentItemChanged, desc,
+            [desc](QTreeWidgetItem* item)
+            {
+                if (item)
+                {
+                    desc->setText(item->parent()
+                                      ? tr("Shows %1 hints (%2).").arg(item->parent()->text(0).toLower(), item->text(0))
+                                      : tr("Shows %1 hints in the editor.").arg(item->text(0).toLower()));
+                }
+            });
     return w;
 }
 

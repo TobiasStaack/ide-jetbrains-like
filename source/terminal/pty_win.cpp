@@ -2,8 +2,8 @@
  * @file terminal/pty_win.cpp
  * @brief Windows implementation of c_pty on top of ConPTY.
  */
-#include "terminal/pty.h"
 #include "core/user_prefs.h"
+#include "terminal/pty.h"
 
 #ifdef _WIN32
 

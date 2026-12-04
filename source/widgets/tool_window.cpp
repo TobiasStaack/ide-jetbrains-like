@@ -4,6 +4,7 @@
  */
 #include "widgets/tool_window.h"
 #include "widgets/flat_button.h"
+#include "widgets/help_tooltip.h"
 
 #include <QButtonGroup>
 #include <QEnterEvent>
@@ -36,18 +37,31 @@ c_tool_window::c_tool_window(const QString& title, bool title_chevron, QWidget* 
     m_header->addWidget(m_title);
     m_header->addStretch(1);
 
-    m_kebab = new c_flat_button(e_icon::dots_v, {}, e_button_style::ghost, header_widget);
-    m_kebab->setFixedSize(26, 26);
-    m_kebab->setToolTip(tr("Options"));
-    auto* hide = new c_flat_button(e_icon::minus, {}, e_button_style::ghost, header_widget);
-    hide->setFixedSize(26, 26);
-    hide->setToolTip(tr("Hide"));
+    // Right toolbar: the reference ToolWindowHeader toolbar has 22x22 action buttons without gaps and an 8 px
+    // right inset ("ToolWindow.Header.toolbarLeftRightInsets").
+    m_actions = new QWidget(header_widget);
+    m_actions_layout = new QHBoxLayout(m_actions);
+    m_actions_layout->setContentsMargins(0, 0, 0, 0);
+    m_actions_layout->setSpacing(0);
+    m_header->addWidget(m_actions);
+
+    m_kebab = make_action_button(e_icon::dots_v);
+    // The reference gear group of the new UI: AllIcons.Actions.More with the text "Options".
+    c_help_tooltip::install(m_kebab, tr("Options"));
+    auto* hide = make_action_button(e_icon::minus);
+    // The reference HideAction copies "HideActiveWindow" (Shift+Escape) and is titled "Hide".
+    c_help_tooltip::install(hide, tr("Hide"), QStringLiteral("Shift+Escape"));
     add_hover_action(m_kebab);
     add_hover_action(hide);
-    m_header->addWidget(m_kebab);
-    m_header->addWidget(hide);
-    m_right_insert = m_header->count() - 2;
+    m_actions_layout->addWidget(m_kebab);
+    m_actions_layout->addWidget(hide);
     connect(hide, &QAbstractButton::clicked, this, &c_tool_window::hide_requested);
+    connect(m_kebab, &QAbstractButton::clicked, this,
+            [this]()
+            {
+                c_help_tooltip::hide_current();
+                emit options_requested(m_kebab->mapToGlobal(QPoint(0, m_kebab->height())));
+            });
 
     m_tabs = new QButtonGroup(this);
     m_tabs->setExclusive(true);
@@ -68,7 +82,6 @@ int c_tool_window::add_tab(const QString& text)
         tab->setChecked(true);
     }
     m_header->insertWidget(m_left_insert++, tab);
-    ++m_right_insert;
     return index;
 }
 
@@ -88,7 +101,6 @@ int c_tool_window::current_tab() const
 void c_tool_window::add_header_widget(QWidget* widget)
 {
     m_header->insertWidget(m_left_insert++, widget);
-    ++m_right_insert;
 }
 
 c_flat_button* c_tool_window::add_left_action(e_icon icon, const QString& tooltip)
@@ -97,17 +109,24 @@ c_flat_button* c_tool_window::add_left_action(e_icon icon, const QString& toolti
     button->setFixedSize(26, 26);
     button->setToolTip(tooltip);
     m_header->insertWidget(m_left_insert++, button);
-    ++m_right_insert;
     return button;
 }
 
-c_flat_button* c_tool_window::add_action(e_icon icon, const QString& tooltip)
+c_flat_button* c_tool_window::add_action(e_icon icon, const QString& tooltip, const QString& shortcut,
+                                         const QString& description)
 {
-    auto* button = new c_flat_button(icon, {}, e_button_style::ghost, this);
-    button->setFixedSize(26, 26);
-    button->setToolTip(tooltip);
-    m_header->insertWidget(m_right_insert++, button);
+    c_flat_button* button = make_action_button(icon);
+    c_help_tooltip::install(button, tooltip, shortcut, description);
+    m_actions_layout->insertWidget(m_actions_layout->indexOf(m_kebab), button);
     add_hover_action(button);
+    return button;
+}
+
+c_flat_button* c_tool_window::make_action_button(e_icon icon)
+{
+    auto* button = new c_flat_button(icon, {}, e_button_style::ghost, m_actions);
+    button->setFixedSize(22, 22); // ActionToolbar.DEFAULT_MINIMUM_BUTTON_SIZE.
+    button->set_corner_radius(4); // IdeaActionButtonLook: arc "Button.arc" (8) used as diameter.
     return button;
 }
 
@@ -125,7 +144,7 @@ void c_tool_window::enterEvent(QEnterEvent* event)
     QWidget::enterEvent(event);
     for (QWidget* button : m_hover_actions)
     {
-        button->show();
+        button->setVisible(!m_unavailable.contains(button));
     }
 }
 
@@ -136,6 +155,23 @@ void c_tool_window::leaveEvent(QEvent* event)
     {
         button->hide();
     }
+}
+
+void c_tool_window::set_action_available(QWidget* button, bool available)
+{
+    if (available)
+    {
+        m_unavailable.removeAll(button);
+    }
+    else if (!m_unavailable.contains(button))
+    {
+        m_unavailable << button;
+    }
+    // An unavailable action takes no space, like an invisible action of the reference toolbar.
+    QSizePolicy policy = button->sizePolicy();
+    policy.setRetainSizeWhenHidden(available);
+    button->setSizePolicy(policy);
+    button->setVisible(available && underMouse());
 }
 
 void c_tool_window::set_content(QWidget* content)

@@ -69,11 +69,24 @@ public:
 
     /**
      * @brief Adds an icon button to the right action group (before the kebab menu).
-     * @param icon    Button icon.
-     * @param tooltip Tooltip text.
+     * @param icon        Button icon.
+     * @param tooltip     Tooltip title (the action text).
+     * @param shortcut    Shortcut shown in grey after the title (may be empty).
+     * @param description Optional tooltip description.
      * @return The created button.
      */
-    c_flat_button* add_action(e_icon icon, const QString& tooltip);
+    c_flat_button* add_action(e_icon icon, const QString& tooltip, const QString& shortcut = {},
+                              const QString& description = {});
+
+    /**
+     * @brief Hides a header action completely (the reference action is invisible), or makes it available again.
+     *
+     * Available actions are shown while the mouse is over the tool window, like every header action.
+     *
+     * @param button    Button returned by add_action().
+     * @param available False to hide the button even on hover.
+     */
+    void set_action_available(QWidget* button, bool available);
 
     /**
      * @brief Installs the content widget below the header.
@@ -103,6 +116,11 @@ signals:
     /// Emitted when the minimise ("—") button is clicked.
     void hide_requested();
     /**
+     * @brief Emitted when the Options (kebab) button is clicked.
+     * @param global_pos Global position below the button where the popup opens.
+     */
+    void options_requested(const QPoint& global_pos);
+    /**
      * @brief Emitted when the user picks another tab.
      * @param index New tab index.
      */
@@ -127,16 +145,25 @@ private:
      */
     void add_hover_action(QWidget* button);
 
-    QList<QWidget*> m_hover_actions;  ///< Right header buttons shown on hover only.
-    QVBoxLayout* m_root = nullptr;    ///< Vertical layout (header + content).
-    QHBoxLayout* m_header = nullptr;  ///< Header row layout.
-    QWidget* m_header_widget = nullptr; ///< Header row (drag handle).
-    int m_left_insert = 1;            ///< Insert position for tabs / left actions.
-    int m_right_insert = 0;           ///< Insert position for right actions.
-    QButtonGroup* m_tabs = nullptr;   ///< Exclusive tab group.
-    QWidget* m_content = nullptr;     ///< Current content widget.
-    c_flat_button* m_title = nullptr; ///< Title button.
-    c_flat_button* m_kebab = nullptr; ///< Kebab button.
+    /**
+     * @brief Creates a 22x22 header toolbar button like the reference ActionButton.
+     * @param icon Button icon.
+     * @return The button (not yet added to a layout).
+     */
+    c_flat_button* make_action_button(e_icon icon);
+
+    QList<QWidget*> m_hover_actions;         ///< Right header buttons shown on hover only.
+    QList<QWidget*> m_unavailable;           ///< Hover buttons whose action is currently invisible.
+    QVBoxLayout* m_root = nullptr;           ///< Vertical layout (header + content).
+    QHBoxLayout* m_header = nullptr;         ///< Header row layout.
+    QWidget* m_header_widget = nullptr;      ///< Header row (drag handle).
+    int m_left_insert = 1;                   ///< Insert position for tabs / left actions.
+    QWidget* m_actions = nullptr;            ///< Right toolbar (actions, Options, Hide).
+    QHBoxLayout* m_actions_layout = nullptr; ///< Layout of the right toolbar.
+    QButtonGroup* m_tabs = nullptr;          ///< Exclusive tab group.
+    QWidget* m_content = nullptr;            ///< Current content widget.
+    c_flat_button* m_title = nullptr;        ///< Title button.
+    c_flat_button* m_kebab = nullptr;        ///< Kebab button.
 };
 
 } // namespace ts_ide

@@ -11,6 +11,8 @@
 
 #include <QWidget>
 
+#include <functional>
+
 class QListWidget;
 class QSplitter;
 class QStackedWidget;
@@ -53,7 +55,10 @@ enum class e_tool_window
     git,          ///< Git log + console (bottom).
     find,         ///< Find results: usages, hierarchies (bottom).
     cmake,        ///< CMake configure output per profile (bottom).
-    notifications ///< Notifications (right).
+    notifications, ///< Notifications (right).
+    bookmarks,     ///< Bookmarks (left, below the split; outside the default layout).
+    todo,          ///< TODO (bottom; outside the default layout).
+    services       ///< Services (bottom).
 };
 
 /**
@@ -111,6 +116,12 @@ public:
      * @param toggle True to hide it when it is already visible.
      */
     void activate_tool(e_tool_window tool, bool toggle = false);
+
+    /**
+     * @brief Shows the project tool window and selects a file or directory in it.
+     * @param path Absolute path inside the project.
+     */
+    void reveal_in_project(const QString& path);
 
     /**
      * @brief Saves all editors and refreshes VCS state.
@@ -244,6 +255,13 @@ signals:
     void settings_page_requested(const QString& page);
 
 private:
+    /**
+     * @brief Opens the "More Tool Windows" popup (the reference ShowMoreToolWindowsAction) listing the tool
+     *        windows that have no stripe button.
+     * @param more The "More" stripe button the popup is aligned with.
+     */
+    void show_more_tool_windows(QWidget* more);
+
     /** @brief Builds left / right tool window bars. */
     void build_tool_strips();
     /** @brief Builds every tool window. */
@@ -300,6 +318,11 @@ private:
      */
     void show_tree_menu(const QPoint& global_pos);
     /**
+     * @brief Shows the Options (kebab) popup of the Project tool window.
+     * @param global_pos Position below the Options button.
+     */
+    void show_project_options(const QPoint& global_pos);
+    /**
      * @brief Executes a project-tree action.
      * @param id Action id ("tree.*").
      */
@@ -340,12 +363,12 @@ private:
      */
     void close_terminal(int index);
 
-    c_status_bar* m_status;                ///< Shared status bar.
-    c_menu_factory* m_menus = nullptr;     ///< Menu factory (context menus).
-    c_git_service* m_git = nullptr;        ///< Git service.
-    c_run_service* m_runner = nullptr;     ///< Build / run service.
-    class c_cmake_service* m_cmake = nullptr;  ///< CMake profiles / targets / configure.
-    c_tool_window* m_cmake_window = nullptr;   ///< "CMake" tool window.
+    c_status_bar* m_status;                   ///< Shared status bar.
+    c_menu_factory* m_menus = nullptr;        ///< Menu factory (context menus).
+    c_git_service* m_git = nullptr;           ///< Git service.
+    c_run_service* m_runner = nullptr;        ///< Build / run service.
+    class c_cmake_service* m_cmake = nullptr; ///< CMake profiles / targets / configure.
+    c_tool_window* m_cmake_window = nullptr;  ///< "CMake" tool window.
     /** @brief Runs a CMake Application configuration through the CMake model. */
     bool run_cmake_configuration(const struct run_configuration_t& c);
     ide_settings_t m_settings;             ///< Active settings.
@@ -357,21 +380,28 @@ private:
     class c_tool_window_layout* m_layout = nullptr; ///< Stripes, tool window areas and their drag & drop.
     QHash<int, c_flat_button*> m_strip_buttons;     ///< Tool → strip button.
 
-    QSplitter* m_vertical = nullptr;      ///< Top area / bottom panel.
-    QSplitter* m_horizontal = nullptr;    ///< Left area / editor / right area.
+    QSplitter* m_vertical = nullptr;   ///< Top area / bottom panel.
+    QSplitter* m_horizontal = nullptr; ///< Left area / editor / right area.
 
-    c_tool_window* m_project_window = nullptr;   ///< "Project".
-    c_tool_window* m_commit_window = nullptr;    ///< "Commit".
-    c_tool_window* m_structure_window = nullptr; ///< "Structure".
-    c_tool_window* m_run_window = nullptr;       ///< "Run".
-    c_tool_window* m_terminal_window = nullptr;  ///< "Terminal".
-    c_tool_window* m_problems_window = nullptr;  ///< "Problems".
-    c_tool_window* m_git_window = nullptr;       ///< "Git".
-    c_tool_window* m_notify_window = nullptr;    ///< "Notifications".
-    c_tool_window* m_find_window = nullptr;      ///< "Find" (usages, hierarchies).
-    c_usages_view* m_usages = nullptr;           ///< Find results.
-    c_lsp_manager* m_lsp = nullptr;              ///< Language servers.
-    c_code_insight* m_insight = nullptr;         ///< Language-aware actions.
+    c_tool_window* m_project_window = nullptr;      ///< "Project".
+    bool m_autoscroll_from_source = false;          ///< Project option "Always Select Opened File".
+    std::function<void()> m_update_project_actions; ///< Updates the Project header actions' state.
+    c_tool_window* m_commit_window = nullptr;       ///< "Commit".
+    c_tool_window* m_structure_window = nullptr;    ///< "Structure".
+    c_tool_window* m_run_window = nullptr;          ///< "Run".
+    c_tool_window* m_terminal_window = nullptr;     ///< "Terminal".
+    c_tool_window* m_problems_window = nullptr;     ///< "Problems".
+    c_tool_window* m_git_window = nullptr;          ///< "Git".
+    c_tool_window* m_notify_window = nullptr;       ///< "Notifications".
+    c_tool_window* m_bookmarks_window = nullptr;    ///< "Bookmarks".
+    class c_bookmarks_view* m_bookmarks = nullptr;  ///< Bookmark lists.
+    c_tool_window* m_todo_window = nullptr;         ///< "TODO".
+    class c_todo_view* m_todo = nullptr;            ///< TODO items.
+    c_tool_window* m_services_window = nullptr;     ///< "Services".
+    c_tool_window* m_find_window = nullptr;         ///< "Find" (usages, hierarchies).
+    c_usages_view* m_usages = nullptr;              ///< Find results.
+    c_lsp_manager* m_lsp = nullptr;                 ///< Language servers.
+    c_code_insight* m_insight = nullptr;            ///< Language-aware actions.
 
     c_project_view* m_tree = nullptr;        ///< Project tree.
     c_commit_view* m_commit = nullptr;       ///< Commit panel.

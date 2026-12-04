@@ -16,6 +16,8 @@ c_problems_view::c_problems_view(QWidget* parent) : QTreeWidget(parent)
     setHeaderHidden(true);
     setFrameShape(QFrame::NoFrame);
     setIndentation(16);
+    // Tree.border insets of the Islands theme, as in the other tool window trees.
+    setStyleSheet(QStringLiteral("QTreeView { padding: 4px 0px 0px 12px; }"));
     connect(this, &QTreeWidget::itemActivated, this,
             [this](QTreeWidgetItem* item)
             {
@@ -132,8 +134,8 @@ void c_problems_view::rebuild()
         }
         auto* item = new QTreeWidgetItem(group);
         item->setText(0, QStringLiteral("%1  :%2").arg(problem.message).arg(problem.line));
-        item->setIcon(0, c_icon_painter::make_icon(e_icon::problems, problem.error ? QColor(0xe5, 0x5b, 0x4b)
-                                                                                   : QColor(0xe0, 0xb1, 0x5c)));
+        item->setIcon(
+            0, c_icon_painter::make_icon(e_icon::problems, problem.error ? &palette_t::error : &palette_t::warning));
         item->setData(0, Qt::UserRole, problem.file);
         item->setData(0, Qt::UserRole + 1, problem.line);
         item->setData(0, Qt::UserRole + 2, problem.column);
@@ -141,10 +143,10 @@ void c_problems_view::rebuild()
     }
     for (QTreeWidgetItem* group : groups)
     {
-        group->setText(
-            0,
-            group->text(0) +
-                QStringLiteral("   %n problem(s)").replace(QStringLiteral("%n"), QString::number(group->childCount())));
+        // The reference counts "1 problem" / "N problems".
+        const int count = group->childCount();
+        group->setText(0, group->text(0) + QStringLiteral("   ") +
+                              (count == 1 ? tr("1 problem") : tr("%1 problems").arg(count)));
     }
     expandAll();
     viewport()->update();

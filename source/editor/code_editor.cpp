@@ -7,6 +7,7 @@
 #include "core/theme.h"
 #include "core/user_prefs.h"
 #include "editor/editor_options.h"
+#include "editor/folding_model.h"
 #include "editor/syntax_highlighter.h"
 
 #include <QApplication>
@@ -32,9 +33,13 @@
 #include <QPlainTextDocumentLayout>
 #include <QSaveFile>
 #include <QScrollBar>
+#include <QStringDecoder>
+#include <QStringEncoder>
+#include <QStyleOptionSlider>
 #include <QTextBlock>
 #include <QTextLayout>
 #include <QTextStream>
+#include <array>
 
 namespace ts_ide
 {
@@ -52,7 +57,7 @@ public:
      * @brief Creates the gutter.
      * @param editor Owning editor.
      */
-    explicit c_gutter_widget(c_code_editor* editor) : QWidget(editor), m_editor(editor) {}
+    explicit c_gutter_widget(c_code_editor* editor) : QWidget(editor), m_editor(editor) { setMouseTracking(true); }
 
     /**
      * @brief Preferred size derived from the editor's line count.
@@ -75,19 +80,339 @@ protected:
     {
         if (event->button() == Qt::LeftButton)
         {
-            m_editor->gutter_clicked(static_cast<int>(event->position().y()));
+            const QPoint pos = event->position().toPoint();
+            if (pos.x() >= fold_area_x() && c_folding_model::for_editor(m_editor)->toggle_at(
+                                                m_editor->cursorForPosition(QPoint(0, pos.y())).blockNumber()))
+            {
+                return;
+            }
+            m_editor->gutter_clicked(pos.y());
         }
     }
+
+    /**
+     * @brief Shows the expanded fold markers while the mouse is over the gutter.
+     * @param event Enter event.
+     */
+    void enterEvent(QEnterEvent* event) override
+    {
+        c_folding_model::for_editor(m_editor)->set_gutter_hovered(true);
+        update();
+        QWidget::enterEvent(event);
+    }
+
+    /**
+     * @brief Hides the expanded fold markers again.
+     * @param event Leave event.
+     */
+    void leaveEvent(QEvent* event) override
+    {
+        c_folding_model::for_editor(m_editor)->set_gutter_hovered(false);
+        update();
+        QWidget::leaveEvent(event);
+    }
+
+public:
+    /**
+     * @brief Left edge of the folding area (followed by the 8 px right free painters area of the reference).
+     * @return X in gutter coordinates.
+     */
+    int fold_area_x() const { return width() - 8 - c_folding_model::area_width(); }
 
 private:
     c_code_editor* m_editor; ///< Owning editor.
 };
 
-/// Indentation unit used by the editor.
-/// One indentation step (Settings › Editor › Code Style).
-#define k_indent (::ts_ide::editor_options_t::current().indent_unit())
+/**
+ * @brief Byte order mark found at the start of a file.
+ */
+struct bom_t
+{
+    QString encoding; ///< Encoding the BOM stands for (empty = no BOM).
+    int length = 0;   ///< BOM length in bytes.
+};
+
+/**
+ * @brief Detects a byte order mark (the reference CharsetToolkit.guessFromBOM).
+ * @param bytes File content.
+ * @return Encoding and length of the BOM.
+ */
+bom_t detect_bom(const QByteArray& bytes)
+{
+    if (bytes.startsWith("\xEF\xBB\xBF"))
+    {
+        return { QStringLiteral("UTF-8"), 3 };
+    }
+    if (bytes.startsWith(QByteArray("\xFF\xFE\x00\x00", 4)))
+    {
+        return { QStringLiteral("UTF-32LE"), 4 };
+    }
+    if (bytes.startsWith(QByteArray("\x00\x00\xFE\xFF", 4)))
+    {
+        return { QStringLiteral("UTF-32BE"), 4 };
+    }
+    if (bytes.startsWith("\xFF\xFE"))
+    {
+        return { QStringLiteral("UTF-16LE"), 2 };
+    }
+    if (bytes.startsWith("\xFE\xFF"))
+    {
+        return { QStringLiteral("UTF-16BE"), 2 };
+    }
+    return {};
+}
+
+/**
+ * @brief Tells whether two encodings belong to the same Unicode encoding (so a BOM of one fits the other).
+ * @param a First encoding name.
+ * @param b Second encoding name.
+ * @return True if both are UTF-8, both UTF-16 or both UTF-32.
+ */
+bool same_unicode_family(const QString& a, const QString& b)
+{
+    const auto family = [](const QString& name) { return name.toUpper().left(6); };
+    return family(a).startsWith(QLatin1String("UTF-")) && family(a) == family(b);
+}
+
+/**
+ * @brief Tells whether an encoding needs a BOM to tell its byte order (the reference CharsetToolkit.getMandatoryBom).
+ * @param encoding Encoding name.
+ * @return True for plain "UTF-16" and "UTF-32".
+ */
+bool mandatory_bom(const QString& encoding)
+{
+    const QString upper = encoding.toUpper();
+    return upper == QLatin1String("UTF-16") || upper == QLatin1String("UTF-32");
+}
+
+/**
+ * @brief Decodes bytes without a BOM.
+ * @param bytes    Content after the BOM.
+ * @param encoding Encoding name.
+ * @return Text (UTF-8 if the encoding is unknown).
+ */
+QString decode_text(const QByteArray& bytes, const QString& encoding)
+{
+    QStringDecoder decoder(encoding.toUtf8().constData(), QStringConverter::Flag::ConvertInitialBom);
+    if (!decoder.isValid())
+    {
+        decoder = QStringDecoder(QStringConverter::Utf8, QStringConverter::Flag::ConvertInitialBom);
+    }
+    return decoder.decode(bytes);
+}
+
+/**
+ * @brief Encodes text.
+ * @param text     Text with the final line separators.
+ * @param encoding Encoding name.
+ * @param bom      True to write a byte order mark.
+ * @return Bytes (UTF-8 if the encoding is unknown).
+ */
+QByteArray encode_text(const QString& text, const QString& encoding, bool bom)
+{
+    const QStringConverter::Flags flags = bom ? QStringConverter::Flag::WriteBom : QStringConverter::Flag::Default;
+    QStringEncoder encoder(encoding.toUtf8().constData(), flags);
+    if (!encoder.isValid())
+    {
+        encoder = QStringEncoder(QStringConverter::Utf8, flags);
+    }
+    return encoder.encode(text);
+}
+
+/**
+ * @brief Detects the line separator from the first line break (the reference LoadTextUtil.detectLineSeparator).
+ * @param text Decoded file content.
+ * @return "\r\n", "\r" or "\n" (also for files without line breaks).
+ */
+QString detect_line_separator(const QString& text)
+{
+    for (qsizetype i = 0; i < text.size(); ++i)
+    {
+        if (text.at(i) == QLatin1Char('\n'))
+        {
+            return QStringLiteral("\n");
+        }
+        if (text.at(i) == QLatin1Char('\r'))
+        {
+            return i + 1 < text.size() && text.at(i + 1) == QLatin1Char('\n') ? QStringLiteral("\r\n")
+                                                                              : QStringLiteral("\r");
+        }
+    }
+    return QStringLiteral("\n");
+}
+
+/**
+ * @brief Replaces the "\n" line breaks of the document text with a line separator.
+ * @param text      Document text.
+ * @param separator Line separator.
+ * @return Text to save.
+ */
+QString with_separator(QString text, const QString& separator)
+{
+    if (separator != QLatin1String("\n"))
+    {
+        text.replace(QLatin1Char('\n'), separator);
+    }
+    return text;
+}
 
 } // namespace
+
+/**
+ * @brief The reference error stripe: the editor's vertical scroll bar with error, warning and usage marks painted in
+ *        its track below the translucent thumb; clicking a mark moves the caret to its line.
+ */
+class c_error_stripe_bar : public QScrollBar
+{
+public:
+    /**
+     * @brief Creates the scroll bar.
+     * @param editor Owning editor.
+     */
+    explicit c_error_stripe_bar(c_code_editor* editor) : QScrollBar(Qt::Vertical, editor), m_editor(editor)
+    {
+        setMouseTracking(true);
+    }
+
+protected:
+    /** @copydoc QWidget::paintEvent */
+    void paintEvent(QPaintEvent* event) override
+    {
+        QPainter painter(this);
+        // Marks of lower layers first so errors stay on top (the reference orders stripes by highlighter layer).
+        for (const mark_t& mark : marks())
+        {
+            painter.fillRect(mark.rect, mark.color);
+        }
+        painter.end();
+        // The style sheet paints the translucent thumb over the marks.
+        QScrollBar::paintEvent(event);
+    }
+
+    /** @copydoc QWidget::mouseMoveEvent */
+    void mouseMoveEvent(QMouseEvent* event) override
+    {
+        const mark_t* hit = mark_at(event->position().toPoint());
+        setCursor(hit ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        if (hit && !hit->tooltip.isEmpty())
+        {
+            QToolTip::showText(event->globalPosition().toPoint(), hit->tooltip, this);
+        }
+        else
+        {
+            QToolTip::hideText();
+        }
+        QScrollBar::mouseMoveEvent(event);
+    }
+
+    /** @copydoc QWidget::mousePressEvent */
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        const QPoint pos = event->position().toPoint();
+        const QStyleOptionSlider opt = options();
+        const bool on_thumb =
+            style()->subControlRect(QStyle::CC_ScrollBar, &opt, QStyle::SC_ScrollBarSlider, this).contains(pos);
+        if (const mark_t* hit = on_thumb ? nullptr : mark_at(pos); hit && event->button() == Qt::LeftButton)
+        {
+            m_editor->go_to(hit->line + 1, 1);
+            m_editor->setFocus();
+            return;
+        }
+        QScrollBar::mousePressEvent(event);
+    }
+
+private:
+    /**
+     * @brief One painted mark.
+     */
+    struct mark_t
+    {
+        QRect rect;      ///< Painted rectangle.
+        QColor color;    ///< Stripe colour.
+        int line = 0;    ///< 0-based target line.
+        QString tooltip; ///< Diagnostic message (empty for usages).
+    };
+
+    /** @return Style options of the bar. */
+    QStyleOptionSlider options() const
+    {
+        QStyleOptionSlider opt;
+        initStyleOption(&opt);
+        return opt;
+    }
+
+    /** @return Track area the document is mapped onto (below the inspection widget). */
+    QRect track_rect() const
+    {
+        const QStyleOptionSlider opt = options();
+        QRect groove = style()->subControlRect(QStyle::CC_ScrollBar, &opt, QStyle::SC_ScrollBarGroove, this);
+        if (!groove.isValid() || groove.height() <= 0)
+        {
+            groove = rect().adjusted(0, c_track_top, 0, 0);
+        }
+        return groove;
+    }
+
+    /** @return Marks in paint order (usages, warnings, errors). */
+    std::vector<mark_t> marks() const
+    {
+        std::vector<mark_t> result;
+        const QRect track = track_rect();
+        const int lines = std::max(1, m_editor->document()->blockCount());
+        auto add = [&](int first, int last, const QColor& color, const QString& tooltip)
+        {
+            int top = track.top() + static_cast<int>(static_cast<qint64>(first) * track.height() / lines);
+            int bottom = track.top() + static_cast<int>(static_cast<qint64>(last + 1) * track.height() / lines);
+            bottom = std::max(bottom, top + c_min_mark_height);
+            // Wide marks leave the thin-mark column and gap free at the left, as in the reference.
+            result.push_back(
+                { QRect(c_wide_mark_x, top, width() - c_wide_mark_x - 1, bottom - top), color, first, tooltip });
+        };
+        const QTextDocument* document = m_editor->document();
+        for (const QPair<int, int>& usage : m_editor->usage_highlights())
+        {
+            const int line = document->findBlock(usage.first).blockNumber();
+            add(line, line, get_palette().usage_stripe, QString());
+        }
+        for (int severity : { 2, 1 })
+        {
+            for (const diagnostic_t& d : m_editor->diagnostics())
+            {
+                if (d.severity == severity)
+                {
+                    add(d.line, std::max(d.line, d.end_line),
+                        severity == 1 ? get_palette().error_stripe : get_palette().warning_stripe, d.message);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @brief Finds the topmost mark near a point (marks are hard to hit, so the reference widens the hit area).
+     * @param pos Point in bar coordinates.
+     * @return Mark or nullptr.
+     */
+    const mark_t* mark_at(const QPoint& pos) const
+    {
+        m_hit_marks = marks();
+        for (auto it = m_hit_marks.rbegin(); it != m_hit_marks.rend(); ++it)
+        {
+            if (it->rect.adjusted(-c_wide_mark_x, -2 * c_min_mark_height, width(), 2 * c_min_mark_height).contains(pos))
+            {
+                return &*it;
+            }
+        }
+        return nullptr;
+    }
+
+    static constexpr int c_track_top = 30;      ///< Track start below the inspection widget.
+    static constexpr int c_min_mark_height = 3; ///< Minimum mark height (reference minMarkHeight plus rounding).
+    static constexpr int c_wide_mark_x = 2;     ///< Left inset of wide marks (reference thinGap).
+
+    c_code_editor* m_editor;                 ///< Editor.
+    mutable std::vector<mark_t> m_hit_marks; ///< Marks of the last hit test.
+};
 
 /**
  * @brief IntelliJ's editor inspection widget: a green check mark when the file is clean,
@@ -132,7 +457,7 @@ public:
         }
         resize(width, 22);
         setToolTip(m_errors + m_warnings == 0 ? QObject::tr("No problems found")
-                                               : QObject::tr("%1 errors, %2 warnings").arg(m_errors).arg(m_warnings));
+                                              : QObject::tr("%1 errors, %2 warnings").arg(m_errors).arg(m_warnings));
         update();
     }
 
@@ -149,7 +474,8 @@ protected:
         }
         painter.setFont(ui_font());
         int x = 4;
-        auto item = [&](int count, const QString& icon) {
+        auto item = [&](int count, const QString& icon)
+        {
             if (count == 0)
             {
                 return;
@@ -230,7 +556,6 @@ private:
 
 c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
 {
-    const palette_t& pal = get_palette();
     document()->setDocumentLayout(new c_row_layout(document()));
     setFont(editor_options_t::current().font());
     m_font_size = font().pixelSize();
@@ -242,42 +567,55 @@ c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
     m_hover_timer = new QTimer(this);
     m_hover_timer->setSingleShot(true);
     m_hover_timer->setInterval(700);
-    connect(m_hover_timer, &QTimer::timeout, this, [this]() {
-        if (!viewport()->rect().contains(viewport()->mapFromGlobal(QCursor::pos())))
-        {
-            return;
-        }
-        const QTextCursor at = cursorForPosition(m_hover_pos);
-        if (word_at(at.position()).isEmpty())
-        {
-            return;
-        }
-        emit hover_requested(at.blockNumber(), at.positionInBlock(), viewport()->mapToGlobal(m_hover_pos));
-    });
+    connect(m_hover_timer, &QTimer::timeout, this,
+            [this]()
+            {
+                if (!viewport()->rect().contains(viewport()->mapFromGlobal(QCursor::pos())))
+                {
+                    return;
+                }
+                const QTextCursor at = cursorForPosition(m_hover_pos);
+                if (word_at(at.position()).isEmpty())
+                {
+                    return;
+                }
+                emit hover_requested(at.blockNumber(), at.positionInBlock(), viewport()->mapToGlobal(m_hover_pos));
+            });
     setFrameShape(QFrame::NoFrame);
     setLineWrapMode(QPlainTextEdit::NoWrap);
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
     setCursorWidth(2);
     apply_options();
 
-    QPalette p = palette();
-    p.setColor(QPalette::Base, pal.island_bg);
-    p.setColor(QPalette::Text, pal.editor_text);
-    p.setColor(QPalette::Highlight, pal.text_selection);
-    p.setColor(QPalette::HighlightedText, pal.editor_text);
-    setPalette(p);
-    // Editor scrollbar as in IntelliJ: 7 px rounded thumb (ScrollBar.thumbColor #80808059), track starting
-    // below the inspection widget.
-    setStyleSheet(QStringLiteral("QPlainTextEdit { background: %1; color: %2; }"
-                                 "QScrollBar:vertical { background: transparent; width: 12px; margin: 30px 0px 0px 0px; }"
-                                 "QScrollBar::handle:vertical { background: rgba(128,128,128,89); min-height: 30px;"
-                                 " border-radius: 3px; margin: 0px 3px 0px 2px; }"
-                                 "QScrollBar::handle:vertical:hover { background: rgba(128,128,128,140); }")
-                      .arg(pal.island_bg.name(), pal.editor_text.name()));
+    on_theme_changed(
+        this,
+        [this]()
+        {
+            const palette_t& pal = get_palette();
+            QPalette p = palette();
+            p.setColor(QPalette::Base, pal.editor_bg);
+            p.setColor(QPalette::Text, pal.editor_text);
+            p.setColor(QPalette::Highlight, pal.text_selection);
+            p.setColor(QPalette::HighlightedText, pal.editor_text);
+            setPalette(p);
+            // Editor scrollbar as in the reference: 7 px rounded thumb (ScrollBar.thumbColor
+            // #80808059), track starting below the inspection widget.
+            setStyleSheet(
+                QStringLiteral("QPlainTextEdit { background: %1; color: %2; }"
+                               "QScrollBar:vertical { background: transparent; width: 12px; margin: 30px 0px 0px 0px; }"
+                               "QScrollBar::handle:vertical { background: rgba(128,128,128,89); min-height: 30px;"
+                               " border-radius: 3px; margin: 0px 3px 0px 2px; }"
+                               "QScrollBar::handle:vertical:hover { background: rgba(128,128,128,140); }")
+                    .arg(pal.editor_bg.name(), pal.editor_text.name()));
+            // The caret line and usage highlights carry palette colours.
+            refresh_overlays();
+        });
 
+    setVerticalScrollBar(new c_error_stripe_bar(this));
     m_gutter = new c_gutter_widget(this);
 
-    connect(this, &QPlainTextEdit::blockCountChanged, this, [this]() { setViewportMargins(gutter_width(), banner_height(), 0, 0); });
+    connect(this, &QPlainTextEdit::blockCountChanged, this,
+            [this]() { setViewportMargins(gutter_width(), banner_height(), 0, 0); });
     connect(this, &QPlainTextEdit::updateRequest, this,
             [this](const QRect& rect, int dy)
             {
@@ -303,22 +641,43 @@ c_code_editor::c_code_editor(QWidget* parent) : QPlainTextEdit(parent)
     highlight_current_line();
 }
 
-bool c_code_editor::load_file(const QString& path)
+bool c_code_editor::load_file(const QString& path, const QString& encoding)
 {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    if (!file.open(QIODevice::ReadOnly))
     {
         return false;
     }
+    const QByteArray bytes = file.readAll();
+
+    // A BOM wins over everything (the reference CharsetToolkit.guessFromBOM); otherwise keep the encoding the file
+    // was loaded with, as the reference keeps the per-file encoding mapping, and default to UTF-8.
+    const bom_t bom = detect_bom(bytes);
+    QString name = !bom.encoding.isEmpty() ? bom.encoding
+                   : !encoding.isEmpty()   ? encoding
+                   : path == m_path        ? m_encoding
+                                           : QStringLiteral("UTF-8");
+    if (!QStringDecoder(name.toUtf8().constData()).isValid())
+    {
+        name = QStringLiteral("UTF-8");
+    }
+    m_encoding = name;
+    m_bom = !bom.encoding.isEmpty();
+    QString text = decode_text(bytes.mid(bom.length), name);
+    m_line_separator = detect_line_separator(text);
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
 
     m_path = path;
-    setPlainText(QString::fromUtf8(file.readAll()));
+    m_indent_discarded = false;
+    setPlainText(text);
     apply_options();
     document()->setModified(false);
 
     delete m_highlighter;
     m_highlighter = new c_syntax_highlighter(document(), c_syntax_highlighter::detect_language(path));
     moveCursor(QTextCursor::Start);
+    emit file_format_changed();
     return true;
 }
 
@@ -354,17 +713,319 @@ bool c_code_editor::save()
     }
 
     QSaveFile file(m_path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+    if (!file.open(QIODevice::WriteOnly))
     {
         return false;
     }
-    file.write(cleaned.toUtf8());
+    file.write(encode_text(with_separator(cleaned, m_line_separator), m_encoding, m_bom));
     if (!file.commit())
     {
         return false;
     }
     document()->setModified(false);
     return true;
+}
+
+QString c_code_editor::line_separator() const
+{
+    return m_line_separator;
+}
+
+void c_code_editor::set_line_separator(const QString& separator)
+{
+    if (separator == m_line_separator)
+    {
+        return;
+    }
+    // The reference saves the document and rewrites the file with the new separator right away.
+    m_line_separator = separator;
+    document()->setModified(true);
+    save();
+    emit file_format_changed();
+}
+
+QString c_code_editor::encoding() const
+{
+    return m_encoding;
+}
+
+bool c_code_editor::has_bom() const
+{
+    return m_bom;
+}
+
+void c_code_editor::set_bom(bool bom)
+{
+    if (bom == m_bom)
+    {
+        return;
+    }
+    m_bom = bom;
+    document()->setModified(true);
+    save();
+    emit file_format_changed();
+}
+
+c_code_editor::e_encoding_safety c_code_editor::safe_to_reload_in(const QString& encoding) const
+{
+    QFile file(m_path);
+    if (!file.open(QIODevice::ReadOnly))
+    {
+        return e_encoding_safety::no_way;
+    }
+    const QByteArray bytes = file.readAll();
+    // A file with a BOM cannot be reloaded in an encoding that does not have it.
+    const bom_t bom = detect_bom(bytes);
+    if (!bom.encoding.isEmpty() && !same_unicode_family(bom.encoding, encoding))
+    {
+        return e_encoding_safety::no_way;
+    }
+    // Encodings with a mandatory BOM (plain UTF-16 / UTF-32) need it in the file.
+    if (mandatory_bom(encoding) && bom.encoding.isEmpty())
+    {
+        return e_encoding_safety::no_way;
+    }
+    QString loaded = decode_text(bytes.mid(bom.length), encoding);
+    QByteArray to_save = encode_text(loaded, encoding, !bom.encoding.isEmpty());
+    loaded.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    loaded.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    if (to_save != bytes)
+    {
+        return e_encoding_safety::no_way;
+    }
+    return loaded == toPlainText() ? e_encoding_safety::absolutely : e_encoding_safety::well_if_you_insist;
+}
+
+c_code_editor::e_encoding_safety c_code_editor::safe_to_convert_to(const QString& encoding) const
+{
+    if (!QStringEncoder(encoding.toUtf8().constData()).isValid())
+    {
+        return e_encoding_safety::no_way;
+    }
+    const QString text = toPlainText();
+    const bool bom = m_bom || mandatory_bom(encoding);
+    const QByteArray saved = encode_text(with_separator(text, m_line_separator), encoding, bom);
+    const bom_t saved_bom = detect_bom(saved);
+    QString back = decode_text(saved.mid(saved_bom.length), encoding);
+    back.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    back.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    if (back != text)
+    {
+        return e_encoding_safety::no_way;
+    }
+    QFile file(m_path);
+    const QByteArray on_disk = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    return saved == on_disk ? e_encoding_safety::absolutely : e_encoding_safety::well_if_you_insist;
+}
+
+bool c_code_editor::reload_in_encoding(const QString& encoding)
+{
+    const int position = textCursor().position();
+    if (!load_file(m_path, encoding))
+    {
+        return false;
+    }
+    QTextCursor caret(document());
+    caret.setPosition(qMin(position, document()->characterCount() - 1));
+    setTextCursor(caret);
+    return true;
+}
+
+bool c_code_editor::convert_to_encoding(const QString& encoding)
+{
+    if (!QStringEncoder(encoding.toUtf8().constData()).isValid())
+    {
+        return false;
+    }
+    // A UTF-8 BOM survives a conversion between Unicode encodings; UTF-16 / UTF-32 without a byte order need one.
+    m_bom = mandatory_bom(encoding) || (m_bom && same_unicode_family(QStringLiteral("UTF-8"), encoding));
+    m_encoding = encoding;
+    document()->setModified(true);
+    const bool ok = save();
+    emit file_format_changed();
+    return ok;
+}
+
+bool c_code_editor::indent_uses_tabs() const
+{
+    return m_indent_detected ? m_indent_tabs : editor_options_t::current().use_tabs;
+}
+
+int c_code_editor::indent_size() const
+{
+    return m_indent_detected ? m_indent_size : editor_options_t::current().indent_size;
+}
+
+bool c_code_editor::indent_detected() const
+{
+    return m_indent_detected;
+}
+
+bool c_code_editor::indent_discarded() const
+{
+    return m_indent_discarded;
+}
+
+QString c_code_editor::discarded_indent_info() const
+{
+    if (!m_indent_discarded)
+    {
+        return QString();
+    }
+    return m_indent_tabs ? tr("Tab") : tr("%n space(s)", nullptr, m_indent_size);
+}
+
+QString c_code_editor::indent_unit() const
+{
+    return indent_uses_tabs() ? QStringLiteral("\t") : QString(qMax(1, indent_size()), QLatin1Char(' '));
+}
+
+void c_code_editor::detect_indent()
+{
+    const bool was_detected = m_indent_detected;
+    const bool was_tabs = indent_uses_tabs();
+    const int was_size = indent_size();
+    m_indent_detected = false;
+    if (!m_indent_discarded && QSettings().value(QStringLiteral("editor_stored/detect_indents"), true).toBool())
+    {
+        // Simplified IndentUsageStatisticsImpl: count lines indented with tabs and the positive indent changes
+        // between consecutive space-indented lines; the most frequent change is the indent size.
+        int tab_lines = 0;
+        int space_lines = 0;
+        int previous = 0;
+        std::array<int, 9> changes {};
+        for (QTextBlock block = document()->begin(); block.isValid(); block = block.next())
+        {
+            const QString line = block.text();
+            if (line.trimmed().isEmpty())
+            {
+                continue;
+            }
+            if (line.startsWith(QLatin1Char('\t')))
+            {
+                ++tab_lines;
+                continue;
+            }
+            int spaces = 0;
+            while (spaces < line.size() && line.at(spaces) == QLatin1Char(' '))
+            {
+                ++spaces;
+            }
+            if (spaces > 0)
+            {
+                ++space_lines;
+            }
+            // A change of one column is usually a "*" continuation line of a block comment.
+            const int change = spaces - previous;
+            if (change > 1 && change < static_cast<int>(changes.size()))
+            {
+                ++changes[change];
+            }
+            previous = spaces;
+        }
+        const editor_options_t& options = editor_options_t::current();
+        bool tabs = options.use_tabs;
+        int size = options.indent_size;
+        bool found = false;
+        if (tab_lines > space_lines)
+        {
+            tabs = true;
+            found = true;
+        }
+        else if (space_lines > 0)
+        {
+            const auto best = std::max_element(changes.begin(), changes.end());
+            if (*best > 0)
+            {
+                tabs = false;
+                size = static_cast<int>(best - changes.begin());
+                found = true;
+            }
+        }
+        // Detected options only count when they differ from the code style.
+        if (found && (tabs != options.use_tabs || (!tabs && size != options.indent_size)))
+        {
+            m_indent_detected = true;
+            m_indent_tabs = tabs;
+            m_indent_size = size;
+        }
+    }
+    if (was_detected != m_indent_detected || was_tabs != indent_uses_tabs() || was_size != indent_size())
+    {
+        emit file_format_changed();
+    }
+}
+
+void c_code_editor::reject_detected_indent()
+{
+    if (!m_indent_detected)
+    {
+        return;
+    }
+    // m_indent_tabs / m_indent_size keep the discarded options for apply_discarded_indent().
+    m_indent_detected = false;
+    m_indent_discarded = true;
+    emit file_format_changed();
+}
+
+void c_code_editor::apply_discarded_indent()
+{
+    if (!m_indent_discarded)
+    {
+        return;
+    }
+    m_indent_discarded = false;
+    m_indent_detected = true;
+    emit file_format_changed();
+}
+
+void c_code_editor::reindent_with_code_style()
+{
+    if (!m_indent_detected)
+    {
+        return;
+    }
+    const bool old_tabs = m_indent_tabs;
+    const int old_size = qMax(1, m_indent_size);
+    m_indent_detected = false;
+    const QString unit = indent_unit();
+    // Converts the leading whitespace level by level from the detected indent to the code style indent.
+    QStringList lines = toPlainText().split(QLatin1Char('\n'));
+    for (QString& line : lines)
+    {
+        int columns = 0;
+        int i = 0;
+        for (; i < line.size(); ++i)
+        {
+            if (line.at(i) == QLatin1Char('\t'))
+            {
+                columns += old_tabs ? old_size : editor_options_t::current().tab_width;
+            }
+            else if (line.at(i) == QLatin1Char(' '))
+            {
+                ++columns;
+            }
+            else
+            {
+                break;
+            }
+        }
+        if (i == 0 || i == line.size())
+        {
+            continue;
+        }
+        line = unit.repeated(columns / old_size) + QString(columns % old_size, QLatin1Char(' ')) + line.mid(i);
+    }
+    QTextCursor all(document());
+    const int position = textCursor().position();
+    all.beginEditBlock();
+    all.select(QTextCursor::Document);
+    all.insertText(lines.join(QLatin1Char('\n')));
+    all.endEditBlock();
+    QTextCursor caret(document());
+    caret.setPosition(qMin(position, document()->characterCount() - 1));
+    setTextCursor(caret);
+    emit file_format_changed();
 }
 
 QString c_code_editor::file_path() const
@@ -383,6 +1044,13 @@ void c_code_editor::share_document(const c_code_editor* other)
 {
     // The shared document already carries the row layout and the highlighter of the other view.
     m_path = other->m_path;
+    m_line_separator = other->m_line_separator;
+    m_encoding = other->m_encoding;
+    m_bom = other->m_bom;
+    m_indent_detected = other->m_indent_detected;
+    m_indent_tabs = other->m_indent_tabs;
+    m_indent_size = other->m_indent_size;
+    m_indent_discarded = other->m_indent_discarded;
     setDocument(other->document());
     apply_options();
     setViewportMargins(gutter_width(), banner_height(), 0, 0);
@@ -394,7 +1062,8 @@ void c_code_editor::apply_line_height()
     // Fixed 22 px rows like IntelliJ at the default 13 px editor font (scales with the font size).
     if (auto* layout = dynamic_cast<c_row_layout*>(document()->documentLayout()))
     {
-        layout->set_row_height(qRound(font().pixelSize() * 22.0 / 13.0 * editor_options_t::current().line_height / 1.2));
+        layout->set_row_height(
+            qRound(font().pixelSize() * 22.0 / 13.0 * editor_options_t::current().line_height / 1.2));
     }
     viewport()->update();
 }
@@ -420,7 +1089,7 @@ void c_code_editor::paint_gutter(QPaintEvent* event)
 {
     const palette_t& pal = get_palette();
     QPainter painter(m_gutter);
-    painter.fillRect(event->rect(), pal.island_bg);
+    painter.fillRect(event->rect(), pal.editor_bg);
     painter.setFont(font());
 
     QTextBlock block = firstVisibleBlock();
@@ -450,6 +1119,8 @@ void c_code_editor::paint_gutter(QPaintEvent* event)
                 painter.drawText(QRect(0, top, number_right(fontMetrics(), blockCount()), bottom - top),
                                  Qt::AlignRight | Qt::AlignVCenter, QString::number(number + 1));
             }
+            c_folding_model::for_editor(this)->paint_gutter_row(
+                painter, static_cast<c_gutter_widget*>(m_gutter)->fold_area_x(), top, bottom - top, number);
         }
         block = block.next();
         top = bottom;
@@ -519,7 +1190,7 @@ void c_code_editor::apply_options()
     apply_line_height();
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * o.tab_width);
     setLineWrapMode(!m_path.isEmpty() && o.soft_wraps(QFileInfo(m_path).fileName()) ? QPlainTextEdit::WidgetWidth
-                                                                                     : QPlainTextEdit::NoWrap);
+                                                                                    : QPlainTextEdit::NoWrap);
     QTextOption option = document()->defaultTextOption();
     QTextOption::Flags flags = option.flags();
     flags.setFlag(QTextOption::ShowTabsAndSpaces, o.show_whitespaces);
@@ -529,6 +1200,8 @@ void c_code_editor::apply_options()
     QApplication::setCursorFlashTime(o.caret_blinking ? o.caret_blink_ms * 2 : 0);
     setViewportMargins(gutter_width(), banner_height(), 0, 0);
     viewport()->update();
+    // The code style indent or the detection option may have changed.
+    detect_indent();
 }
 
 void c_code_editor::set_line_numbers_visible(bool visible)
@@ -575,7 +1248,8 @@ void c_code_editor::keyPressEvent(QKeyEvent* event)
 {
     // Report typed characters after the key was processed (auto-popup completion).
     const QString typed_text = event->text();
-    if (!typed_text.isEmpty() && typed_text.at(0).isPrint() && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier)))
+    if (!typed_text.isEmpty() && typed_text.at(0).isPrint() &&
+        !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier)))
     {
         QTimer::singleShot(0, this, [this, typed_text]() { emit typed(typed_text); });
     }
@@ -618,7 +1292,7 @@ void c_code_editor::keyPressEvent(QKeyEvent* event)
         cursor.beginEditBlock();
         if (before.endsWith(QLatin1Char('{')) && after.startsWith(QLatin1Char('}')))
         {
-            cursor.insertText(QLatin1Char('\n') + indent + k_indent);
+            cursor.insertText(QLatin1Char('\n') + indent + indent_unit());
             const int pos = cursor.position();
             cursor.insertText(QLatin1Char('\n') + indent);
             cursor.setPosition(pos);
@@ -627,7 +1301,7 @@ void c_code_editor::keyPressEvent(QKeyEvent* event)
         {
             if (before.endsWith(QLatin1Char('{')))
             {
-                indent += k_indent;
+                indent += indent_unit();
             }
             cursor.insertText(QLatin1Char('\n') + indent);
         }
@@ -679,6 +1353,18 @@ void c_code_editor::wheelEvent(QWheelEvent* event)
 
 void c_code_editor::contextMenuEvent(QContextMenuEvent* event)
 {
+    // Like the reference, a right click outside the selection moves the caret to the clicked position first.
+    if (event->reason() == QContextMenuEvent::Mouse)
+    {
+        const QTextCursor clicked = cursorForPosition(event->pos());
+        const QTextCursor current = textCursor();
+        if (!current.hasSelection() || clicked.position() < current.selectionStart() ||
+            clicked.position() > current.selectionEnd())
+        {
+            setTextCursor(clicked);
+        }
+    }
+    setFocus(Qt::MouseFocusReason);
     emit context_menu_requested(event->globalPos());
 }
 
@@ -701,7 +1387,7 @@ void c_code_editor::refresh_overlays()
     for (const QPair<int, int>& range : std::as_const(m_usages))
     {
         QTextEdit::ExtraSelection usage;
-        usage.format.setBackground(QColor(0x37, 0x3b, 0x39));
+        usage.format.setBackground(get_palette().usage_bg);
         usage.cursor = QTextCursor(document());
         usage.cursor.setPosition(range.first);
         usage.cursor.setPosition(range.second, QTextCursor::KeepAnchor);
@@ -740,14 +1426,21 @@ void c_code_editor::set_usage_highlights(const QList<QPair<int, int>>& ranges)
 {
     m_usages = ranges;
     refresh_overlays();
+    verticalScrollBar()->update();
 }
 
 void c_code_editor::set_diagnostics(const std::vector<diagnostic_t>& diagnostics)
 {
     m_diagnostics = diagnostics;
     refresh_overlays();
+    verticalScrollBar()->update();
     static_cast<c_inspection_widget*>(m_inspection)->refresh();
     place_inspection_widget();
+}
+
+const QList<QPair<int, int>>& c_code_editor::usage_highlights() const
+{
+    return m_usages;
 }
 
 const std::vector<diagnostic_t>& c_code_editor::diagnostics() const
@@ -779,9 +1472,8 @@ void c_code_editor::apply_text_edits(std::vector<text_edit_t> edits)
         return;
     }
     // Apply from the end of the document so earlier ranges stay valid.
-    std::sort(edits.begin(), edits.end(), [](const text_edit_t& a, const text_edit_t& b) {
-        return a.line != b.line ? a.line > b.line : a.column > b.column;
-    });
+    std::sort(edits.begin(), edits.end(), [](const text_edit_t& a, const text_edit_t& b)
+              { return a.line != b.line ? a.line > b.line : a.column > b.column; });
     QTextCursor cursor(document());
     cursor.beginEditBlock();
     for (const text_edit_t& edit : edits)
@@ -843,14 +1535,18 @@ void c_code_editor::mouseMoveEvent(QMouseEvent* event)
     const int column = at.positionInBlock();
     for (const diagnostic_t& d : m_diagnostics)
     {
-        const bool inside = (line > d.line || (line == d.line && column >= d.column))
-                            && (line < d.end_line || (line == d.end_line && column <= qMax(d.end_column, d.column + 1)));
+        const bool inside = (line > d.line || (line == d.line && column >= d.column)) &&
+                            (line < d.end_line || (line == d.end_line && column <= qMax(d.end_column, d.column + 1)));
         if (inside)
         {
-            QToolTip::showText(event->globalPosition().toPoint(),
-                               QStringLiteral("<b>%1</b>%2").arg(d.message.toHtmlEscaped(),
-                                                                 d.source.isEmpty() ? QString() : QStringLiteral("<br><span style='color:#868a91'>%1</span>").arg(d.source)),
-                               viewport());
+            QToolTip::showText(
+                event->globalPosition().toPoint(),
+                QStringLiteral("<b>%1</b>%2")
+                    .arg(d.message.toHtmlEscaped(),
+                         d.source.isEmpty()
+                             ? QString()
+                             : QStringLiteral("<br><span style='color:#868a91'>%1</span>").arg(d.source)),
+                viewport());
             m_hover_timer->stop();
             return;
         }
@@ -885,6 +1581,10 @@ void c_code_editor::mousePressEvent(QMouseEvent* event)
 void c_code_editor::paintEvent(QPaintEvent* event)
 {
     QPlainTextEdit::paintEvent(event);
+    {
+        QPainter guides(viewport());
+        c_folding_model::for_editor(this)->paint_viewport(guides, event->rect());
+    }
     if (m_drop_position < 0)
     {
         return;
@@ -1262,7 +1962,7 @@ void c_code_editor::indent_lines(bool indent)
     {
         if (indent)
         {
-            line.prepend(k_indent);
+            line.prepend(indent_unit());
         }
         else
         {
@@ -1272,7 +1972,7 @@ void c_code_editor::indent_lines(bool indent)
                 line.remove(0, 1);
                 continue;
             }
-            const int step = editor_options_t::current().indent_size;
+            const int step = indent_size();
             while (remove < step && remove < line.size() && line.at(remove) == QLatin1Char(' '))
             {
                 ++remove;
@@ -1370,21 +2070,32 @@ void c_code_editor::set_banner(const QString& text, const QString& action)
             m_banner = new QWidget(this);
             m_banner->setObjectName(QStringLiteral("editor_banner"));
             m_banner->setAttribute(Qt::WA_StyledBackground, true);
-            const palette_t& p = get_palette();
-            const bool dark = true;
-            m_banner->setStyleSheet(
-                QStringLiteral("#editor_banner { background: %1; border-bottom: 1px solid %2; }"
-                               "#editor_banner QLabel { color: %3; background: transparent; }"
-                               "#editor_banner QLabel#banner_link { color: %4; }"
-                               "#editor_banner QToolButton { border: none; background: transparent; }")
-                    .arg(dark ? QStringLiteral("#3d3223") : QStringLiteral("#fdf3d8"),
-                         dark ? QStringLiteral("#5e4d33") : QStringLiteral("#f2d593"), p.text.name(),
-                         p.link.name()));
+            on_theme_changed(
+                m_banner,
+                [banner = m_banner]()
+                {
+                    const palette_t& p = get_palette();
+                    const bool dark = true;
+                    banner->setStyleSheet(
+                        QStringLiteral("#editor_banner { background: %1; border-bottom: 1px solid %2; }"
+                                       "#editor_banner QLabel { color: %3; background: transparent; }"
+                                       "#editor_banner QLabel#banner_link { color: %4; }"
+                                       "#editor_banner QToolButton { border: none; background: transparent; }")
+                            .arg(dark ? QStringLiteral("#3d3223") : QStringLiteral("#fdf3d8"),
+                                 dark ? QStringLiteral("#5e4d33") : QStringLiteral("#f2d593"), p.text.name(),
+                                 p.link.name()));
+                });
             auto* row = new QHBoxLayout(m_banner);
             row->setContentsMargins(10, 0, 6, 0);
             row->setSpacing(8);
             auto* icon = new QLabel(m_banner);
-            icon->setPixmap(c_icon_painter::make_icon(e_icon::problems, QColor(0xf2, 0xc5, 0x5c)).pixmap(16, 16));
+            on_theme_changed(
+                icon,
+                [icon]()
+                {
+                    icon->setPixmap(
+                        c_icon_painter::make_icon(e_icon::problems, QColor(0xf2, 0xc5, 0x5c)).pixmap(16, 16));
+                });
             auto* label = new QLabel(m_banner);
             label->setObjectName(QStringLiteral("banner_text"));
             auto* link = new QLabel(m_banner);
@@ -1393,7 +2104,7 @@ void c_code_editor::set_banner(const QString& text, const QString& action)
             link->setTextFormat(Qt::RichText);
             connect(link, &QLabel::linkActivated, this, &c_code_editor::banner_action_clicked);
             auto* close = new QToolButton(m_banner);
-            close->setIcon(c_icon_painter::make_icon(e_icon::close_small, p.text_muted));
+            close->setIcon(c_icon_painter::make_icon(e_icon::close_small, &palette_t::text_muted));
             close->setAutoRaise(true);
             connect(close, &QToolButton::clicked, this, [this]() { set_banner(QString()); });
             row->addWidget(icon);
@@ -1403,9 +2114,10 @@ void c_code_editor::set_banner(const QString& text, const QString& action)
         }
         m_banner->findChild<QLabel*>(QStringLiteral("banner_text"))->setText(text);
         auto* link = m_banner->findChild<QLabel*>(QStringLiteral("banner_link"));
-        link->setText(action.isEmpty() ? QString()
-                                       : QStringLiteral("<a href=\"fix\" style=\"text-decoration:none; color:%1\">%2</a>")
-                                             .arg(get_palette().link.name(), action.toHtmlEscaped()));
+        link->setText(action.isEmpty()
+                          ? QString()
+                          : QStringLiteral("<a href=\"fix\" style=\"text-decoration:none; color:%1\">%2</a>")
+                                .arg(get_palette().link.name(), action.toHtmlEscaped()));
         link->setVisible(!action.isEmpty());
         m_banner->show();
         m_banner->raise();

@@ -6,8 +6,10 @@
 
 #include "vcs/git_service.h"
 
-#include <QHash>
 #include "views/project_menu.h"
+#include <QHash>
+#include <QList>
+#include <QPair>
 #include <QPersistentModelIndex>
 #include <QTreeWidget>
 
@@ -88,6 +90,48 @@ public:
     /** @brief Expands every already loaded directory node. */
     void expand_all_nodes();
 
+    /**
+     * @brief Expands the selected directories and all their descendants, loading them as needed
+     *        (the reference "Expand Selected").
+     */
+    void expand_selected();
+
+    /**
+     * @brief Sets the reference option "Open Files with Single Click".
+     * @param enabled True to open a file as soon as it is clicked.
+     */
+    void set_open_files_with_single_click(bool enabled);
+
+    /**
+     * @brief Returns the "Open Files with Single Click" option.
+     * @return True if enabled.
+     */
+    bool open_files_with_single_click() const;
+
+    /**
+     * @brief Sets the reference option "Open Directories with Single Click".
+     * @param enabled True to expand or collapse a directory when it is clicked.
+     */
+    void set_open_directories_with_single_click(bool enabled);
+
+    /**
+     * @brief Returns the "Open Directories with Single Click" option.
+     * @return True if enabled.
+     */
+    bool open_directories_with_single_click() const;
+
+    /**
+     * @brief Shows or hides the "Scratches and Consoles" node (Appearance option).
+     * @param visible True to show the node.
+     */
+    void set_scratches_visible(bool visible);
+
+    /**
+     * @brief Returns whether the "Scratches and Consoles" node is shown.
+     * @return True if shown.
+     */
+    bool scratches_visible() const;
+
 signals:
     /**
      * @brief A file was double-clicked or activated with Enter.
@@ -134,6 +178,31 @@ protected:
      * @param event Key event.
      */
     void keyPressEvent(QKeyEvent* event) override;
+
+    /**
+     * @brief Tracks the hovered row for the reference hover bar (Tree.hoverBackground).
+     * @param event Mouse event.
+     */
+    void mouseMoveEvent(QMouseEvent* event) override;
+
+    /**
+     * @brief Closes the speed search before a click is handled, as the reference does.
+     * @param event Mouse event.
+     */
+    void mousePressEvent(QMouseEvent* event) override;
+
+    /**
+     * @brief Clears the hovered row when the cursor leaves the viewport and shows tooltips of truncated names.
+     * @param event Viewport event.
+     * @return True if the event was handled.
+     */
+    bool viewportEvent(QEvent* event) override;
+
+    /**
+     * @brief Closes the speed search when the tree loses focus.
+     * @param event Focus event.
+     */
+    void focusOutEvent(QFocusEvent* event) override;
 
     /**
      * @brief Lists the MIME types the tree produces and accepts.
@@ -256,12 +325,46 @@ private:
      */
     void apply_vcs_color(QTreeWidgetItem* item) const;
 
+    /**
+     * @brief Selects the next visible row matching the speed search text and updates the popup.
+     * @param from      Row to start at.
+     * @param direction 1 to search downwards, -1 upwards.
+     * @param inclusive True if the start row itself may match.
+     */
+    void speed_search_find(const QModelIndex& from, int direction, bool inclusive);
+
+    /**
+     * @brief Hides the speed search popup and forgets the typed text.
+     */
+    void close_speed_search();
+
+public:
+    /**
+     * @brief Returns the matched character ranges of a name for the current speed search text.
+     * @param name Node name.
+     * @return Pairs of start and length; empty when the speed search is inactive or the name does not match.
+     */
+    QList<QPair<int, int>> speed_search_fragments(const QString& name) const;
+
+    /**
+     * @brief Returns the row under the mouse cursor.
+     * @return Hovered index (invalid if none).
+     */
+    QModelIndex hovered_index() const;
+
+private:
     QString m_root;                          ///< Project root.
     QFileSystemWatcher* m_watcher = nullptr; ///< Watches loaded directories.
     QHash<QString, e_change_kind> m_vcs;     ///< Absolute path → change kind.
-    QHash<QString, e_dir_mark> m_marks;     ///< Absolute path → explicit mark.
+    QHash<QString, e_dir_mark> m_marks;      ///< Absolute path → explicit mark.
     QStringList m_ignored;                   ///< Absolute ignored paths (directories without trailing '/').
     QPersistentModelIndex m_drop_target;     ///< Row under the cursor highlighted as drop target during a drag.
+    bool m_single_click_files = false;       ///< "Open Files with Single Click" (reference default: off).
+    bool m_single_click_directories = false; ///< "Open Directories with Single Click" (reference default: off).
+    bool m_show_scratches = true;            ///< "Scratches and Consoles" (reference default: on).
+    QPersistentModelIndex m_hover;           ///< Row under the mouse cursor.
+    QString m_search;                        ///< Speed search text (empty when inactive).
+    QWidget* m_search_popup = nullptr;       ///< Speed search popup shown above the tree.
 };
 
 } // namespace ts_ide

@@ -7,9 +7,9 @@
 
 #include <QHash>
 #include <QObject>
-#include <QVariant>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 
 #include <vector>
 

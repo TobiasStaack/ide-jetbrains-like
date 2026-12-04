@@ -3,8 +3,8 @@
  * @brief Implementation of the Toolchains and CMake settings pages.
  */
 #include "cmake/cmake_settings_pages.h"
-#include "dialogs/settings_icons.h"
 #include "core/theme.h"
+#include "dialogs/settings_icons.h"
 #include "dialogs/settings_ui.h"
 #include "run/run_field_dialogs.h"
 
@@ -22,10 +22,10 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QSplitter>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QUrl>
-#include <QTimer>
 #include <QVBoxLayout>
 
 namespace ts_ide
@@ -51,16 +51,20 @@ QLabel* hint_label(QWidget* parent, const QString& text = {})
     QFont f = l->font();
     f.setPointSizeF(f.pointSizeF() * 0.9);
     l->setFont(f);
-    l->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+    on_theme_changed(l, [=]() { l->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name())); });
     l->setWordWrap(true);
     return l;
 }
 
 QLabel* link_label(QWidget* parent, const QString& text)
 {
-    auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
-                             .arg(get_palette().link.name(), text.toHtmlEscaped()),
-                         parent);
+    auto* l = new QLabel(parent);
+    on_theme_changed(l,
+                     [=]()
+                     {
+                         l->setText(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
+                                        .arg(get_palette().link.name(), text.toHtmlEscaped()));
+                     });
     l->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
     return l;
 }
@@ -78,8 +82,8 @@ QWidget* with_browse(QWidget* parent, QWidget* field, bool directory, const std:
     QObject::connect(browse, &QToolButton::clicked, row,
                      [row, directory, set]()
                      {
-                         const QString path = directory ? QFileDialog::getExistingDirectory(row)
-                                                        : QFileDialog::getOpenFileName(row);
+                         const QString path =
+                             directory ? QFileDialog::getExistingDirectory(row) : QFileDialog::getOpenFileName(row);
                          if (!path.isEmpty())
                          {
                              set(path);
@@ -171,14 +175,16 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
     add_env->setText(tr("Add environment") + QStringLiteral(" \u25BE"));
     add_env->setAutoRaise(true);
     add_env->setPopupMode(QToolButton::InstantPopup);
-    add_env->setStyleSheet(QStringLiteral("QToolButton { color: %1; }").arg(get_palette().link.name()));
+    on_theme_changed(
+        add_env,
+        [=]() { add_env->setStyleSheet(QStringLiteral("QToolButton { color: %1; }").arg(get_palette().link.name())); });
     auto* env_menu = new QMenu(add_env);
     env_menu->addAction(tr("From file"), this,
                         [this]()
                         {
-                            const QString file = QFileDialog::getOpenFileName(
-                                this, tr("Environment File"), QString(),
-                                tr("Scripts (*.bat *.cmd *.sh);;All files (*)"));
+                            const QString file =
+                                QFileDialog::getOpenFileName(this, tr("Environment File"), QString(),
+                                                             tr("Scripts (*.bat *.cmd *.sh);;All files (*)"));
                             if (!file.isEmpty() && m_current >= 0)
                             {
                                 m_items[static_cast<size_t>(m_current)].environment_file = file;
@@ -202,9 +208,8 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
 
     m_toolset = new QComboBox(m_form);
     m_toolset->setEditable(true);
-    form->addRow(tr("Toolset:"), with_browse(m_form, m_toolset, true, [this](const QString& p) {
-                     m_toolset->setEditText(QDir::fromNativeSeparators(p));
-                 }));
+    form->addRow(tr("Toolset:"), with_browse(m_form, m_toolset, true, [this](const QString& p)
+                                             { m_toolset->setEditText(QDir::fromNativeSeparators(p)); }));
     m_toolset_hint = new QLabel(m_form);
     {
         auto* row = new QWidget(m_form);
@@ -246,9 +251,8 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
     m_cmake = new QComboBox(m_form);
     m_cmake->setEditable(true);
     m_cmake->addItem(QStringLiteral("Bundled"));
-    form->addRow(tr("CMake:"), with_browse(m_form, m_cmake, false, [this](const QString& p) {
-                     m_cmake->setEditText(QDir::fromNativeSeparators(p));
-                 }));
+    form->addRow(tr("CMake:"), with_browse(m_form, m_cmake, false, [this](const QString& p)
+                                           { m_cmake->setEditText(QDir::fromNativeSeparators(p)); }));
     m_cmake_hint = new QLabel(m_form);
     form->addRow(QString(), m_cmake_hint);
 
@@ -256,9 +260,8 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
     {
         edit = new QLineEdit(m_form);
         QLineEdit* e = edit;
-        form->addRow(sub_label(m_form, label), with_browse(m_form, edit, false, [e](const QString& p) {
-                         e->setText(QDir::fromNativeSeparators(p));
-                     }));
+        form->addRow(sub_label(m_form, label), with_browse(m_form, edit, false, [e](const QString& p)
+                                                           { e->setText(QDir::fromNativeSeparators(p)); }));
     };
     browse_line(tr("Build Tool:"), m_build_tool);
     browse_line(tr("C Compiler:"), m_cc);
@@ -274,8 +277,8 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
         deprecated->setTextFormat(Qt::RichText);
         deprecated->setWordWrap(true);
         deprecated->setText(QStringLiteral("<img src=\":/icons/warning.svg\" width=\"12\" height=\"12\" "
-                                           "style=\"vertical-align:middle\">&nbsp;")
-                            + tr("The toolchain Debugger is deprecated. Use Debug Profiles instead."));
+                                           "style=\"vertical-align:middle\">&nbsp;") +
+                            tr("The toolchain Debugger is deprecated. Use Debug Profiles instead."));
         form->addRow(QString(), deprecated);
     }
 
@@ -442,8 +445,7 @@ void c_toolchains_page::show_item(int index)
     m_cc->setText(t.c_compiler);
     m_cxx->setText(t.cxx_compiler);
     m_debugger->setEditText(c_toolchains::debugger_name(t));
-    m_env_file->setText(t.environment_file.isEmpty() ? QString()
-                                                     : tr("Environment: %1").arg(t.environment_file));
+    m_env_file->setText(t.environment_file.isEmpty() ? QString() : tr("Environment: %1").arg(t.environment_file));
     m_env_file->setVisible(!t.environment_file.isEmpty());
     m_loading = false;
     refresh_hints();
@@ -513,9 +515,12 @@ QString c_toolchains_page::fingerprint()
     QStringList parts;
     for (const toolchain_t& t : toolchains())
     {
-        parts << QStringList { t.name, toolchain_t::kind_id(t.kind), t.toolset, t.architecture, t.platform,
-                               t.sdk_version, t.cmake, t.build_tool, t.c_compiler, t.cxx_compiler, t.debugger,
-                               t.environment_file }
+        parts << QStringList { t.name,       toolchain_t::kind_id(t.kind),
+                               t.toolset,    t.architecture,
+                               t.platform,   t.sdk_version,
+                               t.cmake,      t.build_tool,
+                               t.c_compiler, t.cxx_compiler,
+                               t.debugger,   t.environment_file }
                      .join(QChar(0x1f));
     }
     return parts.join(QChar(0x1e));
@@ -536,13 +541,14 @@ void c_toolchains_page::revert()
 
 c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_toolchains_page* toolchains,
                                              QWidget* parent)
-    : QWidget(parent), m_root(project_root), m_toolchains_page(toolchains), m_project(cmake_project_t::load(project_root))
+    : QWidget(parent), m_root(project_root), m_toolchains_page(toolchains),
+      m_project(cmake_project_t::load(project_root))
 {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 8, 0, 0);
     // "Revert changes" is shown by the settings dialog header (c_settings_dialog).
-    m_reload = new QCheckBox(tr("Reload CMake project on editing CMakeLists.txt or other CMake configuration files"),
-                             this);
+    m_reload =
+        new QCheckBox(tr("Reload CMake project on editing CMakeLists.txt or other CMake configuration files"), this);
     m_reload->setChecked(m_project.reload_on_edit);
     root->addWidget(m_reload);
     auto* reload_hint = hint_label(this, tr("External changes, such as VCS update, always trigger project reload"));
@@ -592,7 +598,8 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     nh->addWidget(m_share);
     {
         auto* help = new QLabel(name_row);
-        help->setPixmap(settings_icons::icon(QStringLiteral("help"), 14).pixmap(14, 14));
+        on_theme_changed(help, [help]()
+                         { help->setPixmap(settings_icons::icon(QStringLiteral("help"), 14).pixmap(14, 14)); });
         help->setToolTip(tr("Shared profiles are stored in the project directory and can be committed to VCS"));
         nh->addWidget(help);
     }
@@ -629,7 +636,11 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     oh->addStretch(1);
     QLabel* all_options = link_label(options_head, tr("All CMake options") + QStringLiteral(" \u2197"));
     connect(all_options, &QLabel::linkActivated, this,
-            []() { QDesktopServices::openUrl(QUrl(QStringLiteral("https://cmake.org/cmake/help/latest/manual/cmake.1.html"))); });
+            []()
+            {
+                QDesktopServices::openUrl(
+                    QUrl(QStringLiteral("https://cmake.org/cmake/help/latest/manual/cmake.1.html")));
+            });
     oh->addWidget(all_options);
     form->addRow(options_head);
     m_options = new QLineEdit(m_form);
@@ -668,8 +679,8 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     connect(m_cache_toggle, &QToolButton::toggled, this,
             [this](bool on)
             {
-                m_cache_toggle->setIcon(settings_icons::icon(
-                    on ? QStringLiteral("chevron_down") : QStringLiteral("chevron_right"), 12));
+                m_cache_toggle->setIcon(
+                    settings_icons::icon(on ? QStringLiteral("chevron_down") : QStringLiteral("chevron_right"), 12));
                 m_cache_box->setVisible(on);
                 if (on)
                 {
@@ -681,9 +692,9 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     {
         QStringList args = c_cmake::split_arguments(m_options->text());
         const QString prefix = QStringLiteral("-D") + name;
-        args.erase(std::remove_if(args.begin(), args.end(),
-                                  [&prefix](const QString& a)
-                                  { return a.startsWith(prefix + QLatin1Char('=')) || a.startsWith(prefix + QLatin1Char(':')); }),
+        args.erase(std::remove_if(
+                       args.begin(), args.end(), [&prefix](const QString& a)
+                       { return a.startsWith(prefix + QLatin1Char('=')) || a.startsWith(prefix + QLatin1Char(':')); }),
                    args.end());
         if (!remove_only)
         {
@@ -707,9 +718,9 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
                     return;
                 }
                 const bool is_bool = item->data(1, Qt::UserRole).toBool();
-                const QString value = is_bool ? (item->checkState(1) == Qt::Checked ? QStringLiteral("ON")
-                                                                                     : QStringLiteral("OFF"))
-                                              : item->text(1);
+                const QString value =
+                    is_bool ? (item->checkState(1) == Qt::Checked ? QStringLiteral("ON") : QStringLiteral("OFF"))
+                            : item->text(1);
                 if (is_bool)
                 {
                     m_loading = true;
@@ -741,11 +752,14 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
             });
 
     m_build_dir = new QLineEdit(m_form);
-    form->addRow(tr("Build directory:"), with_browse(m_form, m_build_dir, true, [this](const QString& p) {
-                     const QString rel = QDir(m_root).relativeFilePath(p);
-                     m_build_dir->setText(rel.startsWith(QLatin1String("..")) ? p : rel);
-                     store_form();
-                 }));
+    form->addRow(tr("Build directory:"),
+                 with_browse(m_form, m_build_dir, true,
+                             [this](const QString& p)
+                             {
+                                 const QString rel = QDir(m_root).relativeFilePath(p);
+                                 m_build_dir->setText(rel.startsWith(QLatin1String("..")) ? p : rel);
+                                 store_form();
+                             }));
     m_build_options = new QLineEdit(m_form);
     form->addRow(tr("Build options:"), attach_expand_button(m_build_options, tr("Build options")));
     form->addRow(QString(), hint_label(m_form, tr("Arguments after '--' are passed to the build, other arguments are "
@@ -905,9 +919,16 @@ QString c_cmake_profiles_page::fingerprint()
     QStringList parts { p.reload_on_edit ? QStringLiteral("1") : QStringLiteral("0") };
     for (const cmake_profile_t& f : p.profiles)
     {
-        parts << QStringList { f.enabled ? QStringLiteral("1") : QStringLiteral("0"), f.name,
-                               f.shared ? QStringLiteral("1") : QStringLiteral("0"), f.build_type, f.toolchain,
-                               f.generator, f.options, f.build_directory, f.build_options, f.environment }
+        parts << QStringList { f.enabled ? QStringLiteral("1") : QStringLiteral("0"),
+                               f.name,
+                               f.shared ? QStringLiteral("1") : QStringLiteral("0"),
+                               f.build_type,
+                               f.toolchain,
+                               f.generator,
+                               f.options,
+                               f.build_directory,
+                               f.build_options,
+                               f.environment }
                      .join(QChar(0x1f));
     }
     return parts.join(QChar(0x1e));
@@ -963,7 +984,7 @@ void c_cmake_profiles_page::rebuild_list()
         auto* item = new QListWidgetItem(QIcon(QStringLiteral(":/icons/ft_cmake.svg")), p.name, m_list);
         if (!p.enabled)
         {
-            item->setForeground(get_palette().text_muted);
+            set_themed_foreground(item, &palette_t::text_muted);
         }
     }
     m_loading = false;

@@ -139,11 +139,13 @@ struct builder_t
         if (s == QLatin1String("?"))
         {
             auto* b = new QLabel();
-            b->setPixmap(settings_icons::icon(QStringLiteral("help"), 14).pixmap(14, 14));
+            on_theme_changed(b,
+                             [b]() { b->setPixmap(settings_icons::icon(QStringLiteral("help"), 14).pixmap(14, 14)); });
             if (b->pixmap().isNull())
             {
                 b->setText(QStringLiteral("ⓘ"));
-                b->setStyleSheet(QStringLiteral("color:%1;").arg(get_palette().text_muted.name()));
+                on_theme_changed(
+                    b, [=]() { b->setStyleSheet(QStringLiteral("color:%1;").arg(get_palette().text_muted.name())); });
             }
             return b;
         }

@@ -1,6 +1,7 @@
 /**
  * @file dialogs/settings_preview.h
- * @brief Live previews for the Settings dialog (like the reference: previews always show the selected, unapplied values).
+ * @brief Live previews for the Settings dialog (like the reference: previews always show the selected, unapplied
+ * values).
  *
  * A single c_preview_hub holds the font and colour scheme currently selected in the dialog. The Font and
  * Color Scheme pages publish into it on every change; every c_code_preview listens and re-renders instantly,
@@ -24,12 +25,12 @@ namespace ts_ide::preview
 /** @brief Text attribute of a colour scheme entry (IntelliJ "TextAttributes"). */
 struct attr_style_t
 {
-    QColor fg;              ///< Foreground (invalid = inherit default text).
-    QColor bg;              ///< Background (invalid = none).
-    bool bold = false;      ///< Bold font.
-    bool italic = false;    ///< Italic font.
-    int effect = -1;        ///< -1 none, 0 bordered, 1 underscored, 2 bold underscored, 3 underwaved, 4 strikeout, 5 dotted.
-    QColor effect_color;    ///< Effect colour.
+    QColor fg;           ///< Foreground (invalid = inherit default text).
+    QColor bg;           ///< Background (invalid = none).
+    bool bold = false;   ///< Bold font.
+    bool italic = false; ///< Italic font.
+    int effect = -1; ///< -1 none, 0 bordered, 1 underscored, 2 bold underscored, 3 underwaved, 4 strikeout, 5 dotted.
+    QColor effect_color; ///< Effect colour.
 
     bool operator==(const attr_style_t& o) const
     {
@@ -47,14 +48,14 @@ struct attr_style_t
  */
 struct scheme_t
 {
-    QString name;            ///< Scheme name.
-    QColor bg;               ///< Editor background.
-    QColor fg;               ///< Default text.
-    QColor caret_line;       ///< Caret row.
-    QColor selection;        ///< Selection background.
-    QColor line_number;      ///< Gutter numbers.
-    QColor changed_line;     ///< Code style preview: lines changed by the last option change.
-    QColor focus;            ///< Color Scheme preview: occurrences of the selected attribute.
+    QString name;                      ///< Scheme name.
+    QColor bg;                         ///< Editor background.
+    QColor fg;                         ///< Default text.
+    QColor caret_line;                 ///< Caret row.
+    QColor selection;                  ///< Selection background.
+    QColor line_number;                ///< Gutter numbers.
+    QColor changed_line;               ///< Code style preview: lines changed by the last option change.
+    QColor focus;                      ///< Color Scheme preview: occurrences of the selected attribute.
     QMap<QString, attr_style_t> attrs; ///< Attribute styles.
 
     /** @return The predefined scheme of that name (unknown → Islands Dark). */
@@ -130,6 +131,7 @@ private:
     c_preview_hub();
 
     scheme_t m_scheme; ///< Current scheme incl. overrides.
+    scheme_t m_base;   ///< Scheme without overrides that m_scheme's overrides apply to.
     font_t m_font;     ///< Current font.
     QString m_focus;   ///< Outlined attribute.
 };
@@ -177,7 +179,11 @@ public:
     void set_tab_width(int columns);
 
     /** @brief Draws the Bold: section of the Font preview with the bold weight. */
-    void set_bold_section(bool on) { m_bold_section = on; refresh_look(); }
+    void set_bold_section(bool on)
+    {
+        m_bold_section = on;
+        refresh_look();
+    }
 
     /**
      * @brief Takes the current text as the applied state; later changes are highlighted against it.
@@ -238,10 +244,10 @@ struct cpp_style_t
     bool use_tabs = false;
     int indent_size = 4;
     int tab_width = 4;
-    int namespace_indent = 0;  ///< Columns.
-    int access_indent = -4;    ///< Columns relative to members.
-    int continuation = 8;      ///< Columns.
-    int brace_namespace = 0;   ///< 0 end of line, 1 next line, 2 next line shifted.
+    int namespace_indent = 0; ///< Columns.
+    int access_indent = -4;   ///< Columns relative to members.
+    int continuation = 8;     ///< Columns.
+    int brace_namespace = 0;  ///< 0 end of line, 1 next line, 2 next line shifted.
     int brace_class = 0;
     int brace_function = 0;
     int brace_lambda = 0;

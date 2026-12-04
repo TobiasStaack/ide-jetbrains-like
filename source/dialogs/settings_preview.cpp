@@ -239,6 +239,23 @@ c_preview_hub& c_preview_hub::instance()
 c_preview_hub::c_preview_hub()
 {
     reset_from_saved();
+    // The theme-default scheme takes its colours from the palette: rebase the overrides onto the new defaults, so a
+    // theme switch does not show every attribute as modified.
+    connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, this,
+            [this]()
+            {
+                scheme_t next = scheme_t::named(m_scheme.name);
+                for (auto it = m_scheme.attrs.cbegin(); it != m_scheme.attrs.cend(); ++it)
+                {
+                    if (!(m_base.attrs.value(it.key()) == it.value()))
+                    {
+                        next.attrs.insert(it.key(), it.value());
+                    }
+                }
+                m_base = scheme_t::named(m_scheme.name);
+                m_scheme = next;
+                emit scheme_changed();
+            });
 }
 
 void c_preview_hub::reset_from_saved()
@@ -255,6 +272,7 @@ void c_preview_hub::reset_from_saved()
     m_font.bold_weight = weight_from_name(s.value(QStringLiteral("editor_stored/font_bold_weight"), QStringLiteral("Bold")).toString());
 
     m_scheme = scheme_t::named(s.value(QStringLiteral("editor_stored/color_scheme"), QStringLiteral("Islands Dark")).toString());
+    m_base = m_scheme;
     s.beginGroup(scheme_key(m_scheme.name));
     for (const QString& key : s.childGroups())
     {
@@ -309,6 +327,7 @@ void c_preview_hub::set_scheme_name(const QString& name)
         return;
     }
     m_scheme = next;
+    m_base = next;
     emit scheme_changed();
 }
 
@@ -1248,7 +1267,7 @@ QString render_cpp_sample(const cpp_style_t& s)
     const int access_col = qMax(0, body + s.access_indent);
     e.line(access_col, QStringLiteral("public:"));
     e.line(body, QStringLiteral("virtual ~%1()%2default;").arg(cls, assign));
-    e.line(body, QStringLiteral("virtual double %1%2) const%30;").arg(area, decl_paren, assign));
+    e.line(body, QStringLiteral("virtual double %1%2) const%3").arg(area, decl_paren, assign) + QStringLiteral("0;"));
     e.blank(qMax(0, s.blank_around_field));
     e.line(access_col, QStringLiteral("protected:"));
     e.line(body, QStringLiteral("%1* %2%3%4;").arg(cls, next, assign, s.pointer_init));
@@ -1264,14 +1283,14 @@ QString render_cpp_sample(const cpp_style_t& s)
     e.close(body, s.brace_function);
     e.blank(qMax(0, s.blank_around_field));
     e.line(qMax(0, body + s.access_indent), QStringLiteral("private:"));
-    e.line(body, QStringLiteral("double %1%21.0;").arg(radius, assign));
+    e.line(body, QStringLiteral("double %1%2").arg(radius, assign) + QStringLiteral("1.0;"));
     e.close(ns_col, s.brace_class, QStringLiteral(";"));
     e.blank(qMax(0, s.blank_around_method));
 
     // function
     const int f = e.open(ns_col, QStringLiteral("int %1%2const std::vector<int>& values)").arg(sum, decl_paren),
                          s.brace_function);
-    e.line(f, QStringLiteral("int %1%20;").arg(total, assign));
+    e.line(f, QStringLiteral("int %1%2").arg(total, assign) + QStringLiteral("0;"));
     const int loop = e.open(f, kw(s.space_for, QStringLiteral("for")) + QStringLiteral("int %1 : values)").arg(value),
                             s.brace_other);
     const QString cond = kw(s.space_if, QStringLiteral("if")) +
@@ -1284,20 +1303,20 @@ QString render_cpp_sample(const cpp_style_t& s)
         {
             e.close(loop, s.brace_other);
             const int other = e.open(loop, QStringLiteral("else"), s.brace_other);
-            e.line(other, QStringLiteral("%1%2%1%31;").arg(total, assign, minus));
+            e.line(other, QStringLiteral("%1%2%1%3").arg(total, assign, minus) + QStringLiteral("1;"));
             e.close(loop, s.brace_other);
         }
         else if (s.brace_other == 0)
         {
             e.line(loop, QStringLiteral("} else {"));
-            e.line(loop + s.indent_size, QStringLiteral("%1%2%1%31;").arg(total, assign, minus));
+            e.line(loop + s.indent_size, QStringLiteral("%1%2%1%3").arg(total, assign, minus) + QStringLiteral("1;"));
             e.close(loop, 0);
         }
         else
         {
             e.close(loop, s.brace_other);
             const int other = e.open(loop, QStringLiteral("else"), s.brace_other);
-            e.line(other, QStringLiteral("%1%2%1%31;").arg(total, assign, minus));
+            e.line(other, QStringLiteral("%1%2%1%3").arg(total, assign, minus) + QStringLiteral("1;"));
             e.close(loop, s.brace_other);
         }
     }
@@ -1306,7 +1325,7 @@ QString render_cpp_sample(const cpp_style_t& s)
         e.line(loop, cond);
         e.line(loop + s.indent_size, QStringLiteral("%1%2%3;").arg(total, plus_assign, value));
         e.line(loop, QStringLiteral("else"));
-        e.line(loop + s.indent_size, QStringLiteral("%1%2%1%31;").arg(total, assign, minus));
+        e.line(loop + s.indent_size, QStringLiteral("%1%2%1%3").arg(total, assign, minus) + QStringLiteral("1;"));
     }
     e.close(f, s.brace_other);
     e.blank(qMin(qMax(0, s.keep_blank_code), 1));

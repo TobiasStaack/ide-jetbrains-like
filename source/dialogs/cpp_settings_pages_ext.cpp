@@ -18,9 +18,6 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
-#include <QProcessEnvironment>
-#include <QRegularExpression>
-#include <QStandardPaths>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -30,8 +27,11 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QProcessEnvironment>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QThread>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -72,7 +72,8 @@ QWidget* empty_state(const QString& text, QWidget* parent)
 {
     auto* label = new QLabel(text, parent);
     label->setAlignment(Qt::AlignCenter);
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
+    on_theme_changed(label, [=]()
+                     { label->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name())); });
     return label;
 }
 
@@ -154,8 +155,8 @@ void c_cpp_settings_pages::build_language_pages()
         QVBoxLayout* v = nullptr;
         m_general = page(v);
         v->addWidget(settings_ui::titled_separator(tr("General"), m_general));
-        v->addWidget(bound_check(m_general, tr("Show popups for import actions"), QStringLiteral("cpp/import_popups"),
-                                 true));
+        v->addWidget(
+            bound_check(m_general, tr("Show popups for import actions"), QStringLiteral("cpp/import_popups"), true));
         v->addSpacing(10);
         v->addWidget(settings_ui::titled_separator(tr("Severity of inspections inside template code"), m_general));
         v->addWidget(bound_check(m_general, tr("Treat resolve errors as warnings in template code"),
@@ -209,9 +210,14 @@ void c_cpp_settings_pages::build_language_pages()
             auto* h = new QHBoxLayout(row);
             h->setContentsMargins(0, 0, 0, 0);
             h->addWidget(mode[0]);
-            auto* edit = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
-                                        .arg(get_palette().link.name(), tr("Edit")),
-                                    row);
+            auto* edit = new QLabel(row);
+            on_theme_changed(edit,
+                             [=]()
+                             {
+                                 edit->setText(
+                                     QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
+                                         .arg(get_palette().link.name(), tr("Edit")));
+                             });
             edit->setToolTip(tr("Live templates are edited in Editor › Live Templates"));
             h->addWidget(edit);
             h->addStretch(1);
@@ -224,15 +230,15 @@ void c_cpp_settings_pages::build_language_pages()
         dv->setSpacing(6);
         QFormLayout* f = settings_ui::form_layout();
         dv->addLayout(f);
-        f->addRow(tr("Comment style:"),
-                  bound_combo(defaults, { QStringLiteral("/**"), QStringLiteral("/*!"), QStringLiteral("///"),
-                                          QStringLiteral("//!") },
-                              QStringLiteral("cpp/codegen/comment_style"), QStringLiteral("/**")));
+        f->addRow(
+            tr("Comment style:"),
+            bound_combo(defaults,
+                        { QStringLiteral("/**"), QStringLiteral("/*!"), QStringLiteral("///"), QStringLiteral("//!") },
+                        QStringLiteral("cpp/codegen/comment_style"), QStringLiteral("/**")));
         f->addRow(tr("Template:"), bound_combo(defaults, { QStringLiteral("Doxygen") },
                                                QStringLiteral("cpp/codegen/doc_template"), QStringLiteral("Doxygen")));
-        f->addRow(tr("Tag prefix:"),
-                  bound_combo(defaults, { QStringLiteral("@param"), QStringLiteral("\\param") },
-                              QStringLiteral("cpp/codegen/tag_prefix"), QStringLiteral("@param")));
+        f->addRow(tr("Tag prefix:"), bound_combo(defaults, { QStringLiteral("@param"), QStringLiteral("\\param") },
+                                                 QStringLiteral("cpp/codegen/tag_prefix"), QStringLiteral("@param")));
         dv->addWidget(bound_check(defaults, tr("Add the @brief tag"), QStringLiteral("cpp/codegen/add_brief"), false));
         defaults->setEnabled(mode[1]->isChecked());
         connect(mode[1], &QRadioButton::toggled, defaults, &QWidget::setEnabled);
@@ -255,18 +261,17 @@ void c_cpp_settings_pages::build_language_pages()
         v->addWidget(settings_ui::titled_separator(tr("Sort include directives"), m_includes));
         v->addWidget(bound_check(m_includes, tr("Preserve existing #include groups during a sort"),
                                  QStringLiteral("cpp/includes/preserve_groups"), true));
-        v->addWidget(bound_check(m_includes, tr("Case-sensitive sort"), QStringLiteral("cpp/includes/case_sensitive"),
-                                 false));
+        v->addWidget(
+            bound_check(m_includes, tr("Case-sensitive sort"), QStringLiteral("cpp/includes/case_sensitive"), false));
         v->addWidget(bound_check(m_includes, tr("Group headers by directory"),
                                  QStringLiteral("cpp/includes/group_by_dir"), false));
-        v->addWidget(bound_check(m_includes, tr("Put files before folders"),
-                                 QStringLiteral("cpp/includes/files_first"), true));
+        v->addWidget(
+            bound_check(m_includes, tr("Put files before folders"), QStringLiteral("cpp/includes/files_first"), true));
         v->addWidget(new QLabel(tr("Sort order:"), m_includes));
         auto* bar = new QHBoxLayout();
         bar->setSpacing(0);
         QToolButton* add_pattern = settings_icons::tool_button(m_includes, QStringLiteral("add"), tr("Add pattern"));
-        QToolButton* add_blank =
-            settings_icons::tool_button(m_includes, QStringLiteral("add"), tr("Add blank line"));
+        QToolButton* add_blank = settings_icons::tool_button(m_includes, QStringLiteral("add"), tr("Add blank line"));
         QToolButton* remove = settings_icons::tool_button(m_includes, QStringLiteral("remove"), tr("Remove"));
         QToolButton* up = settings_icons::tool_button(m_includes, QStringLiteral("move_up"), tr("Move Up"));
         QToolButton* down = settings_icons::tool_button(m_includes, QStringLiteral("move_down"), tr("Move Down"));
@@ -303,8 +308,8 @@ void c_cpp_settings_pages::build_language_pages()
             m_include_rules->setCurrentItem(item);
             return item;
         };
-        connect(add_pattern, &QToolButton::clicked, this,
-                [this, add_row]() { m_include_rules->editItem(add_row(QStringLiteral("regex"), QStringLiteral("^"), {}), 0); });
+        connect(add_pattern, &QToolButton::clicked, this, [this, add_row]()
+                { m_include_rules->editItem(add_row(QStringLiteral("regex"), QStringLiteral("^"), {}), 0); });
         connect(add_blank, &QToolButton::clicked, this,
                 [this, add_row]()
                 {
@@ -313,7 +318,7 @@ void c_cpp_settings_pages::build_language_pages()
                     QFont f = item->font(0);
                     f.setItalic(true);
                     item->setFont(0, f);
-                    item->setForeground(0, get_palette().text_muted);
+                    set_themed_foreground(item, 0, &palette_t::text_muted);
                 });
         connect(remove, &QToolButton::clicked, this,
                 [this]()
@@ -384,7 +389,8 @@ void c_cpp_settings_pages::build_language_pages()
 
 void c_cpp_settings_pages::load_include_rules()
 {
-    QJsonArray rules = QJsonDocument::fromJson(store().value(QStringLiteral("cpp/includes/rules")).toByteArray()).array();
+    QJsonArray rules =
+        QJsonDocument::fromJson(store().value(QStringLiteral("cpp/includes/rules")).toByteArray()).array();
     if (rules.isEmpty())
     {
         rules = default_include_rules();
@@ -411,11 +417,11 @@ void c_cpp_settings_pages::load_include_rules()
         QFont df = item->font(1);
         df.setItalic(kind != QLatin1String("blank"));
         item->setFont(1, df);
-        item->setForeground(1, get_palette().text_muted);
+        set_themed_foreground(item, 1, &palette_t::text_muted);
         QFont f = item->font(0);
         f.setItalic(true);
         item->setFont(0, f);
-        item->setForeground(0, get_palette().text_muted);
+        set_themed_foreground(item, 0, &palette_t::text_muted);
     }
 }
 
@@ -443,7 +449,8 @@ void c_cpp_settings_pages::build_extra_build_pages()
 // -------------------------------------------------------------------------------------------------------------
 // Registration (the reference tree order)
 
-void c_cpp_settings_pages::register_build_pages(c_settings_dialog* dialog, const std::function<void()>& after_toolchains,
+void c_cpp_settings_pages::register_build_pages(c_settings_dialog* dialog,
+                                                const std::function<void()>& after_toolchains,
                                                 const std::function<void()>& register_build_tools)
 {
     const QString bed = tr("Build, Execution, Deployment") + QStringLiteral("|");
@@ -462,7 +469,8 @@ void c_cpp_settings_pages::register_build_pages(c_settings_dialog* dialog, const
         after_toolchains();
     }
     extra_pages::cmake_children(dialog);
-    dialog->register_page(bed + tr("Compilation Database"), m_compdb, opts(true, { QStringLiteral("compile_commands.json") }));
+    dialog->register_page(bed + tr("Compilation Database"), m_compdb,
+                          opts(true, { QStringLiteral("compile_commands.json") }));
     extra_pages::meson(dialog, m_root);
     {
         settings_page_options_t o = opts(true);
@@ -524,7 +532,8 @@ cpp_codegen_t cpp_codegen_t::load()
     c.add_brief = s.value(QStringLiteral("cpp/codegen/add_brief"), false).toBool();
     c.pragma_once = s.value(QStringLiteral("cpp/style/pragma_once"), false).toBool();
     c.guard_pattern =
-        s.value(QStringLiteral("cpp/style/guard_pattern"), QStringLiteral("${PROJECT_NAME}_${FILE_NAME}_${EXT}")).toString();
+        s.value(QStringLiteral("cpp/style/guard_pattern"), QStringLiteral("${PROJECT_NAME}_${FILE_NAME}_${EXT}"))
+            .toString();
     c.getter_prefix = s.value(QStringLiteral("cpp/style/getter_prefix"), QStringLiteral("get")).toString();
     c.setter_prefix = s.value(QStringLiteral("cpp/style/setter_prefix"), QStringLiteral("set")).toString();
     c.snake_case_accessors = s.value(QStringLiteral("cpp/style/snake_case_accessors"), false).toBool();
@@ -553,8 +562,8 @@ QProcessEnvironment c_cpp_settings_pages::clangd_environment()
     const QString user_config = QDir(env.value(var)).filePath(QStringLiteral("clangd/config.yaml"));
 #else
     const QString var = QStringLiteral("XDG_CONFIG_HOME");
-    const QString user_config =
-        QDir(env.value(var, QDir::homePath() + QStringLiteral("/.config"))).filePath(QStringLiteral("clangd/config.yaml"));
+    const QString user_config = QDir(env.value(var, QDir::homePath() + QStringLiteral("/.config")))
+                                    .filePath(QStringLiteral("clangd/config.yaml"));
 #endif
     QString yaml;
     if (QFile original(user_config); original.open(QIODevice::ReadOnly))
@@ -573,8 +582,8 @@ QProcessEnvironment c_cpp_settings_pages::clangd_environment()
     {
         yaml += QStringLiteral("Diagnostics:\n  Suppress: \"*\"\n");
     }
-    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
-                         QStringLiteral("/clangd-config");
+    const QString base =
+        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/clangd-config");
     QDir().mkpath(base + QStringLiteral("/clangd"));
     QFile file(base + QStringLiteral("/clangd/config.yaml"));
     if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))

@@ -180,7 +180,8 @@ QList<QRadioButton*> radios(QVBoxLayout* v, const QString& label, const QStringL
 /** @brief Enables dependants while a checkbox is checked. */
 void depends(QCheckBox* master, const QList<QWidget*>& children)
 {
-    auto update = [master, children]() {
+    auto update = [master, children]()
+    {
         for (QWidget* w : children)
         {
             w->setEnabled(master->isChecked());
@@ -262,8 +263,8 @@ QWidget* c_editor_settings_pages::build_general()
 
     section(v, tr("Mouse Control"));
     m_ctrl_wheel = check(v, tr("Change font size with Ctrl+Mouse Wheel in:"), m_options.ctrl_wheel_zoom);
-    const auto zoom_scope = radios(v, {}, { tr("Active editor"), tr("All editors") }, 0, true,
-                                   settings_ui::k_checkbox_indent);
+    const auto zoom_scope =
+        radios(v, {}, { tr("Active editor"), tr("All editors") }, 0, true, settings_ui::k_checkbox_indent);
     depends(m_ctrl_wheel, { zoom_scope[0], zoom_scope[1] });
     bind(zoom_scope[1], QStringLiteral("zoom_all_editors"));
     {
@@ -339,10 +340,9 @@ QWidget* c_editor_settings_pages::build_general()
 
     section(v, tr("Scrolling"));
     m_smooth = check(v, tr("Enable smooth scrolling"), m_options.smooth_scrolling);
-    const auto caret = radios(v, tr("Caret behavior:"),
-                              { tr("Keep the caret in place, scroll editor canvas"),
-                                tr("Move caret, minimize editor scrolling") },
-                              0, false);
+    const auto caret = radios(
+        v, tr("Caret behavior:"),
+        { tr("Keep the caret in place, scroll editor canvas"), tr("Move caret, minimize editor scrolling") }, 0, false);
     bind(caret[1], QStringLiteral("scroll_move_caret"));
 
     section(v, tr("Rich-Text Copy"));
@@ -375,8 +375,8 @@ QWidget* c_editor_settings_pages::build_general()
     m_keep_caret = check(v, tr("Keep trailing spaces on caret line"), m_options.keep_caret_line_spaces,
                          settings_ui::k_checkbox_indent);
     depends(m_strip_enabled, { m_strip, m_keep_caret });
-    m_remove_blank = check(v, tr("Remove trailing blank lines at the end of saved files"),
-                           m_options.remove_trailing_blank_lines);
+    m_remove_blank =
+        check(v, tr("Remove trailing blank lines at the end of saved files"), m_options.remove_trailing_blank_lines);
     m_ensure_newline = check(v, tr("Ensure every saved file ends with a line break"), m_options.ensure_newline_at_eof);
 
     section(v, tr("Go to Declaration or Usages"));
@@ -422,8 +422,8 @@ QWidget* c_editor_settings_pages::build_appearance()
     }
 
     section(v, tr("Code Structure"));
-    m_hard_wrap_guide = check(v, tr("Show hard wrap and visual guides (configured in Code Style options)"),
-                              m_options.hard_wrap_guide);
+    m_hard_wrap_guide =
+        check(v, tr("Show hard wrap and visual guides (configured in Code Style options)"), m_options.hard_wrap_guide);
     m_line_numbers = new QCheckBox(tr("Show line numbers:"));
     m_line_numbers->setChecked(m_options.line_numbers);
     {
@@ -473,7 +473,8 @@ QWidget* c_editor_settings_pages::build_appearance()
         auto* render = new QCheckBox(tr("Render documentation comments"));
         auto* h = new QHBoxLayout();
         h->addWidget(render);
-        h->addWidget(inline_comment(tr("Also in <a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")));
+        h->addWidget(
+            inline_comment(tr("Also in <a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")));
         h->addStretch();
         v->addLayout(h);
         bind(render, QStringLiteral("render_doc"));
@@ -515,8 +516,8 @@ QWidget* c_editor_settings_pages::build_tabs()
     m_tab_placement = combo({ tr("Top"), tr("Bottom"), tr("Left"), tr("Right"), tr("None") }, m_options.tab_placement);
     row(v, tr("Tab placement:"), m_tab_placement);
     const auto rows = radios(v, tr("Show tabs in:"), { tr("One row, and if tabs don't fit:") }, 0, true);
-    const auto fit = radios(v, {}, { tr("Scroll the tabs panel"), tr("Squeeze tabs") }, 0, false,
-                            settings_ui::k_checkbox_indent);
+    const auto fit =
+        radios(v, {}, { tr("Scroll the tabs panel"), tr("Squeeze tabs") }, 0, false, settings_ui::k_checkbox_indent);
     auto* multi = new QRadioButton(tr("Multiple rows"));
     {
         auto* h = new QHBoxLayout();
@@ -557,12 +558,12 @@ QWidget* c_editor_settings_pages::build_tabs()
     section(v, tr("Closing Policy"));
     m_tab_limit = spin(1, 200, m_options.tab_limit);
     row(v, tr("Tab limit:"), m_tab_limit);
-    const auto exceed = radios(v, tr("When tabs exceed the limit:"), { tr("Close unchanged"), tr("Close unused") }, 1,
-                               false);
+    const auto exceed =
+        radios(v, tr("When tabs exceed the limit:"), { tr("Close unchanged"), tr("Close unused") }, 1, false);
     bind(exceed[0], QStringLiteral("tabs_close_unchanged"));
-    const auto activate = radios(v, tr("When the current tab is closed, activate:"),
-                                 { tr("The tab on the left"), tr("The tab on the right"), tr("Most recently opened tab") },
-                                 0, false);
+    const auto activate =
+        radios(v, tr("When the current tab is closed, activate:"),
+               { tr("The tab on the left"), tr("The tab on the right"), tr("Most recently opened tab") }, 0, false);
     bind(activate[1], QStringLiteral("tabs_activate_right"));
     bind(activate[2], QStringLiteral("tabs_activate_recent"));
 
@@ -640,8 +641,8 @@ QWidget* c_editor_settings_pages::build_font()
         h->addStretch();
         v->addLayout(h);
     }
-    v->addWidget(settings_ui::comment_label(
-        tr("See line height and ligatures also in <a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")));
+    v->addWidget(settings_ui::comment_label(tr("See line height and ligatures also in <a href=\"#\" "
+                                               "style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")));
 
     // Collapsible "Typography Settings".
     auto* toggle = new QToolButton();
@@ -667,10 +668,12 @@ QWidget* c_editor_settings_pages::build_font()
     m_font_bold_weight = bold_weight;
     m_font_fallback = fallback;
     typo->setVisible(false);
-    connect(toggle, &QToolButton::toggled, typo, [toggle, typo](bool on) {
-        typo->setVisible(on);
-        toggle->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
-    });
+    connect(toggle, &QToolButton::toggled, typo,
+            [toggle, typo](bool on)
+            {
+                typo->setVisible(on);
+                toggle->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
+            });
     v->addWidget(toggle);
     v->addWidget(typo);
     v->addStretch();
@@ -685,21 +688,20 @@ QWidget* c_editor_settings_pages::build_font()
     auto* rv = new QVBoxLayout(right);
     rv->setContentsMargins(0, 0, 0, 0);
     m_font_preview = new preview::c_code_preview(preview::e_preview_language::text);
-    m_font_preview->setPlainText(tr(
-        "TS IDE is an Integrated Development Environment (IDE) designed\n"
-        "to maximize productivity. It provides clever code completion,\n"
-        "static code analysis, and refactorings, and lets\n"
-        "you focus on the bright side of software development,\n"
-        "making it an enjoyable experience.\n\n"
-        "Default:\n"
-        "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ\n"
-        " 0123456789 (){}[]\n"
-        " +-*/= .,;:!? #&$%@|^\n\n"
-        "Bold:\n"
-        "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ\n"
-        " 0123456789 (){}[]\n"
-        " +-*/= .,;:!? #&$%@|^\n\n"
-        "<!-- -- != := === >= >- >=> |-> -> <$> </> #[ |||> |= ~@\n"));
+    m_font_preview->setPlainText(tr("TS IDE is an Integrated Development Environment (IDE) designed\n"
+                                    "to maximize productivity. It provides clever code completion,\n"
+                                    "static code analysis, and refactorings, and lets\n"
+                                    "you focus on the bright side of software development,\n"
+                                    "making it an enjoyable experience.\n\n"
+                                    "Default:\n"
+                                    "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ\n"
+                                    " 0123456789 (){}[]\n"
+                                    " +-*/= .,;:!? #&$%@|^\n\n"
+                                    "Bold:\n"
+                                    "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ\n"
+                                    " 0123456789 (){}[]\n"
+                                    " +-*/= .,;:!? #&$%@|^\n\n"
+                                    "<!-- -- != := === >= >- >=> |-> -> <$> </> #[ |||> |= ~@\n"));
     rv->addWidget(m_font_preview, 1);
     auto* hint = settings_ui::comment_label(tr("Enter any text to preview"));
     hint->setContentsMargins(8, 4, 0, 4);

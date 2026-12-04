@@ -9,8 +9,9 @@
 
 #include <QApplication>
 #include <QDialog>
-#include <QScreen>
 #include <QFileInfo>
+#include <QIcon>
+#include <QScreen>
 
 namespace
 {
@@ -81,6 +82,16 @@ int main(int argc, char* argv[])
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("ts-ide"));
+    // The taskbar icon on Wayland comes from the ts-ide.desktop entry matching this app id; the window icon covers
+    // X11 and the dialogs, rendered from the product SVG at the sizes the reference provides (16 to 256 px).
+    QGuiApplication::setDesktopFileName(QStringLiteral("ts-ide"));
+    QIcon app_icon;
+    for (const int size : { 16, 24, 32, 48, 64, 128, 256 })
+    {
+        app_icon.addFile(size <= 16 ? QStringLiteral(":/icons/app_logo.svg") : QStringLiteral(":/icons/ts-ide.svg"),
+                         QSize(size, size));
+    }
+    QApplication::setWindowIcon(app_icon);
     QApplication::setStyle(new ts_ide::c_ide_style()); // Fusion + IntelliJ menu metrics
 
     app.installEventFilter(new c_dialog_screen_fit(&app));
@@ -89,27 +100,8 @@ int main(int argc, char* argv[])
     QApplication::setFont(ts_ide::ui_font());
     ts_ide::apply_custom_ui_font(); // Settings › Appearance › Use custom font
 
-    // Dark Fusion palette as base for everything the style sheet does not cover.
-    const ts_ide::palette_t& pal = ts_ide::get_palette();
-    QPalette palette;
-    palette.setColor(QPalette::Window, pal.window_bg);
-    palette.setColor(QPalette::WindowText, pal.text);
-    palette.setColor(QPalette::Base, pal.island_bg);
-    palette.setColor(QPalette::AlternateBase, pal.window_bg);
-    palette.setColor(QPalette::Text, pal.text);
-    palette.setColor(QPalette::Button, pal.window_bg);
-    palette.setColor(QPalette::ButtonText, pal.text);
-    palette.setColor(QPalette::Highlight, pal.selection);
-    palette.setColor(QPalette::HighlightedText, pal.text);
-    palette.setColor(QPalette::ToolTipBase, pal.menu_bg);
-    palette.setColor(QPalette::ToolTipText, pal.text);
-    palette.setColor(QPalette::PlaceholderText, pal.text_muted);
-    palette.setColor(QPalette::Link, pal.link);
-    palette.setColor(QPalette::Disabled, QPalette::Text, pal.text_disabled);
-    palette.setColor(QPalette::Disabled, QPalette::WindowText, pal.text_disabled);
-    palette.setColor(QPalette::Disabled, QPalette::ButtonText, pal.text_disabled);
-    QApplication::setPalette(palette);
-    app.setStyleSheet(ts_ide::build_style_sheet());
+    // The stored theme sets the palette, the application QPalette and the style sheet.
+    ts_ide::apply_theme(ts_ide::stored_theme(), false);
 
     ts_ide::c_main_window window;
     window.show();

@@ -11,6 +11,8 @@
 #include <QRectF>
 #include <QString>
 
+#include <functional>
+
 namespace ts_ide
 {
 
@@ -37,6 +39,39 @@ public:
      * @return Icon containing a high-DPI pixmap.
      */
     static QIcon make_icon(e_icon icon, const QColor& color = QColor(), int size = 16);
+
+    /**
+     * @brief Renders an icon in a colour of the active palette into a QIcon that follows theme switches.
+     * @param icon Which icon to render.
+     * @param role Palette field the stroke colour is read from.
+     * @param size Logical edge length in pixels.
+     * @return Icon.
+     */
+    static QIcon make_icon(e_icon icon, QColor palette_t::* role, int size = 16);
+
+    /**
+     * @brief Renders an SVG of ":/icons/" into a QIcon that follows theme switches (light variants, tint).
+     * @param name    Resource base name (without ".svg").
+     * @param size    Logical edge length in pixels.
+     * @param opacity Opacity the SVG is drawn with.
+     * @return Icon.
+     */
+    static QIcon svg_icon(const QString& name, int size = 16, qreal opacity = 1.0);
+
+    /**
+     * @brief Wraps a paint function into a QIcon that repaints its pixmaps after every theme switch.
+     * @param paint Draws the icon with the active palette into a rectangle of the logical icon size.
+     * @param size  Logical edge length in pixels.
+     * @return Icon.
+     */
+    static QIcon themed_icon(std::function<void(QPainter&, const QRectF&)> paint, int size = 16);
+
+    /**
+     * @brief Wraps an icon builder into a QIcon that calls it again after every theme switch.
+     * @param build Builds the icon (all modes and sizes) with the active palette.
+     * @return Icon.
+     */
+    static QIcon themed_icon(std::function<QIcon()> build);
 
     /**
      * @brief Picks a file-type icon from a file name.

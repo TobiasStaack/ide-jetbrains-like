@@ -16,13 +16,19 @@ class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
-class QStackedWidget;
+class QScrollArea;
 class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QPushButton;
 
-namespace ts_ide { class c_editor_settings_pages; class c_toolchains_page; class c_cmake_profiles_page; class c_cpp_settings_pages; }
+namespace ts_ide
+{
+class c_editor_settings_pages;
+class c_toolchains_page;
+class c_cmake_profiles_page;
+class c_cpp_settings_pages;
+} // namespace ts_ide
 
 namespace ts_ide
 {
@@ -63,13 +69,13 @@ struct ide_settings_t
  */
 struct settings_page_options_t
 {
-    bool project_level = false;             ///< Shows the "project-level" icon in the tree and the header.
-    QStringList keywords;                   ///< Extra search terms (labels on the page are searched anyway).
-    QString description;                    ///< Description shown on group pages listing this page.
-    std::function<QString()> fingerprint;   ///< Serialised edited state (empty = generic widget scan).
-    std::function<void()> apply;            ///< Persists the page (Apply / OK).
-    std::function<void()> revert;           ///< Discards the edits ("Revert changes").
-    QString apply_group;                    ///< Pages with the same group share one apply call.
+    bool project_level = false;           ///< Shows the "project-level" icon in the tree and the header.
+    QStringList keywords;                 ///< Extra search terms (labels on the page are searched anyway).
+    QString description;                  ///< Description shown on group pages listing this page.
+    std::function<QString()> fingerprint; ///< Serialised edited state (empty = generic widget scan).
+    std::function<void()> apply;          ///< Persists the page (Apply / OK).
+    std::function<void()> revert;         ///< Discards the edits ("Revert changes").
+    QString apply_group;                  ///< Pages with the same group share one apply call.
 };
 
 /**
@@ -93,6 +99,9 @@ public:
      */
     c_settings_dialog(const ide_settings_t& settings, const QString& project_root, QWidget* parent = nullptr);
 
+    /** @brief Deletes the pages that were never shown (they have no parent yet). */
+    ~c_settings_dialog() override;
+
     /**
      * @brief Returns the edited settings.
      * @return Settings as shown in the dialog.
@@ -112,6 +121,16 @@ public:
      * @param options Search keywords, project-level flag and apply / revert hooks.
      */
     void register_page(const QString& path, QWidget* page, const settings_page_options_t& options = {});
+
+    /**
+     * @brief Adds a page that is built on demand: when first shown, when a search needs its text, or in the
+     *        background once the dialog is idle.
+     * @param path    Tree path separated by '|'.
+     * @param build   Creates the page widget (parentless); called once.
+     * @param options Search keywords, project-level flag and apply / revert hooks.
+     */
+    void register_lazy_page(const QString& path, std::function<QWidget*()> build,
+                            const settings_page_options_t& options = {});
 
     /**
      * @brief Forces the modified state of a page whose edits cannot be detected (e.g. a list reordered in place).
@@ -138,15 +157,19 @@ private:
     /** @brief One registered tree node. */
     struct page_t
     {
-        QStringList path;                               ///< Tree path.
-        QWidget* widget = nullptr;                      ///< Page (or generated group page).
-        bool group = false;                             ///< Generated group page.
-        settings_page_options_t options;                ///< Registration options.
-        QTreeWidgetItem* item = nullptr;                ///< Tree node.
-        QString baseline;                               ///< Fingerprint after load / apply.
-        bool forced = false;                            ///< mark_modified() state.
-        bool modified = false;                          ///< Last computed state.
+        QStringList path;                                             ///< Tree path.
+        QWidget* widget = nullptr;                                    ///< Page (or generated group page).
+        bool group = false;                                           ///< Generated group page.
+        settings_page_options_t options;                              ///< Registration options.
+        QTreeWidgetItem* item = nullptr;                              ///< Tree node.
+        QString baseline;                                             ///< Fingerprint after load / apply.
+        bool forced = false;                                          ///< mark_modified() state.
+        bool modified = false;                                        ///< Last computed state.
         std::vector<std::pair<QPointer<QWidget>, QVariant>> snapshot; ///< Generic revert values.
+        QScrollArea* scroll = nullptr;                                ///< Scroll wrapper, created on first show.
+        std::function<QWidget*()> build;                              ///< Pending builder (empty once built).
+        QString highlighted;                                          ///< Search text the page is highlighted for.
+        mutable QString text;                                         ///< Cached search text (null = not read).
     };
 
     /** @return Tree node for a path, creating group nodes as needed. */
@@ -163,6 +186,19 @@ private:
     void refresh_modified();
     /** @brief Shows a tree node's page and updates header / history. */
     void show_item(QTreeWidgetItem* item, bool record_history);
+    /**
+     * @brief Moves a page into its scroll area in the page stack (once, on first show).
+     * @param page Page record.
+     * @return The scroll area wrapping the page.
+     */
+    QScrollArea* attach_page(page_t& page);
+    /**
+     * @brief Builds a lazily registered page and takes its baseline (no-op when built).
+     * @param page Page record.
+     */
+    void ensure_built(page_t& page);
+    /** @brief Builds the next pending lazy page (one per idle tick). */
+    void build_next_pending();
     /** @brief Builds the generated page of a group node. */
     QWidget* group_page(QTreeWidgetItem* item);
     /** @brief Filters the tree and highlights matches on the current page. */
@@ -180,7 +216,8 @@ private:
     std::vector<page_t> m_records;           ///< Registered pages (stable addresses via index).
     QTreeWidget* m_tree = nullptr;           ///< Category tree.
     QLineEdit* m_search = nullptr;           ///< Search field.
-    QStackedWidget* m_pages = nullptr;       ///< Pages.
+    QWidget* m_pages = nullptr;              ///< Page container (all pages in one grid cell).
+    QWidget* m_current_page = nullptr;       ///< Page shown in m_pages.
     QLabel* m_breadcrumb = nullptr;          ///< "Group › Page" title.
     QLabel* m_project_icon = nullptr;        ///< Project-level icon in the header.
     QLabel* m_revert = nullptr;              ///< "Revert changes" link.
@@ -192,13 +229,13 @@ private:
     QString m_search_text;                   ///< Current search text.
 
     c_editor_settings_pages* m_editor = nullptr; ///< Editor group pages.
-    QCheckBox* m_autosave = nullptr;     ///< Autosave toggle.
-    QCheckBox* m_status_bar = nullptr;   ///< Status bar toggle.
-    QCheckBox* m_tool_strips = nullptr;  ///< Tool window bars toggle.
-    QLineEdit* m_build = nullptr;        ///< Build command override.
-    c_toolchains_page* m_toolchains = nullptr;  ///< Build › Toolchains.
-    c_cmake_profiles_page* m_cmake = nullptr;   ///< Build › CMake.
-    c_cpp_settings_pages* m_cpp = nullptr;      ///< C/C++, Custom Build Targets, Debugger pages.
+    QCheckBox* m_autosave = nullptr;             ///< Autosave toggle.
+    QCheckBox* m_status_bar = nullptr;           ///< Status bar toggle.
+    QCheckBox* m_tool_strips = nullptr;          ///< Tool window bars toggle.
+    QLineEdit* m_build = nullptr;                ///< Build command override.
+    c_toolchains_page* m_toolchains = nullptr;   ///< Build › Toolchains.
+    c_cmake_profiles_page* m_cmake = nullptr;    ///< Build › CMake.
+    c_cpp_settings_pages* m_cpp = nullptr;       ///< C/C++, Custom Build Targets, Debugger pages.
 };
 
 } // namespace ts_ide

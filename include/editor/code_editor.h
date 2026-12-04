@@ -21,13 +21,13 @@ namespace ts_ide
  */
 struct diagnostic_t
 {
-    int line = 0;         ///< 0-based start line.
-    int column = 0;       ///< 0-based start column (UTF-16 code units, as in LSP).
-    int end_line = 0;     ///< 0-based end line.
-    int end_column = 0;   ///< 0-based end column.
-    int severity = 1;     ///< 1 error, 2 warning, 3 information, 4 hint (LSP DiagnosticSeverity).
-    QString message;      ///< Text.
-    QString source;       ///< Producer ("clang", "pyright" …).
+    int line = 0;       ///< 0-based start line.
+    int column = 0;     ///< 0-based start column (UTF-16 code units, as in LSP).
+    int end_line = 0;   ///< 0-based end line.
+    int end_column = 0; ///< 0-based end column.
+    int severity = 1;   ///< 1 error, 2 warning, 3 information, 4 hint (LSP DiagnosticSeverity).
+    QString message;    ///< Text.
+    QString source;     ///< Producer ("clang", "pyright" …).
 };
 
 /**
@@ -35,15 +35,14 @@ struct diagnostic_t
  */
 struct text_edit_t
 {
-    int line = 0;         ///< 0-based start line.
-    int column = 0;       ///< 0-based start column.
-    int end_line = 0;     ///< 0-based end line.
-    int end_column = 0;   ///< 0-based end column.
-    QString text;         ///< Replacement text.
+    int line = 0;       ///< 0-based start line.
+    int column = 0;     ///< 0-based start column.
+    int end_line = 0;   ///< 0-based end line.
+    int end_column = 0; ///< 0-based end column.
+    QString text;       ///< Replacement text.
 };
 
 class c_syntax_highlighter;
-
 
 /**
  * @brief QPlainTextEdit specialisation that behaves like IntelliJ's editor component.
@@ -60,11 +59,139 @@ public:
     explicit c_code_editor(QWidget* parent = nullptr);
 
     /**
+     * @brief Safety of an encoding change (the reference EncodingUtil.Magic8).
+     */
+    enum class e_encoding_safety
+    {
+        absolutely,         ///< Nothing changes, neither the text nor the bytes on disk.
+        well_if_you_insist, ///< The change is lossless but changes the text or the bytes on disk.
+        no_way              ///< The change loses or garbles characters.
+    };
+
+    /**
      * @brief Loads a file from disk.
-     * @param path Absolute file path.
+     *
+     * Detects the encoding (a BOM wins, otherwise @p encoding, otherwise the encoding the file was loaded with,
+     * otherwise UTF-8) and the line separator (the first one in the file), and stores the text with "\n" lines.
+     * @param path     Absolute file path.
+     * @param encoding Encoding to load the file in (empty = detect).
      * @return True on success.
      */
-    bool load_file(const QString& path);
+    bool load_file(const QString& path, const QString& encoding = QString());
+
+    /**
+     * @brief Returns the line separator the file is saved with.
+     * @return "\n", "\r\n" or "\r".
+     */
+    QString line_separator() const;
+
+    /**
+     * @brief Changes the line separator and saves the file with it (the reference ConvertTo*LineSeparators actions).
+     * @param separator "\n", "\r\n" or "\r".
+     */
+    void set_line_separator(const QString& separator);
+
+    /**
+     * @brief Returns the encoding the file is loaded and saved in.
+     * @return Encoding name such as "UTF-8".
+     */
+    QString encoding() const;
+
+    /**
+     * @brief Tells whether the file starts with a byte order mark.
+     * @return True if a BOM is written on save.
+     */
+    bool has_bom() const;
+
+    /**
+     * @brief Adds or removes the byte order mark and saves the file (the reference AddBom / RemoveBom actions).
+     * @param bom True to write a BOM.
+     */
+    void set_bom(bool bom);
+
+    /**
+     * @brief Checks whether reloading the file from disk in another encoding is safe (EncodingUtil.isSafeToReloadIn).
+     * @param encoding Encoding name.
+     * @return Safety.
+     */
+    e_encoding_safety safe_to_reload_in(const QString& encoding) const;
+
+    /**
+     * @brief Checks whether saving the text in another encoding is safe (EncodingUtil.isSafeToConvertTo).
+     * @param encoding Encoding name.
+     * @return Safety.
+     */
+    e_encoding_safety safe_to_convert_to(const QString& encoding) const;
+
+    /**
+     * @brief Reloads the file from disk in another encoding, discarding unsaved changes.
+     * @param encoding Encoding name.
+     * @return True on success.
+     */
+    bool reload_in_encoding(const QString& encoding);
+
+    /**
+     * @brief Keeps the text and saves the file in another encoding.
+     * @param encoding Encoding name.
+     * @return True on success.
+     */
+    bool convert_to_encoding(const QString& encoding);
+
+    /**
+     * @brief Returns the effective indent of this editor (detected or from the code style).
+     * @return True if indenting with tab characters.
+     */
+    bool indent_uses_tabs() const;
+
+    /**
+     * @brief Returns the effective indent size of this editor.
+     * @return Number of columns of one indent step.
+     */
+    int indent_size() const;
+
+    /**
+     * @brief Tells whether the effective indent was detected from the file and differs from the code style.
+     * @return True if detected (the reference "Detected" hint).
+     */
+    bool indent_detected() const;
+
+    /**
+     * @brief Tells whether detected indents were rejected for this file and can be applied again.
+     * @return True if discarded options are stored.
+     */
+    bool indent_discarded() const;
+
+    /**
+     * @brief Returns the discarded detected indent as status bar text ("2 spaces", "Tab").
+     * @return Text (empty if nothing was discarded).
+     */
+    QString discarded_indent_info() const;
+
+    /**
+     * @brief Returns one indent step as text.
+     * @return Spaces or a tab.
+     */
+    QString indent_unit() const;
+
+    /**
+     * @brief Detects the indent from the text if "Detect and use existing file indents" is enabled.
+     */
+    void detect_indent();
+
+    /**
+     * @brief Uses the code style indent for this file (the reference "Indent New Lines with ..." action).
+     */
+    void reject_detected_indent();
+
+    /**
+     * @brief Uses the discarded detected indent again (the reference "Indent New Lines with ... detected" action).
+     */
+    void apply_discarded_indent();
+
+    /**
+     * @brief Reindents the file with the code style indent and stops using the detected one.
+     */
+    void reindent_with_code_style();
 
     /**
      * @brief Writes the current text back to disk.
@@ -183,6 +310,9 @@ public:
      */
     void set_diagnostics(const std::vector<diagnostic_t>& diagnostics);
 
+    /** @return Highlighted usages (document positions start, end), shown as error stripe marks. */
+    const QList<QPair<int, int>>& usage_highlights() const;
+
     /** @return Diagnostics currently shown. */
     const std::vector<diagnostic_t>& diagnostics() const;
 
@@ -276,6 +406,9 @@ signals:
 
     /** @brief The action link of the editor banner ("Fix...") was clicked. */
     void banner_action_clicked();
+
+    /** @brief The line separator, encoding, BOM or effective indent changed. */
+    void file_format_changed();
 
 public:
     /**
@@ -419,6 +552,13 @@ private:
     int m_drop_saved_cursor_width = 2;             ///< Real caret width, restored when the drag ends.
     bool m_drop_caret_on = true;                   ///< Blink phase of the drop caret.
     QTimer* m_drop_blink_timer = nullptr;          ///< Blink timer of the drop caret.
+    QString m_line_separator = QStringLiteral("\n"); ///< Line separator written on save.
+    QString m_encoding = QStringLiteral("UTF-8");    ///< Encoding the file is read and written in.
+    bool m_bom = false;                              ///< True if the file starts with a byte order mark.
+    bool m_indent_detected = false;                  ///< True while a detected indent overrides the code style.
+    bool m_indent_tabs = false;                      ///< Detected indent uses tabs.
+    int m_indent_size = 4;                           ///< Detected indent size.
+    bool m_indent_discarded = false;                 ///< True if the user rejected the detected indent.
 };
 
 } // namespace ts_ide

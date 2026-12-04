@@ -6,6 +6,8 @@
 
 #include "core/menu_model.h"
 #include "dialogs/settings_dialog.h"
+#include "editor/code_formatter.h"
+#include "editor/reformat_options.h"
 #include "run/run_configuration.h"
 #include "run/run_service.h"
 
@@ -327,6 +329,30 @@ private:
      * @param id Action id ("tree.*").
      */
     void handle_tree_action(const QString& id);
+    /**
+     * @brief "Reformat Code" in the editor (the reference's FileInEditorProcessor): formats with the given options
+     *        and shows the "Formatted N lines" hint with its "Show the Reformat dialog" link.
+     * @param editor  Editor.
+     * @param options Run options.
+     */
+    void reformat_in_editor(c_code_editor* editor, const layout_code_options_t& options);
+    /** @brief Shows "Reformat File: <name>" for the current editor and runs it (Ctrl+Alt+Shift+L). */
+    void show_reformat_file_dialog();
+    /**
+     * @brief "Reformat Code" on the Project tree selection: the "Reformat Files" dialog for a file, the
+     *        directory dialog for a directory, then formats every matching file.
+     * @param path Selected file or directory.
+     */
+    void reformat_from_tree(const QString& path);
+    /**
+     * @brief Computes the lines of a file changed since the last revision.
+     * @param path       Absolute file path.
+     * @param text       Current text.
+     * @param tracked    Receives whether the file is tracked by VCS.
+     * @return Changed ranges (empty if unchanged; all lines for a file added since the last revision).
+     */
+    std::vector<line_range_t> vcs_changed_lines(const QString& path, const QString& text, bool* tracked) const;
+
     /**
      * @brief Executes an editor action.
      * @param id Action id ("edit.*", "code.*").

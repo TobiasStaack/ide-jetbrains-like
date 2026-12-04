@@ -171,6 +171,29 @@ public:
     void diff(const QString& file, std::function<void(const QString&)> handler);
 
     /**
+     * @brief Reads the committed (HEAD) content of a file synchronously.
+     * @param file Absolute path of the file.
+     * @param text Receives the content at HEAD.
+     * @return True if the file exists at HEAD.
+     */
+    bool head_text(const QString& file, QString& text) const;
+
+    /**
+     * @brief Returns whether a file lies in the repository and is tracked (neither untracked nor ignored).
+     * @param file Absolute path of the file.
+     * @return True for a tracked file.
+     */
+    bool is_tracked(const QString& file) const;
+
+    /**
+     * @brief Returns whether a file or any file below a directory has uncommitted changes (untracked files do not
+     *        count, like the reference's change list).
+     * @param path Absolute path of a file or directory.
+     * @return True if there are changes.
+     */
+    bool has_changes(const QString& path) const;
+
+    /**
      * @brief Clones a repository (static helper usable without a project).
      * @param url       Repository URL.
      * @param directory Target directory.

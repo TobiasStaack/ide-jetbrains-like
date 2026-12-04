@@ -8,6 +8,9 @@
 
 #include <QPlainTextEdit>
 
+class QLabel;
+
+#include <functional>
 #include <vector>
 
 class QMimeData;
@@ -295,6 +298,28 @@ public:
      * @return Formatter result (tool used, error).
      */
     format_result_t reformat();
+    /**
+     * @brief Reformats the file with the options of the Reformat File dialog (one undoable step, keeps the caret
+     *        line).
+     * @param request       Line ranges and options.
+     * @param changed_lines Receives the number of changed lines (may be null).
+     * @return Formatter result (tools used, error).
+     */
+    format_result_t reformat(const format_request_t& request, int* changed_lines = nullptr);
+    /**
+     * @brief Returns the lines touched by the selection (a selection ending at a line start excludes that line).
+     * @return Range, or an empty vector without a selection.
+     */
+    std::vector<line_range_t> selected_lines() const;
+    /**
+     * @brief Shows an information hint below the caret (or at the bottom of the visible area when the caret is
+     *        scrolled out), hidden by any key, text change or scrolling, like the reference's editor hints.
+     * @param html    Rich text; its links call on_link.
+     * @param on_link Called when a link is clicked.
+     */
+    void show_information_hint(const QString& html, const std::function<void()>& on_link);
+    /** @brief Hides the information hint. */
+    void hide_information_hint();
     /** @brief Expands the selection to the current word, then the line, then everything. */
     void extend_selection();
     /**
@@ -548,6 +573,7 @@ private:
     QWidget* m_inspection = nullptr;               ///< Top-right inspection widget (✓ or error / warning counts).
     QPoint m_hover_pos;                            ///< Last mouse position (viewport).
     QWidget* m_banner = nullptr;                   ///< Notification banner above the text (lazy).
+    QLabel* m_hint = nullptr;                      ///< Information hint after Reformat Code (lazy).
     int m_drop_position = -1;                      ///< Document position of the drop caret (-1 = no drag).
     int m_drop_saved_cursor_width = 2;             ///< Real caret width, restored when the drag ends.
     bool m_drop_caret_on = true;                   ///< Blink phase of the drop caret.

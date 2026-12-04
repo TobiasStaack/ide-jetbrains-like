@@ -11,6 +11,7 @@
 #include "core/menu_factory.h"
 #include "core/user_prefs.h"
 #include "dialogs/new_cpp_dialogs.h"
+#include "dialogs/reformat_dialogs.h"
 #include "editor/code_editor.h"
 #include "editor/code_formatter.h"
 #include "editor/editor_area.h"
@@ -57,8 +58,10 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -2553,95 +2556,316 @@ void c_ide_view::handle_tree_action(const QString& id)
     }
     else if (id == QLatin1String("tree.reformat"))
     {
-        // Reformat one file or every source file below a directory (open editors are reformatted in place).
-        QStringList files;
-        if (info.isFile())
-        {
-            files << path;
-        }
-        else
-        {
-            QStringList pending = { path };
-            static const QStringList skipped = { QStringLiteral(".git"),         QStringLiteral("build"),
-                                                 QStringLiteral("node_modules"), QStringLiteral("target"),
-                                                 QStringLiteral(".venv"),        QStringLiteral("venv"),
-                                                 QStringLiteral("dist"),         QStringLiteral(".idea"),
-                                                 QStringLiteral("builddir") };
-            while (!pending.isEmpty())
-            {
-                for (const QFileInfo& child :
-                     QDir(pending.takeLast()).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden))
-                {
-                    if (child.isDir() && !child.isSymLink() && !skipped.contains(child.fileName()))
-                    {
-                        pending << child.absoluteFilePath();
-                    }
-                    else if (child.isFile() &&
-                             c_syntax_highlighter::detect_language(child.fileName()) != e_language::plain)
-                    {
-                        files << child.absoluteFilePath();
-                    }
-                }
-            }
-        }
-        int changed = 0;
-        int failed = 0;
-        QString tools;
-        for (const QString& file : files)
-        {
-            c_code_editor* open_editor = nullptr;
-            for (c_code_editor* editor : m_editors->editors())
-            {
-                if (editor->file_path() == file)
-                {
-                    open_editor = editor;
-                }
-            }
-            format_result_t result;
-            if (open_editor)
-            {
-                const QString before = open_editor->toPlainText();
-                result = open_editor->reformat();
-                if (result.ok && open_editor->toPlainText() != before)
-                {
-                    ++changed;
-                }
-            }
-            else
-            {
-                QFile original(file);
-                const QByteArray before = original.open(QIODevice::ReadOnly) ? original.readAll() : QByteArray();
-                original.close();
-                result = c_code_formatter::format_file(file);
-                if (result.ok && result.text.toUtf8() != before)
-                {
-                    ++changed;
-                }
-            }
-            if (!result.ok)
-            {
-                ++failed;
-                notify(QFileInfo(file).fileName() + QStringLiteral(": ") + result.error, true);
-            }
-            else if (!tools.contains(result.tool.section(QLatin1Char(' '), 0, 0)))
-            {
-                tools +=
-                    (tools.isEmpty() ? QString() : QStringLiteral(", ")) + result.tool.section(QLatin1Char(' '), 0, 0);
-            }
-        }
-        notify(tr("Reformatted %1 of %2 file(s) (%3)%4")
-                   .arg(changed)
-                   .arg(files.size())
-                   .arg(tools)
-                   .arg(failed ? tr(", %1 failed").arg(failed) : QString()),
-               failed > 0);
-        m_git->refresh();
+        reformat_from_tree(path);
     }
     else if (id == QLatin1String("tree.git_add"))
     {
         m_git->run({ QStringLiteral("add"), QStringLiteral("--"), QDir(m_root).relativeFilePath(path) },
                    [this](int, const QString&) { m_git->refresh(); });
     }
+}
+
+std::vector<line_range_t> c_ide_view::vcs_changed_lines(const QString& path, const QString& text, bool* tracked) const
+{
+    const bool is_tracked = !path.isEmpty() && m_git->is_tracked(path);
+    if (tracked)
+    {
+        *tracked = is_tracked;
+    }
+    if (!is_tracked)
+    {
+        return {};
+    }
+    QString base;
+    if (!m_git->head_text(path, base))
+    {
+        // Added since the last revision: every line is a change.
+        const int lines = static_cast<int>(text.count(QLatin1Char('\n')));
+        return { { 0, lines } };
+    }
+    return c_code_formatter::changed_ranges(base, text);
+}
+
+void c_ide_view::reformat_in_editor(c_code_editor* editor, const layout_code_options_t& options)
+{
+    const bool selected_text = options.range == e_text_range_type::selected_text;
+    const bool changes_only = options.range == e_text_range_type::vcs_changed_text;
+    format_request_t request;
+    request.optimize_imports = options.optimize_imports && !selected_text;
+    request.do_not_keep_line_breaks = options.do_not_keep_line_breaks;
+    request.code_cleanup = options.code_cleanup;
+    bool no_changes_detected = false;
+    if (selected_text)
+    {
+        request.lines = editor->selected_lines();
+    }
+    else if (changes_only)
+    {
+        request.lines = vcs_changed_lines(editor->file_path(), editor->toPlainText(), nullptr);
+        no_changes_detected = request.lines.empty();
+    }
+
+    int changed = 0;
+    format_result_t result;
+    result.ok = true;
+    if (!no_changes_detected)
+    {
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        result = editor->reformat(request, &changed);
+        QApplication::restoreOverrideCursor();
+    }
+    if (!result.ok)
+    {
+        notify(tr("Reformat failed — %1").arg(result.error), true);
+        return;
+    }
+    if (!result.tool.isEmpty())
+    {
+        m_status->show_message(tr("Code reformatted with %1").arg(result.tool));
+    }
+
+    // FileInEditorProcessor: no hint after formatting a selection.
+    if (selected_text)
+    {
+        return;
+    }
+    QString message;
+    if (changed == 0 && !no_changes_detected)
+    {
+        message = changes_only
+                      ? tr("No lines were changed: changes since the last revision are already properly formatted")
+                      : tr("No lines changed: content is already properly formatted");
+    }
+    else if (changed > 0)
+    {
+        message = (changed == 1 ? tr("Formatted %1 line") : tr("Formatted %1 lines")).arg(changed);
+        if (changes_only)
+        {
+            message += tr(" in changes since the last revision");
+        }
+    }
+    else
+    {
+        message = tr("No lines were changed: no changes since the last revision");
+    }
+    const QString shortcut =
+        keymap::shortcuts(QStringLiteral("code.reformat_dialog"), QStringLiteral("Ctrl+Alt+Shift+L")).value(0);
+    const QString html =
+        QStringLiteral("<html>%1<br><span style=\"color:#808080\"><a href=\"\" style=\"color:%2; text-decoration:none\">"
+                       "%3</a>%4%5</span></html>")
+            .arg(message.toHtmlEscaped(), get_palette().link.name(), tr("Show"), tr(" the Reformat dialog: "),
+                 shortcut.toHtmlEscaped());
+    QPointer<c_code_editor> target(editor);
+    editor->show_information_hint(html,
+                                  [this, target]()
+                                  {
+                                      if (target)
+                                      {
+                                          target->setFocus();
+                                          show_reformat_file_dialog();
+                                      }
+                                  });
+}
+
+void c_ide_view::show_reformat_file_dialog()
+{
+    c_code_editor* editor = m_editors->current_editor();
+    if (!editor)
+    {
+        return;
+    }
+    const QString path = editor->file_path();
+    c_layout_code_dialog::file_state_t state;
+    state.file_path = path.isEmpty() ? QStringLiteral("untitled.txt") : path;
+    state.text_selected = editor->textCursor().hasSelection();
+    bool tracked = false;
+    state.has_changes = !vcs_changed_lines(path, editor->toPlainText(), &tracked).empty();
+    state.under_vcs = tracked;
+    state.can_optimize = c_code_formatter::can_optimize_imports(state.file_path);
+    state.can_rearrange = c_code_formatter::can_rearrange(state.file_path);
+    state.can_cleanup = c_code_formatter::can_cleanup(state.file_path);
+    state.keeps_line_breaks = c_code_formatter::keeps_line_breaks(state.file_path);
+    c_layout_code_dialog dialog(state, window());
+    if (dialog.exec() == QDialog::Accepted)
+    {
+        reformat_in_editor(editor, dialog.run_options());
+    }
+}
+
+void c_ide_view::reformat_from_tree(const QString& path)
+{
+    const QFileInfo info(path);
+    layout_code_options_t options;
+    QStringList files;
+    if (info.isFile())
+    {
+        // ReformatCodeAction on files: the "Reformat Files" confirmation.
+        c_reformat_files_dialog dialog(m_git->has_changes(path), c_code_formatter::can_optimize_imports(path),
+                                       c_code_formatter::can_rearrange(path), window());
+        if (dialog.exec() != QDialog::Accepted)
+        {
+            return;
+        }
+        options = dialog.run_options();
+        files << path;
+    }
+    else
+    {
+        static const QStringList skipped = { QStringLiteral(".git"),         QStringLiteral("build"),
+                                             QStringLiteral("node_modules"), QStringLiteral("target"),
+                                             QStringLiteral(".venv"),        QStringLiteral("venv"),
+                                             QStringLiteral("dist"),         QStringLiteral(".idea"),
+                                             QStringLiteral("builddir") };
+        const bool has_subdirs =
+            !QDir(path).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden).isEmpty();
+        c_layout_directory_dialog dialog(tr("Directory '%1'").arg(QDir::toNativeSeparators(path)), true, has_subdirs,
+                                         m_git->has_changes(path), false, window());
+        if (dialog.exec() != QDialog::Accepted)
+        {
+            return;
+        }
+        options = dialog.run_options();
+        const QString mask = dialog.file_mask();
+        const QString scope = dialog.search_scope();
+        const QStringList scopes = c_layout_directory_dialog::scope_names();
+        QStringList open_files;
+        for (c_code_editor* editor : m_editors->editors())
+        {
+            open_files << editor->file_path();
+        }
+        static const QRegularExpression test_dir(QStringLiteral("(^|/)(test|tests|testing|unittests?)(/|$)"),
+                                                 QRegularExpression::CaseInsensitiveOption);
+        const auto in_scope = [&](const QString& file)
+        {
+            const QString rel = QDir(m_root).relativeFilePath(file);
+            if (scope == scopes.value(1))
+            {
+                return !test_dir.match(QFileInfo(rel).path()).hasMatch();
+            }
+            if (scope == scopes.value(2))
+            {
+                return test_dir.match(QFileInfo(rel).path()).hasMatch();
+            }
+            if (scope == scopes.value(3))
+            {
+                return open_files.contains(file);
+            }
+            if (scope == scopes.value(4))
+            {
+                return m_git->has_changes(file);
+            }
+            return true;
+        };
+        QStringList pending = { path };
+        while (!pending.isEmpty())
+        {
+            for (const QFileInfo& child :
+                 QDir(pending.takeLast()).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden))
+            {
+                if (child.isDir() && !child.isSymLink() && !skipped.contains(child.fileName()))
+                {
+                    if (dialog.include_subdirectories())
+                    {
+                        pending << child.absoluteFilePath();
+                    }
+                }
+                else if (child.isFile() &&
+                         c_syntax_highlighter::detect_language(child.fileName()) != e_language::plain &&
+                         (mask.isEmpty() || c_layout_directory_dialog::matches_mask(mask, child.fileName())) &&
+                         in_scope(child.absoluteFilePath()))
+                {
+                    files << child.absoluteFilePath();
+                }
+            }
+        }
+    }
+
+    const bool changes_only = options.range == e_text_range_type::vcs_changed_text;
+    int changed = 0;
+    int failed = 0;
+    int processed = 0;
+    QString tools;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    for (const QString& file : files)
+    {
+        c_code_editor* open_editor = nullptr;
+        for (c_code_editor* editor : m_editors->editors())
+        {
+            if (editor->file_path() == file)
+            {
+                open_editor = editor;
+            }
+        }
+        format_request_t request;
+        request.optimize_imports = options.optimize_imports;
+        request.code_cleanup = options.code_cleanup;
+        QString before;
+        if (open_editor)
+        {
+            before = open_editor->toPlainText();
+        }
+        else
+        {
+            QFile original(file);
+            before = original.open(QIODevice::ReadOnly) ? QString::fromUtf8(original.readAll()) : QString();
+        }
+        if (changes_only)
+        {
+            // ReformatCodeProcessor with processChangedText: unchanged files are skipped.
+            request.lines = vcs_changed_lines(file, before, nullptr);
+            if (request.lines.empty())
+            {
+                continue;
+            }
+        }
+        ++processed;
+        format_result_t result;
+        int lines = 0;
+        if (open_editor)
+        {
+            result = open_editor->reformat(request, &lines);
+        }
+        else
+        {
+            result = c_code_formatter::format(file, before, request);
+            if (result.ok && result.text != before)
+            {
+                QSaveFile out(file);
+                if (out.open(QIODevice::WriteOnly) && out.write(result.text.toUtf8()) >= 0 && out.commit())
+                {
+                    lines = 1;
+                }
+                else
+                {
+                    result.ok = false;
+                    result.error = tr("Cannot write %1").arg(file);
+                }
+            }
+        }
+        if (!result.ok)
+        {
+            ++failed;
+            notify(QFileInfo(file).fileName() + QStringLiteral(": ") + result.error, true);
+            continue;
+        }
+        if (lines > 0)
+        {
+            ++changed;
+        }
+        const QString tool = result.tool.section(QLatin1Char(' '), 0, 0).remove(QLatin1Char(','));
+        if (!tools.split(QStringLiteral(", ")).contains(tool))
+        {
+            tools += (tools.isEmpty() ? QString() : QStringLiteral(", ")) + tool;
+        }
+    }
+    QApplication::restoreOverrideCursor();
+    notify(tr("Reformatted %1 of %2 file(s) (%3)%4")
+               .arg(changed)
+               .arg(processed)
+               .arg(tools)
+               .arg(failed ? tr(", %1 failed").arg(failed) : QString()),
+           failed > 0);
+    m_git->refresh();
 }
 
 bool c_ide_view::handle_editor_action(const QString& id)
@@ -2737,15 +2961,27 @@ bool c_ide_view::handle_editor_action(const QString& id)
     }
     else if (id == QLatin1String("code.reformat"))
     {
-        const format_result_t result = editor->reformat();
-        if (result.ok)
+        // The reference's ReformatCodeAction: the last-run scope and options, the selection if there is one.
+        layout_code_options_t options = last_run_reformat_options::last_run_options(
+            language_display_name(editor->file_path()));
+        if (editor->textCursor().hasSelection())
         {
-            m_status->show_message(tr("Code reformatted with %1").arg(result.tool));
+            options.range = e_text_range_type::selected_text;
         }
-        else
+        else if (options.range == e_text_range_type::vcs_changed_text)
         {
-            notify(tr("Reformat failed — %1").arg(result.error), true);
+            bool tracked = false;
+            vcs_changed_lines(editor->file_path(), editor->toPlainText(), &tracked);
+            if (!tracked)
+            {
+                options.range = e_text_range_type::whole_file;
+            }
         }
+        reformat_in_editor(editor, options);
+    }
+    else if (id == QLatin1String("code.reformat_dialog"))
+    {
+        show_reformat_file_dialog();
     }
     else if (id == QLatin1String("code.auto_indent"))
     {
@@ -2867,6 +3103,12 @@ bool c_ide_view::handle_action(const QString& id)
     if (id.startsWith(QLatin1String("tree.")))
     {
         handle_tree_action(id);
+        return true;
+    }
+    if (id == QLatin1String("code.reformat") && m_tree && m_tree->hasFocus())
+    {
+        // Ctrl+Alt+L in the Project tree reformats the selection there, as the reference's ReformatCodeAction.
+        handle_tree_action(QStringLiteral("tree.reformat"));
         return true;
     }
     if (handle_editor_action(id))

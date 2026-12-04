@@ -24,8 +24,8 @@ namespace ts_ide
 namespace
 {
 
-const QStringList k_source_suffixes = { QStringLiteral("cpp"), QStringLiteral("cc"),  QStringLiteral("cxx"),
-                                        QStringLiteral("c++"), QStringLiteral("c"),   QStringLiteral("m"),
+const QStringList k_source_suffixes = { QStringLiteral("cpp"), QStringLiteral("cc"), QStringLiteral("cxx"),
+                                        QStringLiteral("c++"), QStringLiteral("c"),  QStringLiteral("m"),
                                         QStringLiteral("mm"),  QStringLiteral("cu") };
 const QStringList k_header_suffixes = { QStringLiteral("h"),   QStringLiteral("hpp"), QStringLiteral("hh"),
                                         QStringLiteral("hxx"), QStringLiteral("h++"), QStringLiteral("inl"),
@@ -67,8 +67,8 @@ struct class_range_t
  */
 class_range_t find_class(const QString& text, int position)
 {
-    static const QRegularExpression head(
-        QStringLiteral(R"((?:^|[\s;}])(?:class|struct)\s+(?:alignas\s*\([^)]*\)\s*)?(?:\[\[[^\]]*\]\]\s*)?(\w+)\s*(?:final\s*)?(?::[^{;]*)?$)"));
+    static const QRegularExpression head(QStringLiteral(
+        R"((?:^|[\s;}])(?:class|struct)\s+(?:alignas\s*\([^)]*\)\s*)?(?:\[\[[^\]]*\]\]\s*)?(\w+)\s*(?:final\s*)?(?::[^{;]*)?$)"));
     struct frame_t
     {
         QString name;
@@ -185,10 +185,10 @@ class_range_t find_class(const QString& text, int position)
  */
 std::vector<member_t> class_members(const QString& text, const class_range_t& range)
 {
-    static const QRegularExpression decl(
-        QStringLiteral(R"(^\s*(?:mutable\s+)?([\w:<>,\s\*&\[\]]+?[\s\*&>])(\w+)\s*(?:\[[^\]]*\])?\s*(?:=[^;]*|\{[^;]*\})?$)"));
-    static const QRegularExpression skip(
-        QStringLiteral(R"(^\s*(?:using|typedef|friend|static|return|template|enum|class|struct|public|private|protected|virtual|explicit|inline|constexpr\s+static)\b)"));
+    static const QRegularExpression decl(QStringLiteral(
+        R"(^\s*(?:mutable\s+)?([\w:<>,\s\*&\[\]]+?[\s\*&>])(\w+)\s*(?:\[[^\]]*\])?\s*(?:=[^;]*|\{[^;]*\})?$)"));
+    static const QRegularExpression skip(QStringLiteral(
+        R"(^\s*(?:using|typedef|friend|static|return|template|enum|class|struct|public|private|protected|virtual|explicit|inline|constexpr\s+static)\b)"));
     std::vector<member_t> members;
     int depth = 0;
     int start = range.open + 1;
@@ -216,8 +216,8 @@ std::vector<member_t> class_members(const QString& text, const class_range_t& ra
         {
             QString statement = text.mid(start, i - start);
             statement.remove(QRegularExpression(QStringLiteral(R"(//[^\n]*)")));
-            statement.remove(QRegularExpression(QStringLiteral(R"(/\*.*?\*/)"),
-                                                QRegularExpression::DotMatchesEverythingOption));
+            statement.remove(
+                QRegularExpression(QStringLiteral(R"(/\*.*?\*/)"), QRegularExpression::DotMatchesEverythingOption));
             statement = statement.simplified();
             start = i + 1;
             if (statement.isEmpty() || statement.contains(QLatin1Char('(')) || skip.match(statement).hasMatch())
@@ -297,7 +297,8 @@ void insert_block(c_code_editor* editor, const QStringList& lines)
 {
     QTextCursor cursor = editor->textCursor();
     const QString line = cursor.block().text();
-    QString indent = line.left(static_cast<int>(line.size() - QString(line).remove(QRegularExpression(QStringLiteral("^\\s+"))).size()));
+    QString indent = line.left(
+        static_cast<int>(line.size() - QString(line).remove(QRegularExpression(QStringLiteral("^\\s+"))).size()));
     if (indent.isEmpty())
     {
         indent = QStringLiteral("    ");
@@ -372,9 +373,10 @@ QString cpp_counterpart_file(const QString& path, const QString& project_root)
             {
                 for (const QString& suffix : wanted)
                 {
-                    const QString candidate = QDir(project_root).filePath(
-                        root + (rest.isEmpty() ? QString() : QLatin1Char('/') + rest) + QLatin1Char('/') + base +
-                        QLatin1Char('.') + suffix);
+                    const QString candidate =
+                        QDir(project_root)
+                            .filePath(root + (rest.isEmpty() ? QString() : QLatin1Char('/') + rest) + QLatin1Char('/') +
+                                      base + QLatin1Char('.') + suffix);
                     if (QFileInfo::exists(candidate))
                     {
                         return candidate;
@@ -497,9 +499,9 @@ bool cpp_assembly_command(const QString& path, const QString& build_dir, const Q
                 continue;
             }
             if (a == QLatin1String("-c") || a == QLatin1String("/c") || a == QLatin1String("-MD") ||
-                a == QLatin1String("-MMD") || a.startsWith(QLatin1String("/Fo")) || a.startsWith(QLatin1String("-Fo")) ||
-                a.startsWith(QLatin1String("/Fd")) || a.startsWith(QLatin1String("/FS")) ||
-                a.startsWith(QLatin1String("/showIncludes")))
+                a == QLatin1String("-MMD") || a.startsWith(QLatin1String("/Fo")) ||
+                a.startsWith(QLatin1String("-Fo")) || a.startsWith(QLatin1String("/Fd")) ||
+                a.startsWith(QLatin1String("/FS")) || a.startsWith(QLatin1String("/showIncludes")))
             {
                 continue;
             }
@@ -508,7 +510,8 @@ bool cpp_assembly_command(const QString& path, const QString& build_dir, const Q
         if (msvc)
         {
             const QString object = output + QStringLiteral(".obj");
-            cleaned << QStringLiteral("/c") << QStringLiteral("/FAs") << QStringLiteral("/Fa") + QDir::toNativeSeparators(output)
+            cleaned << QStringLiteral("/c") << QStringLiteral("/FAs")
+                    << QStringLiteral("/Fa") + QDir::toNativeSeparators(output)
                     << QStringLiteral("/Fo") + QDir::toNativeSeparators(object);
         }
         else
@@ -550,7 +553,8 @@ void cpp_document(c_code_editor* editor)
         }
     }
     const QString line = block.text();
-    const QString indent = line.left(static_cast<int>(line.size() - QString(line).remove(QRegularExpression(QStringLiteral("^\\s+"))).size()));
+    const QString indent = line.left(
+        static_cast<int>(line.size() - QString(line).remove(QRegularExpression(QStringLiteral("^\\s+"))).size()));
     const cpp_codegen_t codegen = cpp_codegen_t::load();
     const QChar tag = codegen.tag_prefix.startsWith(QLatin1Char('\\')) ? QLatin1Char('\\') : QLatin1Char('@');
     const bool line_style = codegen.comment_style.startsWith(QLatin1String("//"));
@@ -623,8 +627,8 @@ void cpp_document(c_code_editor* editor)
         const QString head = declaration.left(open).simplified();
         const QString name = head.section(QLatin1Char(' '), -1);
         const QString return_type = head.left(head.size() - name.size()).trimmed();
-        static const QRegularExpression specifiers(
-            QStringLiteral(R"(\b(?:static|inline|virtual|explicit|constexpr|consteval|friend|extern|\[\[nodiscard\]\])\b)"));
+        static const QRegularExpression specifiers(QStringLiteral(
+            R"(\b(?:static|inline|virtual|explicit|constexpr|consteval|friend|extern|\[\[nodiscard\]\])\b)"));
         QString type = return_type;
         type.remove(specifiers);
         type = type.simplified();
@@ -700,7 +704,7 @@ bool cpp_generate(c_code_editor* editor, e_cpp_generate kind, QString& error)
                   : body == 1 ? QStringLiteral("~%1() {}").arg(cls)
                               : QStringLiteral("~%1();").arg(cls));
     }
-        break;
+    break;
     case e_cpp_generate::copy_move:
         lines << QStringLiteral("%1(const %1& other) = default;").arg(cls)
               << QStringLiteral("%1(%1&& other) noexcept = default;").arg(cls)
@@ -719,9 +723,9 @@ bool cpp_generate(c_code_editor* editor, e_cpp_generate kind, QString& error)
         {
             const QString property = property_name(m.name);
             const QString getter = accessor_name(codegen.getter_prefix, property, codegen.snake_case_accessors);
-            const QString p = accessor_name(codegen.setter_prefix.isEmpty() ? QStringLiteral("set")
-                                                                            : codegen.setter_prefix,
-                                            property, codegen.snake_case_accessors);
+            const QString p =
+                accessor_name(codegen.setter_prefix.isEmpty() ? QStringLiteral("set") : codegen.setter_prefix, property,
+                              codegen.snake_case_accessors);
             const bool trivial = is_trivial_type(m.type);
             lines << (trivial ? QStringLiteral("[[nodiscard]] %1 %2() const").arg(m.type, getter)
                               : QStringLiteral("[[nodiscard]] const %1& %2() const").arg(m.type, getter))
@@ -743,8 +747,8 @@ bool cpp_generate(c_code_editor* editor, e_cpp_generate kind, QString& error)
             cmp << QStringLiteral("%1 == other.%1").arg(m.name);
         }
         lines << QStringLiteral("bool operator==(const %1& other) const").arg(cls) << QStringLiteral("{")
-              << QStringLiteral("    return %1;").arg(cmp.isEmpty() ? QStringLiteral("true")
-                                                                    : cmp.join(QStringLiteral("\n        && ")))
+              << QStringLiteral("    return %1;")
+                     .arg(cmp.isEmpty() ? QStringLiteral("true") : cmp.join(QStringLiteral("\n        && ")))
               << QStringLiteral("}") << QString() << QStringLiteral("bool operator!=(const %1& other) const").arg(cls)
               << QStringLiteral("{") << QStringLiteral("    return !(*this == other);") << QStringLiteral("}");
         break;
@@ -773,14 +777,16 @@ bool cpp_generate(c_code_editor* editor, e_cpp_generate kind, QString& error)
         bool first = true;
         for (const member_t& m : members)
         {
-            parts << QStringLiteral("<< \"%1%2: \" << obj.%3").arg(first ? QString() : QStringLiteral(" "), m.name, m.name);
+            parts << QStringLiteral("<< \"%1%2: \" << obj.%3")
+                         .arg(first ? QString() : QStringLiteral(" "), m.name, m.name);
             first = false;
         }
         lines << QStringLiteral("friend std::ostream& operator<<(std::ostream& os, const %1& obj)").arg(cls)
               << QStringLiteral("{")
-              << QStringLiteral("    return os%1;").arg(parts.isEmpty() ? QString()
-                                                                         : QLatin1Char('\n') + QStringLiteral("        ") +
-                                                                               parts.join(QStringLiteral("\n        ")))
+              << QStringLiteral("    return os%1;")
+                     .arg(parts.isEmpty() ? QString()
+                                          : QLatin1Char('\n') + QStringLiteral("        ") +
+                                                parts.join(QStringLiteral("\n        ")))
               << QStringLiteral("}");
         break;
     }
@@ -799,13 +805,17 @@ bool cpp_generate(c_code_editor* editor, e_cpp_generate kind, QString& error)
     case e_cpp_generate::hash:
     {
         // A std::hash specialisation goes after the class.
-        QStringList body = { QString(), QStringLiteral("template <>"),
-                             QStringLiteral("struct std::hash<%1>").arg(cls), QStringLiteral("{"),
+        QStringList body = { QString(),
+                             QStringLiteral("template <>"),
+                             QStringLiteral("struct std::hash<%1>").arg(cls),
+                             QStringLiteral("{"),
                              QStringLiteral("    std::size_t operator()(const %1& value) const noexcept").arg(cls),
-                             QStringLiteral("    {"), QStringLiteral("        std::size_t seed = 0;") };
+                             QStringLiteral("    {"),
+                             QStringLiteral("        std::size_t seed = 0;") };
         for (const member_t& m : members)
         {
-            body << QStringLiteral("        seed ^= std::hash<%1>{}(value.%2) + 0x9e3779b9 + (seed << 6) + (seed >> 2);")
+            body << QStringLiteral(
+                        "        seed ^= std::hash<%1>{}(value.%2) + 0x9e3779b9 + (seed << 6) + (seed >> 2);")
                         .arg(m.type, m.name);
         }
         body << QStringLiteral("        return seed;") << QStringLiteral("    }") << QStringLiteral("};");

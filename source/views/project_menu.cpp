@@ -3,6 +3,7 @@
  * @brief Implementation of project_tree_menu(), transcribed from reference 2026.3's project view popup.
  */
 #include "views/project_menu.h"
+#include "editor/syntax_highlighter.h"
 
 #include <QFileInfo>
 
@@ -91,7 +92,11 @@ std::vector<menu_entry_t> project_tree_menu(const project_menu_context_t& c)
     // ProjectViewPopupMenu: $Delete follows the refactoring group, before the modify group.
     menu.push_back(item("tree.delete", "&Delete...", "Delete", c.is_root ? st::never : st::always));
     menu.push_back(sep());
-    menu.push_back(item("tree.reformat", "Reformat Code", "Ctrl+Alt+L", st::always, e_icon::reformat));
+    // ReformatCodeAction in a context menu is hidden for files without a formatter (directories always qualify).
+    if (dir || c_syntax_highlighter::detect_language(c.path) != e_language::plain)
+    {
+        menu.push_back(item("tree.reformat", "&Reformat Code", "Ctrl+Alt+L", st::always, e_icon::reformat));
+    }
     menu.push_back(item("", "Optimize Imports", "Ctrl+Alt+O", st::never));
     if (!dir)
     {

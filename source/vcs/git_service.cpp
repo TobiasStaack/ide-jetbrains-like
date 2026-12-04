@@ -5,6 +5,7 @@
 #include "vcs/git_service.h"
 #include "core/user_prefs.h"
 
+#include <QDir>
 #include <QProcess>
 
 namespace ts_ide
@@ -410,6 +411,70 @@ void c_git_service::diff(const QString& file, std::function<void(const QString&)
 void c_git_service::clone(const QString& url, const QString& directory, QObject* parent, result_handler_t handler)
 {
     start_git(QString(), { QStringLiteral("clone"), url, directory }, parent, std::move(handler));
+}
+
+bool c_git_service::head_text(const QString& file, QString& text) const
+{
+    if (!m_repository)
+    {
+        return false;
+    }
+    QProcess process;
+    process.setWorkingDirectory(m_root);
+    process.start(QStringLiteral("git"),
+                  { QStringLiteral("show"), QStringLiteral("HEAD:./") + QDir(m_root).relativeFilePath(file) });
+    if (!process.waitForFinished(10000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+    {
+        return false;
+    }
+    text = QString::fromUtf8(process.readAllStandardOutput());
+    return true;
+}
+
+bool c_git_service::is_tracked(const QString& file) const
+{
+    const QString rel = QDir(m_root).relativeFilePath(file);
+    if (!m_repository || rel.startsWith(QLatin1String("..")))
+    {
+        return false;
+    }
+    for (const git_change_t& change : m_changes)
+    {
+        if (change.path == rel && change.kind == e_change_kind::untracked)
+        {
+            return false;
+        }
+    }
+    for (const QString& ignored : m_ignored)
+    {
+        if (rel == ignored || (ignored.endsWith(QLatin1Char('/')) && rel.startsWith(ignored)))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool c_git_service::has_changes(const QString& path) const
+{
+    QString rel = QDir(m_root).relativeFilePath(path);
+    if (!m_repository || rel.startsWith(QLatin1String("..")))
+    {
+        return false;
+    }
+    if (rel == QLatin1String("."))
+    {
+        rel.clear();
+    }
+    const QString prefix = rel.isEmpty() ? QString() : rel + QLatin1Char('/');
+    for (const git_change_t& change : m_changes)
+    {
+        if (change.kind != e_change_kind::untracked && (change.path == rel || change.path.startsWith(prefix)))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace ts_ide

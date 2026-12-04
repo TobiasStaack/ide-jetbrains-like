@@ -1246,6 +1246,12 @@ void c_code_editor::place_inspection_widget()
 
 void c_code_editor::keyPressEvent(QKeyEvent* event)
 {
+    // HintManager.HIDE_BY_ANY_KEY (modifier keys alone keep the hint).
+    if (event->key() != Qt::Key_Control && event->key() != Qt::Key_Shift && event->key() != Qt::Key_Alt &&
+        event->key() != Qt::Key_Meta && event->key() != Qt::Key_AltGr)
+    {
+        hide_information_hint();
+    }
     // Report typed characters after the key was processed (auto-popup completion).
     const QString typed_text = event->text();
     if (!typed_text.isEmpty() && typed_text.at(0).isPrint() &&
@@ -1556,6 +1562,7 @@ void c_code_editor::mouseMoveEvent(QMouseEvent* event)
 
 void c_code_editor::mousePressEvent(QMouseEvent* event)
 {
+    hide_information_hint();
     if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier))
     {
         const QTextCursor at = cursorForPosition(event->position().toPoint());
@@ -1989,15 +1996,28 @@ void c_code_editor::indent_lines(bool indent)
 
 format_result_t c_code_editor::reformat()
 {
+    return reformat(format_request_t());
+}
+
+format_result_t c_code_editor::reformat(const format_request_t& request, int* changed_lines)
+{
+    if (changed_lines)
+    {
+        *changed_lines = 0;
+    }
     const QString original = toPlainText();
     format_result_t result =
-        c_code_formatter::format(m_path.isEmpty() ? QStringLiteral("untitled.txt") : m_path, original);
+        c_code_formatter::format(m_path.isEmpty() ? QStringLiteral("untitled.txt") : m_path, original, request);
     if (!result.ok || result.text == original)
     {
         return result;
     }
+    if (changed_lines)
+    {
+        *changed_lines = c_code_formatter::changed_line_count(original, result.text);
+    }
 
-    // Replace the document in one undoable step and restore the caret line / column.
+    // Replace the document in one undoable step and restore the caret line / column and the selection lines.
     const QTextCursor old_cursor = textCursor();
     const int line = old_cursor.blockNumber();
     const int column = old_cursor.positionInBlock();
@@ -2014,6 +2034,84 @@ format_result_t c_code_editor::reformat()
     setTextCursor(caret);
     verticalScrollBar()->setValue(scroll);
     return result;
+}
+
+std::vector<line_range_t> c_code_editor::selected_lines() const
+{
+    const QTextCursor cursor = textCursor();
+    if (!cursor.hasSelection())
+    {
+        return {};
+    }
+    const QTextBlock first = document()->findBlock(cursor.selectionStart());
+    QTextBlock last = document()->findBlock(cursor.selectionEnd());
+    if (last != first && cursor.selectionEnd() == last.position())
+    {
+        last = last.previous();
+    }
+    return { { first.blockNumber(), last.blockNumber() } };
+}
+
+void c_code_editor::show_information_hint(const QString& html, const std::function<void()>& on_link)
+{
+    if (!m_hint)
+    {
+        m_hint = new QLabel(this);
+        m_hint->setTextFormat(Qt::RichText);
+        m_hint->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+        m_hint->setContentsMargins(0, 0, 0, 0);
+        on_theme_changed(m_hint,
+                         [this]()
+                         {
+                             // HintUtil.createInformationLabel: INFORMATION_HINT background, HINT_BORDER line.
+                             const palette_t& pal = get_palette();
+                             m_hint->setStyleSheet(QStringLiteral("QLabel { background: %1; color: %2; border: 1px "
+                                                                  "solid %3; padding: 4px 8px; }")
+                                                       .arg(pal.tooltip_bg.name(), pal.tooltip_text.name(),
+                                                            pal.field_border.name()));
+                         });
+        connect(this, &QPlainTextEdit::textChanged, this, &c_code_editor::hide_information_hint);
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &c_code_editor::hide_information_hint);
+        connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, &c_code_editor::hide_information_hint);
+    }
+    m_hint->disconnect(SIGNAL(linkActivated(QString)));
+    connect(m_hint, &QLabel::linkActivated, this,
+            [this, on_link](const QString&)
+            {
+                hide_information_hint();
+                if (on_link)
+                {
+                    on_link();
+                }
+            });
+    m_hint->setText(html);
+    m_hint->adjustSize();
+
+    // Below the caret line when the caret is visible, else centred at the bottom of the visible area.
+    const QRect caret = cursorRect();
+    const QRect area = viewport()->rect();
+    QPoint pos;
+    if (area.contains(caret.center()))
+    {
+        pos = viewport()->mapTo(this, caret.bottomLeft() + QPoint(0, 2));
+        pos.setY(qMin(pos.y(), viewport()->geometry().bottom() - m_hint->height()));
+    }
+    else
+    {
+        pos = viewport()->mapTo(this, QPoint(area.center().x() - m_hint->width() / 2, area.bottom() - m_hint->height()));
+    }
+    pos.setX(qBound(viewport()->geometry().left(), pos.x(), qMax(0, viewport()->geometry().right() - m_hint->width())));
+    m_hint->move(pos);
+    m_hint->show();
+    m_hint->raise();
+}
+
+void c_code_editor::hide_information_hint()
+{
+    if (m_hint)
+    {
+        m_hint->hide();
+    }
 }
 
 void c_code_editor::extend_selection()

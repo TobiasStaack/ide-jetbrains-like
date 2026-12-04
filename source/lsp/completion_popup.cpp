@@ -77,8 +77,10 @@ public:
         painter->setRenderHint(QPainter::Antialiasing);
         if (option.state & QStyle::State_Selected)
         {
+            // LookupCellRenderer: CompletionPopup.selectionBackground. The popup never takes the focus; the lookup
+            // itself is focused while the editor is, so the inactive variant is not used here.
             painter->setPen(Qt::NoPen);
-            painter->setBrush(pal.selection);
+            painter->setBrush(pal.completion_selection);
             painter->drawRoundedRect(QRectF(option.rect).adjusted(4, 0, -4, 0), 4, 4);
         }
         const QRect r = option.rect;
@@ -97,13 +99,14 @@ public:
         const int baseline = r.top() + (r.height() + fm.ascent() - fm.descent()) / 2;
         for (int i = 0; i < label.size(); ++i)
         {
-            painter->setPen(matched.contains(i) ? QColor(0x53, 0x8a, 0xf9) : QColor(0xbc, 0xbe, 0xc4));
+            painter->setPen(matched.contains(i) ? pal.completion_match : pal.completion_text);
             painter->drawText(x, baseline, label.mid(i, 1));
             x += fm.horizontalAdvance(label.at(i));
         }
         if (!detail.isEmpty())
         {
-            painter->setPen(QColor(0x86, 0x8a, 0x91));
+            // LookupCellRenderer.getGrayedForeground: the context help grey.
+            painter->setPen(pal.info_text);
             const QString elided = fm.elidedText(detail, Qt::ElideRight, qMax(40, r.right() - x - 24));
             painter->drawText(QRect(x + 16, r.top(), r.right() - x - 26, r.height()), Qt::AlignVCenter | Qt::AlignRight,
                               elided);
@@ -206,7 +209,7 @@ c_completion_popup::c_completion_popup(QWidget* parent) : QFrame(parent, Qt::Too
                          setStyleSheet(
                              QStringLiteral("c_completion_popup, QFrame { background: %1; border: 1px solid %2; }"
                                             "QListWidget { background: %1; border: none; outline: 0; }")
-                                 .arg(pal.menu_bg.name(), pal.menu_border.name()));
+                                 .arg(pal.completion_bg.name(), pal.menu_border.name()));
                      });
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(1, 4, 1, 0);
@@ -224,8 +227,9 @@ c_completion_popup::c_completion_popup(QWidget* parent) : QFrame(parent, Qt::Too
         {
             const palette_t& pal = get_palette();
             m_footer->setStyleSheet(
-                QStringLiteral("color: #73767C; padding: 6px 12px; border: none; border-top: 1px solid %1;")
-                    .arg(pal.menu_border.name()));
+                // JBUI.CurrentTheme.Advertiser: Popup.Advertiser colours and the new UI insets (6, 20).
+                QStringLiteral("color: %1; background: %2; padding: 6px 20px; border: none; border-top: 1px solid %3;")
+                    .arg(pal.advertiser_fg.name(), pal.advertiser_bg.name(), pal.advertiser_border.name()));
         });
     QFont small = ui_font();
     small.setPixelSize(12);

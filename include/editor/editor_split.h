@@ -77,13 +77,27 @@ public:
 
 private:
     /**
-     * @brief Paints one tab: the style draws the background and border, the icon and title are placed at the
+     * @brief Paints one tab: paint_tab_background() draws the state, the icon and title are placed at the
      * reference's insets.
      * @param painter Painter on the tab bar or a drag image.
      * @param option  Tab options with the final rectangle.
      * @param index   Tab index.
      */
     void draw_tab(QPainter& painter, QStyleOptionTab option, int index) const;
+
+    /**
+     * @param index Tab index.
+     * @return Font of the tab title: italic for the preview tab.
+     */
+    QFont tab_font(int index) const;
+
+    /**
+     * @brief Paints the state background of a tab: the Islands pill or the underline of the other themes.
+     * @param painter Painter.
+     * @param option  Style option of the tab (rectangle and state).
+     * @param box     Content box of the tab without the style sheet margins.
+     */
+    void paint_tab_background(QPainter& painter, const QStyleOptionTab& option, const QRect& box) const;
 
 protected:
     /**
@@ -219,6 +233,32 @@ public:
     void update_tab_title(c_code_editor* editor);
 
     /**
+     * @brief Pins or unpins the tab of an editor; pinned tabs stay at the front and show the pin action.
+     * @param editor Editor.
+     * @param pinned True to pin.
+     */
+    void set_pinned(c_code_editor* editor, bool pinned);
+
+    /**
+     * @brief Marks the tab of an editor as the preview tab (italic title) or makes it permanent.
+     * @param editor  Editor.
+     * @param preview True for the preview state.
+     */
+    void set_preview(c_code_editor* editor, bool preview);
+
+    /**
+     * @param editor Editor.
+     * @return True if the tab of the editor is pinned.
+     */
+    static bool is_pinned(const c_code_editor* editor);
+
+    /**
+     * @param editor Editor.
+     * @return True if the tab of the editor is the preview tab.
+     */
+    static bool is_preview(const c_code_editor* editor);
+
+    /**
      * @brief Switches the tab strip between the focused and unfocused style.
      * @param active True while focus is inside this split.
      */
@@ -251,6 +291,22 @@ public:
     void watch_editor(c_code_editor* editor);
     /** @brief Applies the palette to the tab row and the tab bar style sheet; runs again after a theme switch. */
     void apply_palette();
+
+    /**
+     * @brief Puts the right tab action of an editor: the pin of a pinned tab, otherwise the close button.
+     * @param editor Editor.
+     */
+    void update_tab_button(c_code_editor* editor);
+
+    /**
+     * @brief Shows the hidden tabs button only while some tabs do not fit, after the pending layout.
+     */
+    void update_overflow();
+
+    /**
+     * @brief Opens the list of the tabs that do not fit (the reference showMorePopup()).
+     */
+    void show_hidden_tabs();
 
 protected:
     /**
@@ -311,6 +367,7 @@ private:
     QWidget* m_tab_row = nullptr;       ///< Row containing the tab strip.
     c_editor_tab_bar* m_tabs = nullptr; ///< Tab strip.
     c_flat_button* m_kebab = nullptr;   ///< "More" button on the right of the tabs.
+    c_flat_button* m_overflow = nullptr; ///< Hidden tabs button (the reference TabListAction).
     QStackedWidget* m_stack = nullptr;  ///< Page 0 = empty state, then editors.
     QWidget* m_overlay = nullptr;       ///< Drop-zone highlight.
 };

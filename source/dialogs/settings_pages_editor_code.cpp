@@ -87,9 +87,7 @@ preview::c_code_preview* code_preview(const QString& text, const QString& file_n
 /** @brief Link-style label. */
 QLabel* link(const QString& text)
 {
-    auto* l = new QLabel(QStringLiteral("<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">%1</a>").arg(text));
-    l->setCursor(Qt::PointingHandCursor);
-    return l;
+    return settings_ui::action_link(text);
 }
 
 const char* k_cpp_sample = "#include <vector>\n"
@@ -1196,7 +1194,7 @@ QWidget* c_editor_settings_pages::build_code_style()
         QWidget* field = settings_ui::expandable_field(&excluded, tr("Do not format"));
         row(fv, tr("Do not format:"), field);
         fv->addWidget(settings_ui::comment_label(tr("Specify file name patterns and directories with a <a href=\"#\" "
-                                                    "style=\"color:#71A1FE;text-decoration:none\">"
+                                                    "style=\"text-decoration:none\">"
                                                     "glob pattern ↗</a>"),
                                                  nullptr, 96));
         bind(excluded, QStringLiteral("formatter_excluded"));

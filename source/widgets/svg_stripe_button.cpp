@@ -30,6 +30,11 @@ void c_svg_stripe_button::paintEvent(QPaintEvent* event)
     {
         tint = get_palette().text_disabled;
     }
+    else if (is_stripe_selected())
+    {
+        // The reference strokes the icon of a focused stripe button in ToolWindow.Button.selectedForeground.
+        tint = get_palette().stripe_selected_fg;
+    }
     c_icon_painter::draw_svg(painter, rect, large ? m_svg_name + QStringLiteral("@20") : m_svg_name, tint);
 }
 

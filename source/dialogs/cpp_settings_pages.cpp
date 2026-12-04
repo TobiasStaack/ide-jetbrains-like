@@ -62,15 +62,7 @@ QLabel* muted(QWidget* parent, const QString& text)
 
 QLabel* link(QWidget* parent, const QString& text)
 {
-    auto* l = new QLabel(parent);
-    on_theme_changed(l,
-                     [=]()
-                     {
-                         l->setText(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
-                                        .arg(get_palette().link.name(), text.toHtmlEscaped()));
-                     });
-    l->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
-    return l;
+    return settings_ui::action_link(text, parent);
 }
 
 QWidget* section(QWidget* parent, const QString& text)

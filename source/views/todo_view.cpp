@@ -74,7 +74,8 @@ public:
             {
                 return;
             }
-            painter->setPen(color);
+            painter->setPen(
+                row_text_color(color, (opt.state & QStyle::State_Selected) != 0, view_has_focus(opt.widget)));
             painter->drawText(rect, Qt::AlignVCenter | Qt::AlignLeft,
                               opt.fontMetrics.elidedText(text, Qt::ElideRight, rect.width()));
             rect.setLeft(rect.left() + opt.fontMetrics.horizontalAdvance(text));

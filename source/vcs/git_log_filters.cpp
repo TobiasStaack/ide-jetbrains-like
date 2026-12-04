@@ -139,13 +139,14 @@ bool edit_filter_values(QWidget* anchor, QStringList& values, const QStringList&
     auto* ad = new QLabel(QObject::tr("Select one or more values separated with new lines or |, use Ctrl+Enter to "
                                       "finish"),
                           &popup);
-    ad->setContentsMargins(8, 4, 8, 4);
     layout->addWidget(ad);
+    // JBUI.CurrentTheme.Advertiser: Popup.Advertiser colours, a top line and the new UI insets (6, 20).
     const palette_t& pal = get_palette();
     popup.setStyleSheet(QStringLiteral("QDialog { background: %1; border: 1px solid %2; } QPlainTextEdit { background: "
-                                       "%1; color: %3; } QLabel { color: %4; background: %5; }")
-                            .arg(pal.menu_bg.name(), pal.menu_border.name(), pal.text.name(), pal.text_muted.name(),
-                                 pal.window_bg.name()));
+                                       "%1; color: %3; } QLabel { color: %4; background: %5; padding: 6px 20px; "
+                                       "border-top: 1px solid %6; }")
+                            .arg(pal.menu_bg.name(), pal.menu_border.name(), pal.text.name(), pal.advertiser_fg.name(),
+                                 pal.advertiser_bg.name(), pal.advertiser_border.name()));
     popup.move(anchor->mapToGlobal(QPoint(0, anchor->height() + 2)));
     edit->setFocus();
     // A click outside closes the popup and applies the values like the reference (setCancelOnClickOutside(false)

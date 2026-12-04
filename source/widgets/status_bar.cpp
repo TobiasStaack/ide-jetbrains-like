@@ -20,6 +20,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QStyle>
 #include <QStringConverter>
 #include <QStringDecoder>
 
@@ -54,18 +55,47 @@ public:
 
 protected:
     /**
-     * @brief Invokes the callback.
+     * @brief Shows the pressed state (StatusBar.Widget.pressedBackground).
+     * @param event Mouse event.
+     */
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        if (event->button() == Qt::LeftButton)
+        {
+            set_pressed(true);
+        }
+        QLabel::mousePressEvent(event);
+    }
+
+    /**
+     * @brief Ends the pressed state and invokes the callback.
      * @param event Mouse event.
      */
     void mouseReleaseEvent(QMouseEvent* event) override
     {
-        if (event->button() == Qt::LeftButton && m_on_click)
+        set_pressed(false);
+        if (event->button() == Qt::LeftButton && m_on_click && rect().contains(event->position().toPoint()))
         {
             m_on_click();
         }
     }
 
 private:
+    /**
+     * @brief Switches the "pressed" property the style sheet selects on.
+     * @param pressed True while the left button is held on the label.
+     */
+    void set_pressed(bool pressed)
+    {
+        if (property("pressed").toBool() != pressed)
+        {
+            setProperty("pressed", pressed);
+            style()->unpolish(this);
+            style()->polish(this);
+            update();
+        }
+    }
+
     std::function<void()> m_on_click; ///< Click callback.
 };
 
@@ -104,11 +134,13 @@ QString widget_style(bool clickable)
 {
     const palette_t& pal = get_palette();
     QString style =
-        QStringLiteral("QLabel { color: %1; padding: 0px 8px; border-radius: 4px; }").arg(pal.text_muted.name());
+        QStringLiteral("QLabel { color: %1; padding: 0px 8px; border-radius: 4px; }").arg(pal.status_widget_fg.name());
     if (clickable)
     {
         style += QStringLiteral("QLabel:hover { color: %1; background: %2; }")
-                     .arg(pal.text.name(), pal.button_hover.name(QColor::HexArgb));
+                     .arg(pal.status_widget_hover_fg.name(), pal.status_widget_hover_bg.name(QColor::HexArgb));
+        style += QStringLiteral("QLabel[pressed=\"true\"] { color: %1; background: %2; }")
+                     .arg(pal.status_widget_hover_fg.name(), pal.status_widget_pressed_bg.name(QColor::HexArgb));
     }
     return style;
 }

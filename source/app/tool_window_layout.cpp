@@ -48,14 +48,18 @@ constexpr int k_default_area_size = 350;
 /// Minimum height of a bottom area that is not shown yet, in pixels.
 constexpr int k_min_bottom_height = 200;
 
-/// Fill of the drop gap in a stripe (ToolWindow.Button.DragAndDrop.buttonDropBackground).
-const QColor k_button_drop_bg(0x36, 0x71, 0xe5, 0x80);
-/// Fill behind the icon of the dragged button (ToolWindow.Button.DragAndDrop.buttonFloatingBackground, gray-50).
-const QColor k_button_floating_bg(0x40, 0x43, 0x4a);
-/// Fill of the drop area highlight (ToolWindow.DragAndDrop.areaBackground).
-const QColor k_area_bg(0x36, 0x6a, 0xcf, 0x4d);
-/// Stripe separator outside a drag (ToolWindow.Stripe.separatorColor, #FFFFFF21).
-const char* const k_separator_style = "background: rgba(255, 255, 255, 33);";
+/**
+ * @brief Returns the style sheet of a stripe separator.
+ * @param dnd True while the separator only exists for a drag (ToolWindow.Stripe.DragAndDrop.separatorColor);
+ *            otherwise ToolWindow.Stripe.separatorColor.
+ * @return Style sheet.
+ */
+QString separator_style(bool dnd)
+{
+    const palette_t& pal = get_palette();
+    return QStringLiteral("background: %1;")
+        .arg((dnd ? pal.stripe_dnd_separator : pal.stripe_separator).name(QColor::HexArgb));
+}
 
 /**
  * @brief Drop gap in a stripe: a rounded fill of the button size, optionally with the dashed split border.
@@ -90,7 +94,7 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(k_button_drop_bg);
+        painter.setBrush(get_palette().stripe_drop_bg);
         painter.drawRoundedRect(QRectF(rect()), k_button_radius, k_button_radius);
         if (m_dashed)
         {
@@ -107,7 +111,7 @@ public:
     static void paint_dashed_square(QPainter& painter, const QRect& area)
     {
         // The reference draws four 1 px lines with a 4 px dash pattern in buttonDropBorderColor.
-        QPen pen(get_palette().accent, 1.0, Qt::CustomDashLine, Qt::SquareCap, Qt::MiterJoin);
+        QPen pen(get_palette().stripe_drop_border, 1.0, Qt::CustomDashLine, Qt::SquareCap, Qt::MiterJoin);
         pen.setDashPattern({ 4.0, 4.0 });
         painter.setRenderHint(QPainter::Antialiasing, false);
         painter.setBrush(Qt::NoBrush);
@@ -169,7 +173,7 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(k_area_bg);
+        painter.setBrush(get_palette().dnd_area_bg);
         const qreal radius = qMin<qreal>(k_area_radius, qMin(width(), height()) / 2.0);
         painter.drawRoundedRect(QRectF(rect()), radius, radius);
     }
@@ -289,7 +293,7 @@ QWidget* c_tool_window_layout::make_stripe(bool left)
     auto* separator = new QWidget(stripe);
     // The reference stripe separator is 24 px wide in #FFFFFF21, centred under the buttons.
     separator->setFixedSize(24, 1);
-    separator->setStyleSheet(QString::fromLatin1(k_separator_style));
+    on_theme_changed(separator, [separator]() { separator->setStyleSheet(separator_style(false)); });
     layout->addWidget(separator, 0, Qt::AlignHCenter);
     make_group(left ? e_tool_slot::left_split : e_tool_slot::right_split, m_groups);
     if (left)
@@ -755,8 +759,7 @@ void c_tool_window_layout::update_split_hint()
         const bool empty = is_split_empty(left);
         // The reference turns the separator of the target stripe blue while it only exists for the drag.
         const bool dnd = dragging && target_left == left && empty;
-        separator->setStyleSheet(dnd ? QStringLiteral("background: %1;").arg(get_palette().accent.name())
-                                     : QString::fromLatin1(k_separator_style));
+        separator->setStyleSheet(separator_style(dnd));
         if (!left)
         {
             separator->setVisible(!empty || dnd);
@@ -902,7 +905,7 @@ void c_tool_window_layout::begin_drag(int id, bool from_header, const QPoint& gl
         QPainter painter(&button_image);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(k_button_floating_bg);
+        painter.setBrush(get_palette().stripe_floating_bg);
         painter.drawRoundedRect(QRectF(QPointF(0, 0), icon.deviceIndependentSize()), k_button_radius, k_button_radius);
         painter.drawPixmap(0, 0, icon);
     }

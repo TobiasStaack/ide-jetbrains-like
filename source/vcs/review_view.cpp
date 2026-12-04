@@ -292,7 +292,8 @@ public:
 
         painter->setFont(opt.font);
         const QRect title(r.left(), top_center - fm.height() / 2, right - r.left() - 8, fm.height());
-        painter->setPen((opt.state & QStyle::State_Selected) ? pal.text : pal.text);
+        painter->setPen(
+            row_text_color(pal.text, (opt.state & QStyle::State_Selected) != 0, view_has_focus(opt.widget)));
         painter->drawText(title, Qt::AlignLeft | Qt::AlignVCenter,
                           fm.elidedText(item.title, Qt::ElideRight, title.width()));
         // CollaborationToolsBundle "review.list.info.author": "{0} · created {1}, by {2}".
@@ -300,7 +301,8 @@ public:
             QObject::tr("%1 · created %2, by %3")
                 .arg(QLatin1Char('#') + QString::number(item.number), short_date(item.created), item.author);
         painter->setFont(small);
-        painter->setPen(pal.text_muted);
+        painter->setPen(
+            row_text_color(pal.text_muted, (opt.state & QStyle::State_Selected) != 0, view_has_focus(opt.widget)));
         const QRect info_rect(r.left(), bottom_center - sfm.height() / 2, avatar.left() - r.left() - 8, sfm.height());
         painter->drawText(info_rect, Qt::AlignLeft | Qt::AlignVCenter,
                           sfm.elidedText(info, Qt::ElideRight, info_rect.width()));

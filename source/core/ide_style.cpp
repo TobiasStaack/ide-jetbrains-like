@@ -10,14 +10,20 @@
 #include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QAbstractScrollArea>
+#include <QAbstractSpinBox>
+#include <QComboBox>
 #include <QEvent>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
+#include <QPushButton>
 #include <QStyleFactory>
 #include <QStyleOptionButton>
 #include <QStyleOptionMenuItem>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
 
 namespace ts_ide
 {
@@ -32,6 +38,94 @@ constexpr int k_icon_x = 15;          ///< Icon left edge (plus border = 16).
 constexpr int k_text_x = 35;          ///< Text left edge (plus border = 36).
 constexpr int k_right_margin = 18;    ///< Space right of the shortcut / chevron.
 constexpr int k_shortcut_gap = 40;    ///< Minimum gap between text and shortcut.
+
+/**
+ * @brief Default item delegate that colours selected rows like the reference SimpleColoredComponent: a fragment keeps
+ *        its own colour (grey, file status) unless the theme's selection foreground differs from the normal text.
+ */
+class c_row_text_delegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+protected:
+    /** @copydoc QStyledItemDelegate::initStyleOption */
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::initStyleOption(option, index);
+        // The reference selection follows the view's keyboard focus, not the window activation.
+        const bool focused = view_has_focus(option->widget);
+        if (focused)
+        {
+            option->state |= QStyle::State_Active;
+        }
+        else
+        {
+            option->state &= ~QStyle::State_Active;
+        }
+        const palette_t& pal = get_palette();
+        const QVariant foreground = index.data(Qt::ForegroundRole);
+        const QColor color = foreground.isValid() ? row_text_color(foreground.value<QBrush>().color(), true, focused)
+                                                  : (focused ? pal.selection_text : pal.selection_text_idle);
+        option->palette.setColor(QPalette::Active, QPalette::HighlightedText, color);
+        option->palette.setColor(QPalette::Inactive, QPalette::HighlightedText, color);
+    }
+};
+
+/**
+ * @brief Mirrors an item view's keyboard focus into the "ts_row_focus" property that the style sheet uses for the
+ *        focused / unfocused selection and hover colours (the reference DefaultTreeUI checks the tree focus).
+ */
+class c_row_focus_tracker : public QObject
+{
+public:
+    /** @brief Returns the shared tracker. */
+    static c_row_focus_tracker* instance()
+    {
+        static auto* tracker = new c_row_focus_tracker();
+        return tracker;
+    }
+
+    /**
+     * @brief Updates the property of a view and re-applies the style sheet when it changed.
+     * @param view Item view.
+     */
+    static void update(QAbstractItemView* view)
+    {
+        const bool focused = view_has_focus(view);
+        const QVariant old = view->property("ts_row_focus");
+        if (old.isValid() && old.toBool() == focused)
+        {
+            return;
+        }
+        view->setProperty("ts_row_focus", focused);
+        if (old.isValid())
+        {
+            view->style()->unpolish(view);
+            view->style()->polish(view);
+            view->viewport()->update();
+        }
+    }
+
+protected:
+    /**
+     * @brief Tracks focus changes.
+     * @param watched Item view.
+     * @param event   Event.
+     * @return False (events pass on).
+     */
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut)
+        {
+            if (auto* view = qobject_cast<QAbstractItemView*>(watched))
+            {
+                update(view);
+            }
+        }
+        return false;
+    }
+};
 
 /**
  * @brief Tells whether a check box / radio keeps its visible box at its left edge, like the reference UI DSL panels
@@ -196,6 +290,202 @@ private:
     QPointer<c_focus_ring_overlay> m_overlay; ///< Overlay (one focus at a time).
 };
 
+/**
+ * @brief Tells whether a widget gets the reference's 2 px focus / outline ring (form controls in dialogs).
+ * @param widget Widget.
+ * @return True for ring controls.
+ */
+bool has_control_ring(const QWidget* widget)
+{
+    if (!widget || !widget->parentWidget() || !widget->window() || !widget->window()->inherits("QDialog"))
+    {
+        return false;
+    }
+    if (const auto* button = qobject_cast<const QPushButton*>(widget))
+    {
+        return !button->isFlat();
+    }
+    if (const auto* edit = qobject_cast<const QLineEdit*>(widget))
+    {
+        // Line edits inside spin boxes and combo boxes share the ring of their owner.
+        const QWidget* parent = edit->parentWidget();
+        return edit->hasFrame() && !qobject_cast<const QAbstractSpinBox*>(parent) &&
+               !qobject_cast<const QComboBox*>(parent);
+    }
+    return qobject_cast<const QComboBox*>(widget) || qobject_cast<const QAbstractSpinBox*>(widget);
+}
+
+/**
+ * @brief Returns the widget that hosts a control's ring: the nearest ancestor (up to the scroll viewport or the window)
+ *        in which the ring is not clipped. Layout wrappers exactly as tall as their control would otherwise cut the
+ *        ring off, whereas the reference reserves the ring's room in the component insets.
+ * @param control Control.
+ * @return Host widget.
+ */
+QWidget* ring_host(QWidget* control)
+{
+    constexpr int k_ring = 2;
+    QWidget* host = control->parentWidget();
+    while (host)
+    {
+        const QRect ring(control->mapTo(host, QPoint(0, 0)) - QPoint(k_ring, k_ring),
+                         control->size() + QSize(2 * k_ring, 2 * k_ring));
+        if (host->rect().contains(ring) || host->isWindow() ||
+            host->objectName() == QLatin1String("qt_scrollarea_viewport"))
+        {
+            break;
+        }
+        host = host->parentWidget();
+    }
+    return host;
+}
+
+/**
+ * @brief Paints the reference focus ring (Component.focusColor) or the error / warning outline 2 px outside the 1 px
+ *        border of a form control. The overlay lives in ring_host(), so the control keeps its layout size.
+ */
+class c_control_ring_overlay : public QWidget
+{
+public:
+    static constexpr int k_width = 2; ///< Component.focusWidth.
+
+    /**
+     * @brief Creates the overlay for a control.
+     * @param control Control the ring surrounds.
+     */
+    explicit c_control_ring_overlay(QWidget* control) : QWidget(ring_host(control)), m_control(control)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setFocusPolicy(Qt::NoFocus);
+    }
+
+    /**
+     * @brief Returns the ring colour for the control's state.
+     * @return Ring colour, or an invalid colour without a ring.
+     */
+    QColor ring_colour() const
+    {
+        if (!m_control || !m_control->isVisible() || !m_control->isEnabled())
+        {
+            return {};
+        }
+        const palette_t& p = get_palette();
+        const bool focused = m_control->hasFocus();
+        const QString outline = m_control->property("outline").toString();
+        if (outline == QLatin1String("error"))
+        {
+            return focused ? p.error_focus : p.error_inactive;
+        }
+        if (outline == QLatin1String("warning"))
+        {
+            return focused ? p.warning_focus : p.warning_inactive;
+        }
+        return focused ? p.focus_ring : QColor();
+    }
+
+    /** @brief Places, shows or hides the overlay for the control's current state. */
+    void sync()
+    {
+        if (!m_control || ring_host(m_control) != parentWidget() || !ring_colour().isValid())
+        {
+            hide();
+            return;
+        }
+        setGeometry(QRect(m_control->mapTo(parentWidget(), QPoint(0, 0)), m_control->size())
+                        .adjusted(-k_width, -k_width, k_width, k_width));
+        raise();
+        show();
+        update();
+    }
+
+protected:
+    /** @brief Paints the ring between the control's border and the overlay edge. */
+    void paintEvent(QPaintEvent*) override
+    {
+        const QColor colour = ring_colour();
+        if (!colour.isValid())
+        {
+            return;
+        }
+        const palette_t& p = get_palette();
+        const qreal radius = qobject_cast<QPushButton*>(m_control.data()) ? p.button_radius : p.field_radius;
+        QPainterPath ring;
+        ring.setFillRule(Qt::OddEvenFill);
+        ring.addRoundedRect(QRectF(rect()), radius + k_width, radius + k_width);
+        ring.addRoundedRect(QRectF(rect()).adjusted(k_width, k_width, -k_width, -k_width), radius, radius);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.fillPath(ring, colour);
+    }
+
+private:
+    QPointer<QWidget> m_control; ///< Control the ring surrounds.
+};
+
+/**
+ * @brief Keeps a ring overlay next to every form control in dialogs.
+ */
+class c_control_ring_tracker : public QObject
+{
+public:
+    /** @brief Returns the shared tracker. */
+    static c_control_ring_tracker* instance()
+    {
+        static auto* tracker = new c_control_ring_tracker();
+        return tracker;
+    }
+
+protected:
+    /**
+     * @brief Re-syncs the overlay when the control's geometry, focus, visibility or outline changes.
+     * @param watched Control.
+     * @param event   Event.
+     * @return False (events pass on).
+     */
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        switch (event->type())
+        {
+        case QEvent::FocusIn:
+        case QEvent::FocusOut:
+        case QEvent::Move:
+        case QEvent::Resize:
+        case QEvent::Show:
+        case QEvent::Hide:
+        case QEvent::EnabledChange:
+        case QEvent::DynamicPropertyChange:
+        case QEvent::ParentChange:
+            overlay(static_cast<QWidget*>(watched))->sync();
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    /**
+     * @brief Returns the overlay of a control, creating it in the control's current parent.
+     * @param control Control.
+     * @return Overlay.
+     */
+    static c_control_ring_overlay* overlay(QWidget* control)
+    {
+        auto* existing = qobject_cast<QWidget*>(control->property("ts_control_ring").value<QObject*>());
+        auto* ring = static_cast<c_control_ring_overlay*>(existing);
+        if (ring && ring->parentWidget() == ring_host(control))
+        {
+            return ring;
+        }
+        delete ring;
+        ring = new c_control_ring_overlay(control);
+        QObject::connect(control, &QObject::destroyed, ring, &QObject::deleteLater);
+        control->setProperty("ts_control_ring", QVariant::fromValue<QObject*>(ring));
+        return ring;
+    }
+};
+
 } // namespace
 
 c_ide_style::c_ide_style() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
@@ -273,6 +563,21 @@ QRect c_ide_style::subElementRect(SubElement element, const QStyleOption* option
 void c_ide_style::polish(QWidget* widget)
 {
     QProxyStyle::polish(widget);
+    if (auto* view = qobject_cast<QAbstractItemView*>(widget);
+        view && view->itemDelegate() && view->itemDelegate()->metaObject() == &QStyledItemDelegate::staticMetaObject)
+    {
+        // Views with the default delegate get one that keeps the item colours on selected rows.
+        view->setItemDelegate(new c_row_text_delegate(view));
+    }
+    if (auto* view = qobject_cast<QAbstractItemView*>(widget))
+    {
+        view->removeEventFilter(c_row_focus_tracker::instance());
+        view->installEventFilter(c_row_focus_tracker::instance());
+        if (!view->property("ts_row_focus").isValid())
+        {
+            view->setProperty("ts_row_focus", view_has_focus(view));
+        }
+    }
     if (qobject_cast<QMenu*>(widget))
     {
         widget->setAttribute(Qt::WA_TranslucentBackground);
@@ -283,6 +588,11 @@ void c_ide_style::polish(QWidget* widget)
         // Edge-aligned buttons (Settings) need their focus ring painted into the gutter.
         widget->removeEventFilter(c_focus_ring_tracker::instance());
         widget->installEventFilter(c_focus_ring_tracker::instance());
+    }
+    if (has_control_ring(widget))
+    {
+        widget->removeEventFilter(c_control_ring_tracker::instance());
+        widget->installEventFilter(c_control_ring_tracker::instance());
     }
 }
 
@@ -433,21 +743,25 @@ void c_ide_style::drawControl(ControlElement element, const QStyleOption* option
     const QString label = tab >= 0 ? item->text.left(tab) : item->text;
     const QString shortcut = tab >= 0 ? item->text.mid(tab + 1) : QString();
     painter->setFont(item->font);
-    painter->setPen(enabled ? pal.text : pal.text_disabled);
+    // BegMenuItemUI: MenuItem.selectionForeground on the armed row.
+    painter->setPen(!enabled ? pal.text_disabled : selected ? pal.selection_text : pal.text);
     const QRect text_rect(r.left() + k_text_x, r.top(), r.width() - k_text_x - k_right_margin, r.height());
     painter->drawText(text_rect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextShowMnemonic, label);
 
     if (item->menuItemType == QStyleOptionMenuItem::SubMenu)
     {
         const QRectF chevron(r.right() - k_right_margin - 6, r.top() + (r.height() - 16) / 2.0, 16, 16);
+        // IconUtil.paintSelectionAwareIcon only patches the old icon colours (iconColorsOnSelection); the new UI
+        // chevron keeps its colour on the armed row.
         c_icon_painter::draw_svg(*painter, chevron, QStringLiteral("chevron_right"));
     }
     else if (!shortcut.isEmpty())
     {
-        painter->setPen(enabled ? pal.accelerator : pal.text_disabled); // *.acceleratorForeground
+        // MenuItem.acceleratorForeground, MenuItem.acceleratorSelectionForeground on the armed row.
+        painter->setPen(!enabled ? pal.text_disabled : selected ? pal.accelerator_selected : pal.accelerator);
         painter->drawText(text_rect, Qt::AlignVCenter | Qt::AlignRight, shortcut);
     }
     painter->restore();
 }
 
-} // namespace ts_ide
+} // namespace ts_i

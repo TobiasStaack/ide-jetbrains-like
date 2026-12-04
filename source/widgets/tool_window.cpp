@@ -7,7 +7,9 @@
 #include "widgets/help_tooltip.h"
 
 #include "core/icon_painter.h"
+#include "widgets/list_popup.h"
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QEnterEvent>
 #include <QFrame>
@@ -266,6 +268,16 @@ void c_action_button::leaveEvent(QEvent* event)
     QAbstractButton::leaveEvent(event);
     m_hovered = false;
     update();
+}
+
+c_action_toolbar::~c_action_toolbar()
+{
+    // The children are deleted by the QWidget destructor after m_items is gone, so their destroyed handlers must not
+    // run any more.
+    for (QWidget* item : std::as_const(m_items))
+    {
+        disconnect(item, &QObject::destroyed, this, nullptr);
+    }
 }
 
 c_action_toolbar::c_action_toolbar(Qt::Orientation orientation, QWidget* parent)
@@ -551,6 +563,117 @@ void c_action_toolbar::show_overflow_popup()
     popup->show();
 }
 
+c_content_tab::c_content_tab(const QString& text, bool closable, QWidget* parent)
+    : QAbstractButton(parent), m_closable(closable)
+{
+    setText(text);
+    setCheckable(true);
+    setMouseTracking(true);
+    setFixedHeight(32);
+}
+
+QSize c_content_tab::sizeHint() const
+{
+    // ContentTabLabel insets: 8 px around the text, the close icon 16 px after a 4 px gap.
+    const int text_width = fontMetrics().horizontalAdvance(text());
+    return { 2 + 8 + text_width + (m_closable ? 7 + 16 + 4 : 8) + 2, 32 };
+}
+
+QRect c_content_tab::close_rect() const
+{
+    return m_closable ? QRect(width() - 2 - 4 - 16, (height() - 16) / 2, 16, 16) : QRect();
+}
+
+void c_content_tab::paintEvent(QPaintEvent*)
+{
+    const palette_t& pal = get_palette();
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    // IslandsTabPainter.paintTab(): the pill is 28 px high at most and keeps at least 8 px vertical offset.
+    const qreal v_offset = std::max<qreal>(height() - 28, 8);
+    const QRectF pill(2.5, std::floor(v_offset / 2) + 0.5, width() - 5, height() - v_offset - 1);
+    const QWidget* focus = QApplication::focusWidget();
+    const QWidget* tool_window = parentWidget() ? parentWidget()->parentWidget() : nullptr;
+    const bool active = focus && tool_window && tool_window->isAncestorOf(focus) && window()->isActiveWindow();
+    QColor fill;
+    QColor border;
+    if (isChecked())
+    {
+        if (pal.islands)
+        {
+            fill = active ? pal.etab_selected_bg : (m_hovered ? pal.etab_hover : pal.etab_inactive_bg);
+            border = active ? pal.etab_selected_border : pal.etab_inactive_border;
+        }
+        else
+        {
+            fill = active ? pal.tab_selected : pal.selection_idle;
+        }
+    }
+    else if (m_hovered)
+    {
+        fill = pal.islands ? pal.etab_hover : pal.button_hover;
+    }
+    const qreal radius = 4; // Button.hoverArc() / 2.
+    if (fill.isValid())
+    {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(fill);
+        painter.drawRoundedRect(pill, radius, radius);
+    }
+    if (border.isValid())
+    {
+        painter.setPen(QPen(border, 1));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(pill, radius, radius);
+    }
+    painter.setPen(pal.text);
+    painter.setFont(font());
+    painter.drawText(QRect(10, 0, fontMetrics().horizontalAdvance(text()) + 1, height()), Qt::AlignVCenter, text());
+    if (m_closable)
+    {
+        c_icon_painter::draw_svg(painter, close_rect(),
+                                 m_close_hover ? QStringLiteral("close_small_hovered") : QStringLiteral("close_small"));
+    }
+}
+
+void c_content_tab::enterEvent(QEnterEvent* event)
+{
+    m_hovered = true;
+    update();
+    QAbstractButton::enterEvent(event);
+}
+
+void c_content_tab::leaveEvent(QEvent* event)
+{
+    m_hovered = false;
+    m_close_hover = false;
+    update();
+    QAbstractButton::leaveEvent(event);
+}
+
+void c_content_tab::mouseMoveEvent(QMouseEvent* event)
+{
+    const bool over = close_rect().contains(event->position().toPoint());
+    if (over != m_close_hover)
+    {
+        m_close_hover = over;
+        update();
+    }
+    QAbstractButton::mouseMoveEvent(event);
+}
+
+void c_content_tab::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (m_closable && (event->button() == Qt::MiddleButton ||
+                       (event->button() == Qt::LeftButton && close_rect().contains(event->position().toPoint()))))
+    {
+        setDown(false);
+        emit close_requested();
+        return;
+    }
+    QAbstractButton::mouseReleaseEvent(event);
+}
+
 c_tool_window::c_tool_window(const QString& title, bool title_chevron, QWidget* parent) : c_island(parent)
 {
     m_root = new QVBoxLayout(this);
@@ -568,9 +691,15 @@ c_tool_window::c_tool_window(const QString& title, bool title_chevron, QWidget* 
     m_title->set_chevron(title_chevron);
     m_title->set_padding(8);
     m_title->setFixedHeight(28);
+    // BaseLabel(ui, bold = isNewUI()): ToolWindow.headerFont() in bold; the plain id label has no hover state (only the
+    // combo title of tool windows with a chevron reacts to the mouse).
     QFont bold = m_title->font();
-    bold.setWeight(QFont::DemiBold);
+    bold.setWeight(QFont::Bold);
     m_title->setFont(bold);
+    if (!title_chevron)
+    {
+        m_title->set_hover_color(QColor(0, 0, 0, 0));
+    }
     m_header->addWidget(m_title);
     m_header->addStretch(1);
 
@@ -601,23 +730,94 @@ c_tool_window::c_tool_window(const QString& title, bool title_chevron, QWidget* 
     m_tabs = new QButtonGroup(this);
     m_tabs->setExclusive(true);
     connect(m_tabs, &QButtonGroup::idClicked, this, &c_tool_window::tab_changed);
+    // The selected tab turns blue while the tool window has the focus (IslandsTabPainter active colours).
+    connect(qApp, &QApplication::focusChanged, this,
+            [this]()
+            {
+                for (QAbstractButton* tab : m_tabs->buttons())
+                {
+                    tab->update();
+                }
+            });
 
     m_root->addWidget(header_widget);
 }
 
-int c_tool_window::add_tab(const QString& text)
+int c_tool_window::add_tab(const QString& text, bool closable)
 {
-    auto* tab = new c_flat_button(e_icon::none, text, e_button_style::pill, this);
-    tab->setFixedHeight(26);
-    tab->set_padding(8);
-    const int index = static_cast<int>(m_tabs->buttons().size());
+    auto* tab = new c_content_tab(text, closable, m_header_widget);
+    const int index = m_next_tab++;
     m_tabs->addButton(tab, index);
-    if (index == 0)
+    if (m_tabs->buttons().size() == 1)
     {
         tab->setChecked(true);
     }
+    connect(tab, &c_content_tab::close_requested, this, [this, index]() { emit tab_close_requested(index); });
     m_header->insertWidget(m_left_insert++, tab);
+    if (m_tabs->buttons().size() == 1)
+    {
+        // The reference gap between the title and the first content tab.
+        m_header->insertSpacing(m_left_insert - 1, 5);
+        ++m_left_insert;
+    }
     return index;
+}
+
+void c_tool_window::remove_tab(int index)
+{
+    QAbstractButton* tab = m_tabs->button(index);
+    if (!tab)
+    {
+        return;
+    }
+    const bool current = tab->isChecked();
+    const QList<QAbstractButton*> buttons = m_tabs->buttons();
+    const int position = int(buttons.indexOf(tab));
+    m_tabs->removeButton(tab);
+    m_header->removeWidget(tab);
+    --m_left_insert;
+    tab->deleteLater();
+    if (current && !m_tabs->buttons().isEmpty())
+    {
+        QAbstractButton* next = m_tabs->buttons().at(std::max(0, position - 1));
+        next->setChecked(true);
+        emit tab_changed(m_tabs->id(next));
+    }
+}
+
+void c_tool_window::set_tab_actions(const QString& tooltip, std::function<std::vector<list_popup_item_t>()> dropdown)
+{
+    if (m_new_tab)
+    {
+        return;
+    }
+    // ToolWindowContentUi.setTabActions(): a NOWRAP toolbar after the last tab with the window's tab actions.
+    m_new_tab = new c_flat_button(e_icon::none, QString(), e_button_style::ghost, m_header_widget);
+    m_new_tab->set_svg(QStringLiteral("add"));
+    m_new_tab->set_svg_tint(&palette_t::accelerator);
+    m_new_tab->setFixedSize(22, 22);
+    m_new_tab->set_padding(3);
+    c_help_tooltip::install(m_new_tab, tooltip);
+    m_header->insertWidget(m_left_insert++, m_new_tab);
+    int inserted = 1;
+    if (dropdown)
+    {
+        m_tab_list = new c_flat_button(e_icon::none, QString(), e_button_style::ghost, m_header_widget);
+        m_tab_list->set_svg(QStringLiteral("chevron_down"));
+        m_tab_list->set_svg_tint(&palette_t::accelerator);
+        m_tab_list->setFixedSize(22, 22);
+        m_tab_list->set_padding(3);
+        m_header->insertWidget(m_left_insert++, m_tab_list);
+        ++inserted;
+        connect(m_tab_list, &QAbstractButton::clicked, this,
+                [this, dropdown]()
+                {
+                    auto* popup = new c_list_popup(QString(), dropdown(), true, this);
+                    popup->show_at(m_tab_list->mapToGlobal(QPoint(0, m_tab_list->height())));
+                });
+    }
+    m_left_insert -= inserted; // New tabs go before the tab actions.
+    connect(m_new_tab, &QAbstractButton::clicked, this, &c_tool_window::new_tab_requested);
 }
 
 void c_tool_window::set_current_tab(int index)

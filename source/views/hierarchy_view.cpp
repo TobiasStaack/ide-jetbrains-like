@@ -76,14 +76,16 @@ public:
             rect.setLeft(rect.left() + 22);
         }
         const QString name = index.data(Qt::DisplayRole).toString();
-        painter->setPen(index.data(k_muted_role).toBool() ? pal.text_muted : pal.text);
+        painter->setPen(row_text_color(index.data(k_muted_role).toBool() ? pal.text_muted : pal.text,
+                                       (opt.state & QStyle::State_Selected) != 0, view_has_focus(opt.widget)));
         const QString shown = opt.fontMetrics.elidedText(name, Qt::ElideRight, rect.width());
         painter->drawText(rect, Qt::AlignVCenter | Qt::AlignLeft, shown);
         rect.setLeft(rect.left() + opt.fontMetrics.horizontalAdvance(shown) + 6);
         const QString hint = index.data(k_hint_role).toString();
         if (!hint.isEmpty() && rect.width() > 0)
         {
-            painter->setPen(pal.text_muted);
+            painter->setPen(
+                row_text_color(pal.text_muted, (opt.state & QStyle::State_Selected) != 0, view_has_focus(opt.widget)));
             painter->drawText(rect, Qt::AlignVCenter | Qt::AlignLeft,
                               opt.fontMetrics.elidedText(hint, Qt::ElideRight, rect.width()));
         }

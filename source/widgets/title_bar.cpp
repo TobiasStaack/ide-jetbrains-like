@@ -124,7 +124,8 @@ protected:
      */
     void paintEvent(QPaintEvent* event) override
     {
-        if (m_fill.isValid())
+        // The reference RunWidgetButtonLook paints no running or stop fill while the action is disabled.
+        if (m_fill.isValid() && isEnabled())
         {
             QPainter painter(this);
             painter.setRenderHint(QPainter::Antialiasing, true);
@@ -478,6 +479,12 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     connect(minimize, &QAbstractButton::clicked, this, &c_title_bar::minimize_requested);
     connect(maximize, &QAbstractButton::clicked, this, &c_title_bar::maximize_requested);
     connect(close, &QAbstractButton::clicked, this, &c_title_bar::close_requested);
+
+    // Every main toolbar button uses the reference HeaderToolbarButtonLook.
+    for (c_flat_button* button : findChildren<c_flat_button*>())
+    {
+        button->set_header_look(true);
+    }
 
     set_project(QString());
 }

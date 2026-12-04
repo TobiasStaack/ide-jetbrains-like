@@ -9,6 +9,7 @@
 #include "lsp/lsp_client.h"
 #include "widgets/flat_button.h"
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QDir>
 #include <QDirIterator>
@@ -21,6 +22,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPainter>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -36,6 +38,8 @@ constexpr int k_kind_role = Qt::UserRole + 1;
 constexpr int k_payload_role = Qt::UserRole + 2;
 /// Result role: line number for text hits.
 constexpr int k_line_role = Qt::UserRole + 3;
+/// Item role: grey location text painted after the name.
+constexpr int k_secondary_role = Qt::UserRole + 4;
 /// Tab order of the reference: All, Classes, Files, Symbols, Actions, Text.
 constexpr e_search_scope k_tab_order[] = { e_search_scope::all,     e_search_scope::classes, e_search_scope::files,
                                            e_search_scope::symbols, e_search_scope::actions, e_search_scope::text };
@@ -81,6 +85,52 @@ bool skip_directory(const QString& name)
     return skipped.contains(name);
 }
 
+/**
+ * @brief Delegate painting "name  location" with the location in the grey of the reference renderers
+ *        (SimpleTextAttributes.GRAYED_ATTRIBUTES), which keep the grey on a selected row.
+ */
+class c_search_delegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    /** @copydoc QStyledItemDelegate::paint */
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        const QString secondary = index.data(k_secondary_role).toString();
+        if (secondary.isEmpty())
+        {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        const QString text = opt.text;
+        opt.text.clear();
+        QStyle* style = opt.widget ? opt.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+        const QRect text_rect = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, opt.widget);
+        const bool selected = (opt.state & QStyle::State_Selected) != 0;
+        const bool focused = view_has_focus(opt.widget);
+        const palette_t& pal = get_palette();
+        painter->save();
+        painter->setFont(opt.font);
+        painter->setPen(row_text_color(pal.text, selected, focused));
+        const QFontMetrics fm(opt.font);
+        const QString shown = fm.elidedText(text, Qt::ElideRight, text_rect.width());
+        painter->drawText(text_rect, Qt::AlignVCenter | Qt::AlignLeft, shown);
+        const int x = text_rect.left() + fm.horizontalAdvance(shown + QStringLiteral("  "));
+        if (shown == text && x < text_rect.right())
+        {
+            painter->setPen(row_text_color(pal.text_muted, selected, focused));
+            painter->drawText(QRect(x, text_rect.top(), text_rect.right() - x, text_rect.height()),
+                              Qt::AlignVCenter | Qt::AlignLeft,
+                              fm.elidedText(secondary, Qt::ElideRight, text_rect.right() - x));
+        }
+        painter->restore();
+    }
+};
+
 } // namespace
 
 c_search_everywhere::c_search_everywhere(QWidget* parent) : QFrame(parent, Qt::Popup | Qt::FramelessWindowHint)
@@ -110,6 +160,8 @@ c_search_everywhere::c_search_everywhere(QWidget* parent) : QFrame(parent, Qt::P
         auto* tab = new c_flat_button(e_icon::none, QString::fromLatin1(names[i]), e_button_style::pill, this);
         tab->setFixedHeight(28);
         tab->set_padding(10);
+        // SearchEverywhere.Tab.selectedBackground.
+        tab->set_checked_role(&palette_t::tab_selected);
         m_scopes->addButton(tab, static_cast<int>(k_tab_order[i]));
         tabs->addWidget(tab);
     }
@@ -130,8 +182,11 @@ c_search_everywhere::c_search_everywhere(QWidget* parent) : QFrame(parent, Qt::P
     root->addWidget(m_query);
 
     m_results = new QListWidget(this);
+    // The focus stays in the search field; the reference paints the result selection as focused.
+    m_results->setProperty("ts_always_focused", true);
     m_results->setFrameShape(QFrame::NoFrame);
     m_results->setIconSize(QSize(16, 16));
+    m_results->setItemDelegate(new c_search_delegate(m_results));
     on_theme_changed(m_results,
                      [=]()
                      {
@@ -256,12 +311,11 @@ void c_search_everywhere::request_symbols(const QString& query, bool classes, in
                                                c_completion_popup::kind_icon(kind, true));
                       painter.end();
                       // Symbol rows go first, like the reference contributors order (Classes before Files).
-                      auto* item = new QListWidgetItem(
-                          QIcon(pixmap),
-                          QStringLiteral("%1   %2   %3:%4")
-                              .arg(symbol.value(QStringLiteral("name")).toString(),
-                                   symbol.value(QStringLiteral("containerName")).toString(), QFileInfo(path).fileName())
-                              .arg(line + 1));
+                      auto* item = new QListWidgetItem(QIcon(pixmap), symbol.value(QStringLiteral("name")).toString());
+                      item->setData(k_secondary_role, QStringLiteral("%1   %2:%3")
+                                                          .arg(symbol.value(QStringLiteral("containerName")).toString(),
+                                                               QFileInfo(path).fileName())
+                                                          .arg(line + 1));
                       item->setData(k_kind_role, 0);
                       item->setData(k_payload_role, path);
                       item->setData(k_line_role, line + 1);
@@ -294,8 +348,9 @@ void c_search_everywhere::update_results()
     {
         auto* item = new QListWidgetItem(m_results);
         const QFileInfo info(path);
-        item->setText(line > 0 ? QStringLiteral("%1   %2:%3").arg(detail, info.fileName()).arg(line)
-                               : info.fileName() + QStringLiteral("    ") + root.relativeFilePath(info.absolutePath()));
+        item->setText(line > 0 ? detail : info.fileName());
+        item->setData(k_secondary_role, line > 0 ? QStringLiteral("%1:%2").arg(info.fileName()).arg(line)
+                                                 : root.relativeFilePath(info.absolutePath()));
         item->setIcon(c_icon_painter::file_icon(info.fileName()));
         item->setData(k_kind_role, 0);
         item->setData(k_payload_role, path);
@@ -352,7 +407,8 @@ void c_search_everywhere::update_results()
             }
             seen.insert(label);
             auto* item = new QListWidgetItem(m_results);
-            item->setText(label + QStringLiteral("    ") + path.chopped(3));
+            item->setText(label);
+            item->setData(k_secondary_role, path.chopped(3));
             item->setIcon(c_icon_painter::make_icon(e_icon::sparkle, &palette_t::text_muted));
             item->setData(k_kind_role, 1);
             item->setData(k_payload_role, id);

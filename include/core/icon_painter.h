@@ -106,6 +106,26 @@ public:
     static bool draw_svg(QPainter& painter, const QRectF& rect, const QString& name, const QColor& tint = QColor());
 
     /**
+     * @brief Applies the reference GrayFilter (the "grayFilter" UI key used by IconLoader.getDisabledIcon) to a colour.
+     * @param color Source colour.
+     * @param dark  True for the Darcula filter (-70,-70,100), false for the IntelliJ filter (33,-35,100).
+     * @return The disabled colour.
+     */
+    static QColor disabled_color(const QColor& color, bool dark);
+
+    /**
+     * @brief Draws an SVG through the reference disabled-icon filter, like IconLoader.getDisabledIcon.
+     * @param painter Active painter.
+     * @param rect    Target rectangle.
+     * @param name    Resource base name (without ".svg").
+     * @param dark    True for the Darcula filter, false for the IntelliJ filter.
+     * @param tint    Invalid = original colours; otherwise every pixel is recoloured before filtering.
+     * @return False if the resource does not exist.
+     */
+    static bool draw_svg_disabled(QPainter& painter, const QRectF& rect, const QString& name, bool dark,
+                                  const QColor& tint = QColor());
+
+    /**
      * @brief Returns the SVG resource name for an icon id.
      * @param icon Icon id.
      * @return Resource base name, or an empty string for procedurally drawn icons.

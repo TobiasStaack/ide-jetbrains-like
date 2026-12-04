@@ -164,15 +164,17 @@ public:
         }
         else if (!item.shortcut.isEmpty())
         {
-            // The reference PopupListElementRenderer shortcut label: right aligned, grey.
+            // The reference PopupListElementRenderer shortcut label: right aligned, MenuItem.acceleratorForeground
+            // (MenuItem.acceleratorSelectionForeground on the selected row).
             painter->setFont(option.font);
-            painter->setPen(item.enabled ? pal.text_muted : pal.text_disabled);
+            painter->setPen(!item.enabled ? pal.text_disabled : selected ? pal.accelerator_selected : pal.accelerator);
             painter->drawText(QRect(x, rect.y(), right - x, rect.height()), Qt::AlignVCenter | Qt::AlignRight,
                               item.shortcut);
             right -= option.fontMetrics.horizontalAdvance(item.shortcut) + k_shortcut_gap;
         }
         painter->setFont(option.font);
-        painter->setPen(item.enabled ? pal.text : pal.text_disabled);
+        // List.selectionForeground on the selected row.
+        painter->setPen(!item.enabled ? pal.text_disabled : selected ? pal.selection_text : pal.text);
         const QRect text_rect(x, rect.y(), right - x, rect.height());
         painter->drawText(text_rect, Qt::AlignVCenter | Qt::AlignLeft,
                           option.fontMetrics.elidedText(item.text, Qt::ElideRight, text_rect.width()));

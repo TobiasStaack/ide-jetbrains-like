@@ -97,6 +97,7 @@
         <file alias="chevron_up.svg">icons/chevron_up.svg</file>
         <file alias="class.svg">icons/class.svg</file>
         <file alias="close_small.svg">icons/close_small.svg</file>
+        <file alias="close_small_hovered.svg">icons/close_small_hovered.svg</file>
         <file alias="collapse_all.svg">icons/collapse_all.svg</file>
         <file alias="commit.svg">icons/commit.svg</file>
         <file alias="commit@20.svg">icons/commit@20.svg</file>
@@ -349,6 +350,7 @@
         <file alias="chevron_up_light.svg">icons/chevron_up_light.svg</file>
         <file alias="class_light.svg">icons/class_light.svg</file>
         <file alias="close_small_light.svg">icons/close_small_light.svg</file>
+        <file alias="close_small_hovered_light.svg">icons/close_small_hovered_light.svg</file>
         <file alias="collapse_all_light.svg">icons/collapse_all_light.svg</file>
         <file alias="commit@20_light.svg">icons/commit@20_light.svg</file>
         <file alias="commit_light.svg">icons/commit_light.svg</file>

@@ -935,4 +935,66 @@ e_icon c_icon_painter::icon_for_file(const QString& file_name)
     return e_icon::file_generic;
 }
 
+namespace
+{
+
+/**
+ * @brief Maps one ARGB pixel through the reference GrayFilter.
+ * @param rgb        Source pixel (not premultiplied).
+ * @param brightness Brightness in [-100, 100].
+ * @param contrast   Contrast in [-100, 100].
+ * @param alpha      Alpha in [0, 100].
+ * @return The filtered pixel.
+ */
+QRgb gray_filter_pixel(QRgb rgb, int brightness, int contrast, int alpha)
+{
+    const float b = static_cast<float>(std::pow(brightness, 3) / 10000.0);
+    const float c = contrast / 100.0f;
+    int gray = static_cast<int>(0.30 * qRed(rgb) + 0.59 * qGreen(rgb) + 0.11 * qBlue(rgb));
+    gray = b >= 0 ? static_cast<int>((gray + b * 255) / (1 + b)) : static_cast<int>(gray / (1 - b));
+    if (c >= 0)
+    {
+        gray = gray >= 127 ? static_cast<int>(gray + (255 - gray) * c) : static_cast<int>(gray - gray * c);
+    }
+    else
+    {
+        gray = static_cast<int>(127 + (gray - 127) * (c + 1));
+    }
+    gray = qBound(0, gray, 255);
+    return qRgba(gray, gray, gray, qAlpha(rgb) * alpha / 100);
+}
+
+} // namespace
+
+QColor c_icon_painter::disabled_color(const QColor& color, bool dark)
+{
+    // Darcula sets "grayFilter" to -70,-70,100; IntelliJ (and every light theme) to 33,-35,100.
+    return QColor::fromRgba(gray_filter_pixel(color.rgba(), dark ? -70 : 33, dark ? -70 : -35, 100));
+}
+
+bool c_icon_painter::draw_svg_disabled(QPainter& painter, const QRectF& rect, const QString& name, bool dark,
+                                       const QColor& tint)
+{
+    const qreal dpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+    QImage image(QSize(qCeil(rect.width() * dpr), qCeil(rect.height() * dpr)), QImage::Format_ARGB32);
+    image.fill(Qt::transparent);
+    bool found = false;
+    {
+        QPainter image_painter(&image);
+        image_painter.setRenderHint(QPainter::Antialiasing, true);
+        found = draw_svg(image_painter, QRectF(QPointF(0, 0), QSizeF(image.size())), name, tint);
+    }
+    for (int y = 0; y < image.height(); ++y)
+    {
+        auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+        for (int x = 0; x < image.width(); ++x)
+        {
+            line[x] = gray_filter_pixel(line[x], dark ? -70 : 33, dark ? -70 : -35, 100);
+        }
+    }
+    image.setDevicePixelRatio(dpr);
+    painter.drawImage(rect.topLeft(), image);
+    return found;
+}
+
 } // namespace ts_ide

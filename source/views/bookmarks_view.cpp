@@ -64,11 +64,13 @@ public:
             rect.setLeft(rect.left() + 22);
         }
         const QString text = index.data(Qt::DisplayRole).toString();
-        painter->setPen(get_palette().text);
+        painter->setPen(
+            row_text_color(get_palette().text, (opt.state & QStyle::State_Selected) != 0, view_has_focus(opt.widget)));
         painter->drawText(rect, Qt::AlignVCenter | Qt::AlignLeft,
                           opt.fontMetrics.elidedText(text, Qt::ElideRight, rect.width()));
         rect.setLeft(rect.left() + opt.fontMetrics.horizontalAdvance(text) + 8);
-        painter->setPen(get_palette().text_muted);
+        painter->setPen(row_text_color(get_palette().text_muted, (opt.state & QStyle::State_Selected) != 0,
+                                       view_has_focus(opt.widget)));
         painter->drawText(rect, Qt::AlignVCenter | Qt::AlignLeft,
                           opt.fontMetrics.elidedText(secondary, Qt::ElideRight, rect.width()));
         painter->restore();

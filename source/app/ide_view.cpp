@@ -518,11 +518,101 @@ void c_ide_view::build_tool_windows()
 
     // --- Git ---
     m_git_window = new c_tool_window(tr("Git"), false, this);
-    m_git_window->add_tab(tr("Log"));
-    m_git_window->add_tab(tr("Console"));
-    m_git_log = new c_git_log_view(m_git, m_git_window);
-    m_git_window->set_content(m_git_log);
-    connect(m_git_window, &c_tool_window::tab_changed, m_git_log, &c_git_log_view::show_page);
+    // VcsLogContentProvider: the main "Log" tab is not closable, "Console" and the extra log tabs are; "+" opens a
+    // new independent log tab ("Log-1", "Log-2", …).
+    const int log_tab = m_git_window->add_tab(tr("Log"));
+    auto console_tab = std::make_shared<int>(m_git_window->add_tab(tr("Console"), true));
+    auto* git_pages = new QStackedWidget(m_git_window);
+    m_git_log = new c_git_log_view(m_git, git_pages);
+    git_pages->addWidget(m_git_log);
+    m_git_window->set_content(git_pages);
+    auto git_tab_pages = std::make_shared<QHash<int, c_git_log_view*>>();
+    auto show_git_tab = [this, git_pages, git_tab_pages, log_tab, console_tab](int tab)
+    {
+        if (tab == log_tab || tab == *console_tab)
+        {
+            git_pages->setCurrentWidget(m_git_log);
+            m_git_log->show_page(tab == *console_tab ? 1 : 0);
+        }
+        else if (c_git_log_view* page = git_tab_pages->value(tab))
+        {
+            git_pages->setCurrentWidget(page);
+        }
+    };
+    connect(m_git_window, &c_tool_window::tab_changed, this, show_git_tab);
+    // Vcs.Log.ToolWindow.TabActions: Vcs.Log.OpenAnotherTab (+) and the dropdown group with "Open New Git Log Editor
+    // Tab", "Show History", "Show VCS Console Tab" and "Settings".
+    m_git_window->set_tab_actions(tr("Open New Git Log Tab"),
+                                  [this, console_tab, show_git_tab]()
+                                  {
+                                      const auto row = [](const QString& text, std::function<void()> run)
+                                      {
+                                          list_popup_item_t item;
+                                          item.text = text;
+                                          item.enabled = bool(run);
+                                          item.on_triggered = std::move(run);
+                                          return item;
+                                      };
+                                      std::vector<list_popup_item_t> items;
+                                      items.push_back(row(tr("Open New Git Log Editor Tab"), {}));
+                                      items.push_back(row(tr("Show History"), {}));
+                                      items.push_back(row(tr("Show VCS Console Tab"),
+                                                          [this, console_tab, show_git_tab]()
+                                                          {
+                                                              // ShowVcsConsoleTabAction: recreates the closed Console
+                                                              // tab and selects it.
+                                                              if (*console_tab < 0)
+                                                              {
+                                                                  *console_tab =
+                                                                      m_git_window->add_tab(tr("Console"), true);
+                                                              }
+                                                              m_git_window->set_current_tab(*console_tab);
+                                                              show_git_tab(*console_tab);
+                                                          }));
+                                      items.push_back(list_popup_item_t::make_separator());
+                                      items.push_back(row(tr("Settings"), {}));
+                                      return items;
+                                  });
+    connect(m_git_window, &c_tool_window::new_tab_requested, this,
+            [this, git_pages, git_tab_pages, show_git_tab]()
+            {
+                int number = 1;
+                QSet<QString> used;
+                for (c_git_log_view* page : std::as_const(*git_tab_pages))
+                {
+                    used.insert(page->objectName());
+                }
+                while (used.contains(QStringLiteral("Log-%1").arg(number)))
+                {
+                    ++number;
+                }
+                const QString name = QStringLiteral("Log-%1").arg(number);
+                auto* page = new c_git_log_view(m_git, git_pages);
+                page->setObjectName(name);
+                git_pages->addWidget(page);
+                const int tab = m_git_window->add_tab(name, true);
+                git_tab_pages->insert(tab, page);
+                m_git_window->set_current_tab(tab);
+                show_git_tab(tab);
+                page->reload();
+            });
+    connect(m_git_window, &c_tool_window::tab_close_requested, this,
+            [this, git_tab_pages, log_tab, console_tab](int tab)
+            {
+                if (tab == log_tab)
+                {
+                    return;
+                }
+                if (tab == *console_tab)
+                {
+                    *console_tab = -1;
+                }
+                if (c_git_log_view* page = git_tab_pages->take(tab))
+                {
+                    page->deleteLater();
+                }
+                m_git_window->remove_tab(tab);
+            });
     // Like the reference, the header shows only the Log and Console tabs; fetch and update live in the branches
     // toolbar of the Log tab and push in the VCS menu.
 

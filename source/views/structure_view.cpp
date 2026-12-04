@@ -73,10 +73,6 @@ enum e_symbol_kind
     k_kind_type_parameter = 26
 };
 
-/// SearchMatch.startBackground of the reference theme (search-match-bg).
-const QColor k_search_match_bg(0xba, 0x97, 0x52);
-/// Tree.hoverBackground of the reference theme (selection-bg-hovered).
-const QColor k_tree_hover_bg(255, 255, 255, 0x10);
 /// SpeedSearch.borderColor of the reference theme (control-border).
 const QColor k_speed_search_border(0x40, 0x43, 0x4a);
 /// SpeedSearch.errorForeground of the reference theme (text-error).
@@ -387,11 +383,16 @@ public:
                 const int width = fm.horizontalAdvance(name.mid(at, search.size()));
                 painter->setRenderHint(QPainter::Antialiasing);
                 painter->setPen(Qt::NoPen);
-                painter->setBrush(k_search_match_bg);
+                painter->setBrush(get_palette().search_match_bg); // SearchMatch.startBackground.
                 painter->drawRoundedRect(QRectF(left, r.top() + 3, width, r.height() - 6), 3, 3);
             }
         }
-        painter->setPen(get_palette().text);
+        // drawRow() paints the selection bar itself and clears State_Selected, so ask the view.
+        const auto* tree = qobject_cast<const QTreeView*>(option.widget);
+        const bool selected =
+            tree ? tree->selectionModel()->isSelected(index) : (option.state & QStyle::State_Selected) != 0;
+        const bool focused = tree ? tree->hasFocus() : view_has_focus(option.widget);
+        painter->setPen(row_text_color(get_palette().text, selected, focused));
         const QRect text_rect(x, r.top(), r.right() - x, r.height());
         // A name wider than the row is elided like the detail instead of being cut mid-glyph.
         const QString shown_name = fm.elidedText(name, Qt::ElideRight, qMax(0, text_rect.width()));
@@ -414,7 +415,7 @@ public:
             const bool attached = detail.startsWith(QLatin1Char('(')) || detail.startsWith(QLatin1Char(':'));
             const int detail_x =
                 x + fm.horizontalAdvance(name) + (attached ? 0 : fm.horizontalAdvance(QLatin1Char(' ')));
-            painter->setPen(get_palette().text_muted);
+            painter->setPen(row_text_color(get_palette().text_muted, selected, focused));
             painter->drawText(QRect(detail_x, r.top(), qMax(0, r.right() - detail_x), r.height()),
                               Qt::AlignVCenter | Qt::AlignLeft,
                               fm.elidedText(detail, Qt::ElideRight, qMax(0, r.right() - detail_x)));
@@ -1216,8 +1217,8 @@ void c_structure_view::drawRow(QPainter* painter, const QStyleOptionViewItem& op
     {
         // selection-bg-active (#2A4371) with focus, selection-bg-inactive (#33353B) without, Tree.hoverBackground on
         // hover; one rounded bar ending before the overlay scrollbar column like the Project tree.
-        const QColor color =
-            selected ? (hasFocus() ? get_palette().selection : get_palette().selection_idle) : k_tree_hover_bg;
+        const QColor color = selected ? (hasFocus() ? get_palette().selection : get_palette().selection_idle)
+                                      : (hasFocus() ? get_palette().row_hover : get_palette().row_hover_idle);
         const QRect bar(viewport()->rect().left() + 2, option.rect.top(), viewport()->width() - 13,
                         option.rect.height());
         painter->save();

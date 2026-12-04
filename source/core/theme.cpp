@@ -257,7 +257,8 @@ QPalette make_qt_palette(const palette_t& pal)
     palette.setColor(QPalette::Button, pal.window_bg);
     palette.setColor(QPalette::ButtonText, pal.text);
     palette.setColor(QPalette::Highlight, pal.selection);
-    palette.setColor(QPalette::HighlightedText, pal.text);
+    palette.setColor(QPalette::HighlightedText, pal.selection_text);
+    palette.setColor(QPalette::Inactive, QPalette::HighlightedText, pal.selection_text_idle);
     palette.setColor(QPalette::ToolTipBase, pal.tooltip_bg);
     palette.setColor(QPalette::ToolTipText, pal.tooltip_text);
     palette.setColor(QPalette::PlaceholderText, pal.text_muted);
@@ -349,6 +350,26 @@ const palette_t& get_palette()
     return header_scope_depth() > 0 ? header_palette() : active_palette();
 }
 
+bool view_has_focus(const QWidget* view)
+{
+    if (view && !qobject_cast<const QAbstractItemView*>(view) && view->parentWidget())
+    {
+        view = view->parentWidget(); // A viewport.
+    }
+    return view && (view->property("ts_always_focused").toBool() || view->hasFocus());
+}
+
+QColor row_text_color(const QColor& normal, bool selected, bool focused)
+{
+    const palette_t& pal = get_palette();
+    if (!selected)
+    {
+        return normal;
+    }
+    const QColor& selection_text = focused ? pal.selection_text : pal.selection_text_idle;
+    return selection_text != pal.text ? selection_text : normal;
+}
+
 palette_t make_header_palette(const palette_t& pal)
 {
     if (pal.header_bg == pal.window_bg)
@@ -409,6 +430,154 @@ const std::vector<theme_info_t>& themes()
 }
 
 /**
+ * @brief Sets the colours of the tool window stripe buttons, the editor tabs and the status bar widgets.
+ *
+ * Values are resolved from the reference's ToolWindow.Button.*, ToolWindow.Stripe.*, EditorTabs.* and
+ * StatusBar.Widget.* keys; keys a theme lacks fall back to the reference's JBUI.CurrentTheme code defaults.
+ * @param p Palette to update.
+ * @param theme Theme the palette belongs to.
+ */
+static void set_chrome_state_colors(palette_t& p, e_theme theme)
+{
+    const auto rgb = [](unsigned v, int a = 255) { return QColor((v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff, a); };
+    switch (theme)
+    {
+    case e_theme::islands_dark:
+        break;
+    case e_theme::islands_light:
+        p.etab_unselected_blend = 0.9;
+        p.crumb_selection_inactive_bg = rgb(0x000000, 0x12);
+        p.stripe_separator = rgb(0x000000, 0x20);
+        p.stripe_drop_bg = rgb(0x3671e5, 0x40);
+        p.stripe_floating_bg = rgb(0xdddfe4);
+        p.dnd_area_bg = rgb(0xa0bdf8, 0x4d);
+        p.etab_selected_bg = rgb(0xe3ebfe);
+        p.etab_selected_border = rgb(0xa7c5ff);
+        p.etab_inactive_bg = rgb(0xe9eaee);
+        p.etab_inactive_border = rgb(0xd1d3d9);
+        p.etab_hover = p.etab_hover_inactive = rgb(0x000000, 0x12);
+        p.etab_underline_inactive = rgb(0xdddfe4);
+        p.status_widget_fg = rgb(0x5f6269);
+        p.status_widget_hover_fg = rgb(0x000000);
+        p.status_widget_hover_bg = p.status_widget_pressed_bg = rgb(0x000000, 0x12);
+        break;
+    case e_theme::islands_darcula:
+        p.crumb_selection_inactive_bg = rgb(0xffffff, 0x18);
+        p.stripe_selected_bg = rgb(0x3574f0);
+        p.stripe_separator = rgb(0x5a5d63);
+        p.stripe_dnd_separator = rgb(0x404040);
+        p.stripe_drop_bg = rgb(0x35538f, 0x99);
+        p.stripe_drop_border = rgb(0x548af7);
+        p.stripe_floating_bg = rgb(0x4e5157);
+        p.etab_selected_bg = rgb(0x2b405a);
+        p.etab_selected_border = rgb(0x385475);
+        p.etab_inactive_bg = rgb(0x35393b);
+        p.etab_inactive_border = rgb(0x454a4d);
+        p.etab_hover = rgb(0x35393b);
+        p.etab_hover_inactive = rgb(0x1e1f22, 0);
+        p.etab_underline = rgb(0x3574f0);
+        p.etab_underline_inactive = rgb(0x5a5d63);
+        p.status_widget_fg = rgb(0x9da0a8);
+        p.status_widget_hover_fg = rgb(0xdfe1e5);
+        p.status_widget_hover_bg = rgb(0xffffff, 0x18);
+        p.status_widget_pressed_bg = rgb(0x43454a);
+        break;
+    case e_theme::dark:
+        p.crumb_selection_inactive_bg = rgb(0x43454a);
+        p.stripe_selected_bg = rgb(0x3574f0);
+        p.stripe_separator = rgb(0x43454a);
+        p.stripe_dnd_separator = rgb(0x548af7);
+        p.stripe_drop_bg = rgb(0x35538f, 0x99);
+        p.stripe_drop_border = rgb(0x548af7);
+        p.stripe_floating_bg = rgb(0x4e5157);
+        p.etab_selected_bg = p.etab_inactive_bg = rgb(0x1e1f22);
+        p.etab_hover = p.etab_hover_inactive = rgb(0x1e1f22, 0);
+        p.etab_underline = rgb(0x3574f0);
+        p.etab_underline_inactive = rgb(0x5a5d63);
+        p.status_widget_fg = rgb(0x9da0a8);
+        p.status_widget_hover_fg = rgb(0xdfe1e5);
+        p.status_widget_hover_bg = rgb(0x393b40);
+        p.status_widget_pressed_bg = rgb(0x43454a);
+        break;
+    case e_theme::light:
+    case e_theme::light_with_light_header:
+        p.etab_unselected_blend = 0.9;
+        p.crumb_selection_inactive_bg = rgb(0xdfe1e5);
+        p.stripe_selected_bg = rgb(0x3574f0);
+        p.stripe_separator = rgb(0xc9ccd6);
+        p.stripe_dnd_separator = rgb(0x709cf5);
+        p.stripe_drop_bg = rgb(0xd4e2ff);
+        p.stripe_drop_border = rgb(0x709cf5);
+        p.stripe_floating_bg = rgb(0xdfe1e5);
+        p.dnd_area_bg = rgb(0xa0bdf8, 0x4d);
+        p.etab_selected_bg = p.etab_inactive_bg = rgb(0xffffff);
+        p.etab_hover = p.etab_hover_inactive = rgb(0xffffff, 0);
+        p.etab_underline = rgb(0x3574f0);
+        p.etab_underline_inactive = rgb(0xa8adbd);
+        p.status_widget_fg = rgb(0x6c707e);
+        p.status_widget_hover_fg = rgb(0x000000);
+        p.status_widget_hover_bg = rgb(0xebecf0);
+        p.status_widget_pressed_bg = rgb(0xdfe1e5);
+        break;
+    case e_theme::darcula:
+        p.etab_unselected_alpha = p.etab_unselected_blend = 1.0; // Classic theme: no dimming keys.
+        p.crumb_selection_inactive_bg = rgb(0x0d293e);
+        // No ToolWindow.Button.selected* keys: the focused button keeps the pressed fill and the plain icon.
+        p.stripe_selected_bg = rgb(0x5c6164);
+        p.stripe_selected_fg = QColor();
+        p.stripe_separator = rgb(0x43454a);
+        p.stripe_dnd_separator = rgb(0x548af7);
+        p.stripe_drop_bg = rgb(0x366acf);
+        p.stripe_drop_border = rgb(0x548af7);
+        p.stripe_floating_bg = rgb(0x5c6164);
+        p.dnd_area_bg = rgb(0x366acf);
+        p.etab_selected_bg = p.etab_inactive_bg = rgb(0x4e5254);
+        p.etab_hover = p.etab_hover_inactive = rgb(0x000000, 0x59);
+        p.etab_underline = rgb(0x4a88c7);
+        p.etab_underline_inactive = rgb(0x747a80);
+        p.etab_underline_height = 3;
+        p.etab_underline_arc = 0;
+        p.status_widget_fg = p.status_widget_hover_fg = rgb(0xbbbbbb);
+        p.status_widget_hover_bg = rgb(0x4c5052);
+        p.status_widget_pressed_bg = rgb(0x5c6164);
+        break;
+    case e_theme::intellij_light:
+        p.etab_unselected_alpha = p.etab_unselected_blend = 1.0; // Classic theme: no dimming keys.
+        p.crumb_selection_inactive_bg = rgb(0xd5d5d5);
+        p.stripe_selected_bg = rgb(0x555555, 0x55);
+        p.stripe_selected_fg = rgb(0x000000);
+        p.stripe_separator = p.stripe_dnd_separator = rgb(0xd1d1d1);
+        p.stripe_drop_bg = rgb(0xa0bdf8);
+        p.stripe_drop_border = rgb(0x407bf2);
+        p.stripe_floating_bg = rgb(0xd1d1d1);
+        p.dnd_area_bg = rgb(0xa0bdf8);
+        p.etab_selected_bg = p.etab_inactive_bg = rgb(0xffffff);
+        p.etab_hover = p.etab_hover_inactive = rgb(0x000000, 0x19);
+        p.etab_underline = rgb(0x4083c9);
+        p.etab_underline_inactive = rgb(0x9ca7b8);
+        p.etab_underline_height = 3;
+        p.etab_underline_arc = 0;
+        p.status_widget_fg = p.status_widget_hover_fg = rgb(0x000000);
+        p.status_widget_hover_bg = rgb(0xdfdfdf);
+        p.status_widget_pressed_bg = rgb(0xd1d1d1);
+        break;
+    case e_theme::high_contrast:
+        p.crumb_selection_inactive_bg = rgb(0x42424f);
+        p.stripe_selected_bg = rgb(0x3333ff);
+        p.stripe_separator = p.stripe_dnd_separator = rgb(0xc4c4c4);
+        p.dnd_area_bg = rgb(0x00eaff, 0x7f);
+        p.etab_selected_bg = rgb(0x2121a6);
+        p.etab_selected_border = rgb(0x5959ff);
+        p.etab_inactive_bg = rgb(0x000000);
+        p.etab_inactive_border = rgb(0x1aebff);
+        p.etab_underline = p.etab_underline_inactive = rgb(0x1aebff);
+        p.etab_underline_height = 5;
+        p.status_widget_fg = rgb(0xffffff);
+        break;
+    }
+}
+
+/**
  * @brief Sets the reference code defaults of the log colours, used by the classic dark themes without
  * VersionControl.* keys.
  * @param p Palette to update.
@@ -442,6 +611,25 @@ palette_t make_palette(e_theme theme)
         p.button_bg = QColor(0xe9, 0xea, 0xee);
         p.button_hover = QColor(0x00, 0x00, 0x00, 0x12);
         p.button_pressed = QColor(0x00, 0x00, 0x00, 0x20);
+        p.action_focus_border = QColor(0x38, 0x71, 0xe1);
+        p.focus_border = QColor(0xf7, 0xf8, 0xf9);
+        p.button_focus_border = QColor(0xf7, 0xf8, 0xf9);
+        p.default_focus_border = QColor(0xf7, 0xf8, 0xf9);
+        p.button_disabled_border = QColor(0xdd, 0xdf, 0xe4);
+        p.button_fill = QColor(0xff, 0xff, 0xff);
+        p.tab_underline = QColor(0x38, 0x71, 0xe1);
+        p.tab_disabled_underline = QColor(0xab, 0xab, 0xab);
+        p.tab_hover = QColor(0x00, 0x00, 0x00, 0x12);
+        p.tab_underline_height = 3;
+        p.button_border = QColor(0xd1, 0xd3, 0xd9);
+        p.default_border = QColor(0x38, 0x71, 0xe1);
+        p.default_text = QColor(0xff, 0xff, 0xff);
+        p.error_focus = QColor(0xe4, 0x65, 0x6e);
+        p.error_inactive = QColor(0xff, 0xc4, 0xc5);
+        p.warning_focus = QColor(0xc2, 0x80, 0x13);
+        p.warning_inactive = QColor(0xf4, 0xcd, 0x9a);
+        p.button_radius = 4;
+        p.field_radius = 4;
         p.row_hover = QColor(0x00, 0x00, 0x00, 0x08);
         p.separator = QColor(0xe9, 0xea, 0xee);
         p.divider = QColor(0xff, 0xff, 0xff, 0x00);
@@ -450,11 +638,29 @@ palette_t make_palette(e_theme theme)
         p.text_disabled = QColor(0x9f, 0xa2, 0xa8);
         p.icon = QColor(0x6c, 0x70, 0x7e);
         p.link = QColor(0x2f, 0x5e, 0xb9);
+        p.link_pressed = p.link;
         p.badge = QColor(0xc5, 0x4e, 0x58);
         p.error = QColor(0x7f, 0x00, 0x00);
         p.warning = QColor(0xf2, 0xbf, 0x57);
         p.selection = QColor(0xd0, 0xdf, 0xfe);
         p.selection_idle = QColor(0xe9, 0xea, 0xee);
+        p.selection_text = QColor(0x00, 0x00, 0x00);
+        p.selection_text_idle = QColor(0x00, 0x00, 0x00);
+        p.accelerator_selected = QColor(0x73, 0x76, 0x7c);
+        p.info_text = QColor(0x73, 0x76, 0x7c);
+        p.completion_text = QColor(0x08, 0x08, 0x08);
+        p.completion_match = QColor(0x2f, 0x5e, 0xb9);
+        p.completion_selection = QColor(0xd0, 0xdf, 0xfe);
+        p.completion_selection_idle = QColor(0xe9, 0xea, 0xee);
+        p.completion_bg = QColor(0xff, 0xff, 0xff);
+        p.advertiser_fg = QColor(0x73, 0x76, 0x7c);
+        p.advertiser_bg = QColor(0xf7, 0xf8, 0xf9);
+        p.advertiser_border = QColor(0xff, 0xff, 0xff);
+        p.row_hover_idle = QColor(0x00, 0x00, 0x00, 0x08);
+        p.drop_border = QColor(0x38, 0x71, 0xe1);
+        p.drop_row_bg = QColor(0x35, 0x73, 0xf0, 0x26);
+        p.drop_area_bg = QColor(0x3d, 0x7d, 0xcc, 0x33);
+        p.search_match_bg = QColor(0xfe, 0xe6, 0xb1);
         p.menu_bg = QColor(0xff, 0xff, 0xff);
         p.menu_border = QColor(0xd1, 0xd3, 0xd9);
         p.field_border = QColor(0xd1, 0xd3, 0xd9);
@@ -510,6 +716,7 @@ palette_t make_palette(e_theme theme)
         p.button_bg = QColor(0x3c, 0x3f, 0x41);
         p.button_hover = QColor(0xff, 0xff, 0xff, 0x12);
         p.button_pressed = QColor(0xff, 0xff, 0xff, 0x26);
+        p.action_focus_border = QColor(0x35, 0x74, 0xf0);
         p.row_hover = QColor(0x39, 0x3b, 0x40);
         p.separator = QColor(0x40, 0x40, 0x40);
         p.divider = QColor(0x51, 0x51, 0x51);
@@ -519,12 +726,49 @@ palette_t make_palette(e_theme theme)
         p.accelerator = QColor(0x6f, 0x73, 0x7a);
         p.icon = QColor(0xce, 0xd0, 0xd6);
         p.accent = QColor(0x36, 0x58, 0x80);
+        p.focus_ring = QColor(0x36, 0x67, 0x99);
+        p.focus_border = QColor(0x46, 0x6d, 0x94, 0x00);
+        p.button_focus_border = QColor(0x46, 0x6d, 0x94);
+        p.default_focus_border = QColor(0x53, 0x76, 0x99);
+        p.button_disabled_border = QColor(0x4a, 0x4a, 0x4a);
+        p.button_fill = QColor(0x4c, 0x50, 0x52);
+        p.tab_underline = QColor(0x4a, 0x88, 0xc7);
+        p.tab_disabled_underline = QColor(0x7a, 0x7a, 0x7a);
+        p.tab_hover = QColor(0x39, 0x3b, 0x40);
+        p.tab_underline_height = 3;
+        p.button_border = QColor(0x5e, 0x60, 0x60);
+        p.default_border = QColor(0x4c, 0x70, 0x8c);
+        p.default_text = QColor(0xbb, 0xbb, 0xbb);
+        p.error_focus = QColor(0x8b, 0x3c, 0x3c);
+        p.error_inactive = QColor(0x72, 0x52, 0x52);
+        p.warning_focus = QColor(0xac, 0x79, 0x20);
+        p.warning_inactive = QColor(0x6e, 0x53, 0x24);
+        p.button_radius = 4;
+        p.field_radius = 4;
         p.link = QColor(0x58, 0x9d, 0xf6);
+        p.link_pressed = QColor(0xba, 0x6f, 0x25);
         p.badge = QColor(0xdb, 0x5c, 0x5c);
         p.error = QColor(0xff, 0x6b, 0x68);
         p.warning = QColor(0xbe, 0x91, 0x17);
         p.selection = QColor(0x30, 0x4c, 0x80);
         p.selection_idle = QColor(0x47, 0x4a, 0x4d);
+        p.selection_text = QColor(0xdf, 0xe1, 0xe5);
+        p.selection_text_idle = QColor(0xdf, 0xe1, 0xe5);
+        p.accelerator_selected = QColor(0xbb, 0xbb, 0xbb);
+        p.info_text = QColor(0x82, 0x82, 0x82);
+        p.completion_text = QColor(0xb4, 0xb8, 0xbf);
+        p.completion_match = QColor(0x54, 0x8a, 0xf7);
+        p.completion_selection = QColor(0x30, 0x4c, 0x80);
+        p.completion_selection_idle = QColor(0x47, 0x4a, 0x4d);
+        p.completion_bg = QColor(0x46, 0x48, 0x4a);
+        p.advertiser_fg = QColor(0x86, 0x8a, 0x91);
+        p.advertiser_bg = QColor(0x33, 0x33, 0x33);
+        p.advertiser_border = QColor(0x45, 0x49, 0x4a);
+        p.row_hover_idle = QColor(0x46, 0x4a, 0x4d);
+        p.drop_border = QColor(0x35, 0x74, 0xf0);
+        p.drop_row_bg = QColor(0x35, 0x73, 0xf0, 0x26);
+        p.drop_area_bg = QColor(0xff, 0xff, 0xff, 0x33);
+        p.search_match_bg = QColor(0xba, 0x97, 0x52);
         p.menu_bg = QColor(0x33, 0x33, 0x33);
         p.menu_border = QColor(0x47, 0x47, 0x47);
         p.field_border = QColor(0x5c, 0x5c, 0x5c);
@@ -577,6 +821,7 @@ palette_t make_palette(e_theme theme)
         p.button_bg = QColor(0x2b, 0x2d, 0x30);
         p.button_hover = QColor(0xff, 0xff, 0xff, 0x16);
         p.button_pressed = QColor(0xff, 0xff, 0xff, 0x26);
+        p.action_focus_border = QColor(0x35, 0x74, 0xf0);
         p.row_hover = QColor(0x39, 0x3b, 0x40);
         p.separator = QColor(0x39, 0x3b, 0x40);
         p.divider = QColor(0x1e, 0x1f, 0x22);
@@ -586,10 +831,47 @@ palette_t make_palette(e_theme theme)
         p.accelerator = QColor(0x6f, 0x73, 0x7a);
         p.icon = QColor(0xce, 0xd0, 0xd6);
         p.accent = QColor(0x35, 0x74, 0xf0);
+        p.focus_ring = p.accent;
+        p.focus_border = QColor(0x2b, 0x2d, 0x30);
+        p.button_focus_border = QColor(0x2b, 0x2d, 0x30);
+        p.default_focus_border = QColor(0x1e, 0x1f, 0x22);
+        p.button_disabled_border = QColor(0x43, 0x45, 0x4a);
+        p.button_fill = QColor(0x2b, 0x2d, 0x30);
+        p.tab_underline = QColor(0x35, 0x74, 0xf0);
+        p.tab_disabled_underline = QColor(0x7a, 0x7a, 0x7a);
+        p.tab_hover = QColor(0x43, 0x45, 0x4a);
+        p.tab_underline_height = 3;
+        p.button_border = QColor(0x4e, 0x51, 0x57);
+        p.default_border = QColor(0x35, 0x74, 0xf0);
+        p.default_text = QColor(0xff, 0xff, 0xff);
+        p.error_focus = QColor(0x9c, 0x4e, 0x4e);
+        p.error_inactive = QColor(0x5e, 0x38, 0x38);
+        p.warning_focus = QColor(0x9e, 0x81, 0x4a);
+        p.warning_inactive = QColor(0x5e, 0x4d, 0x33);
+        p.button_radius = 4;
+        p.field_radius = 4;
         p.link = QColor(0x6b, 0x9b, 0xfa);
+        p.link_pressed = p.link;
         p.badge = QColor(0xdb, 0x5c, 0x5c);
         p.selection = QColor(0x2e, 0x43, 0x6e);
         p.selection_idle = QColor(0x43, 0x45, 0x4a);
+        p.selection_text = QColor(0xdf, 0xe1, 0xe5);
+        p.selection_text_idle = QColor(0xdf, 0xe1, 0xe5);
+        p.accelerator_selected = QColor(0xbb, 0xbb, 0xbb);
+        p.info_text = QColor(0x6f, 0x73, 0x7a);
+        p.completion_text = QColor(0xb4, 0xb8, 0xbf);
+        p.completion_match = QColor(0x54, 0x8a, 0xf7);
+        p.completion_selection = QColor(0x2e, 0x43, 0x6e);
+        p.completion_selection_idle = QColor(0x43, 0x45, 0x4a);
+        p.completion_bg = QColor(0x2b, 0x2d, 0x30);
+        p.advertiser_fg = QColor(0x86, 0x8a, 0x91);
+        p.advertiser_bg = QColor(0x39, 0x3b, 0x40);
+        p.advertiser_border = QColor(0x39, 0x3b, 0x40);
+        p.row_hover_idle = QColor(0x46, 0x4a, 0x4d);
+        p.drop_border = QColor(0x35, 0x74, 0xf0);
+        p.drop_row_bg = QColor(0x35, 0x73, 0xf0, 0x26);
+        p.drop_area_bg = QColor(0xff, 0xff, 0xff, 0x33);
+        p.search_match_bg = QColor(0xba, 0x97, 0x52);
         p.menu_bg = QColor(0x2b, 0x2d, 0x30);
         p.menu_border = QColor(0x43, 0x45, 0x4a);
         p.field_border = QColor(0x4e, 0x51, 0x57);
@@ -617,6 +899,7 @@ palette_t make_palette(e_theme theme)
         p.button_bg = QColor(0xf7, 0xf8, 0xfa);
         p.button_hover = QColor(0x00, 0x00, 0x00, 0x12);
         p.button_pressed = QColor(0x00, 0x00, 0x00, 0x1d);
+        p.action_focus_border = QColor(0x46, 0x82, 0xfa);
         p.row_hover = QColor(0xed, 0xf3, 0xff);
         p.separator = QColor(0xeb, 0xec, 0xf0);
         p.divider = QColor(0xeb, 0xec, 0xf0);
@@ -626,12 +909,49 @@ palette_t make_palette(e_theme theme)
         p.accelerator = QColor(0x81, 0x85, 0x94);
         p.icon = QColor(0x6c, 0x70, 0x7e);
         p.accent = QColor(0x35, 0x74, 0xf0);
+        p.focus_ring = p.accent;
+        p.focus_border = QColor(0xff, 0xff, 0xff);
+        p.button_focus_border = QColor(0xff, 0xff, 0xff);
+        p.default_focus_border = QColor(0xff, 0xff, 0xff);
+        p.button_disabled_border = QColor(0xdf, 0xe1, 0xe5);
+        p.button_fill = QColor(0xff, 0xff, 0xff);
+        p.tab_underline = QColor(0x35, 0x74, 0xf0);
+        p.tab_disabled_underline = QColor(0xab, 0xab, 0xab);
+        p.tab_hover = QColor(0xeb, 0xec, 0xf0);
+        p.tab_underline_height = 3;
+        p.button_border = QColor(0xc9, 0xcc, 0xd6);
+        p.default_border = QColor(0x35, 0x74, 0xf0);
+        p.default_text = QColor(0xff, 0xff, 0xff);
+        p.error_focus = QColor(0xdb, 0x3b, 0x4b);
+        p.error_inactive = QColor(0xfa, 0xd4, 0xd8);
+        p.warning_focus = QColor(0xff, 0xaf, 0x0f);
+        p.warning_inactive = QColor(0xfe, 0xe6, 0xb1);
+        p.button_radius = 4;
+        p.field_radius = 4;
         p.link = QColor(0x31, 0x5f, 0xbd);
+        p.link_pressed = p.link;
         p.badge = QColor(0xdb, 0x3b, 0x4b);
         p.error = QColor(0x7f, 0x00, 0x00);
         p.warning = QColor(0xf2, 0xbf, 0x57);
         p.selection = QColor(0xd4, 0xe2, 0xff);
         p.selection_idle = QColor(0xdf, 0xe1, 0xe5);
+        p.selection_text = QColor(0x00, 0x00, 0x00);
+        p.selection_text_idle = QColor(0x00, 0x00, 0x00);
+        p.accelerator_selected = QColor(0x81, 0x85, 0x94);
+        p.info_text = QColor(0x81, 0x85, 0x94);
+        p.completion_text = QColor(0x27, 0x28, 0x2e);
+        p.completion_match = QColor(0x35, 0x74, 0xf0);
+        p.completion_selection = QColor(0xd4, 0xe2, 0xff);
+        p.completion_selection_idle = QColor(0xdf, 0xe1, 0xe5);
+        p.completion_bg = QColor(0xff, 0xff, 0xff);
+        p.advertiser_fg = QColor(0x81, 0x85, 0x94);
+        p.advertiser_bg = QColor(0xf7, 0xf8, 0xfa);
+        p.advertiser_border = QColor(0xf7, 0xf8, 0xfa);
+        p.row_hover_idle = QColor(0xf5, 0xf5, 0xf5);
+        p.drop_border = QColor(0x35, 0x74, 0xf0);
+        p.drop_row_bg = QColor(0x35, 0x73, 0xf0, 0x26);
+        p.drop_area_bg = QColor(0x3d, 0x7d, 0xcc, 0x33);
+        p.search_match_bg = QColor(0xfe, 0xe6, 0xb1);
         p.menu_bg = QColor(0xff, 0xff, 0xff);
         p.menu_border = QColor(0xb9, 0xbd, 0xc9);
         p.field_border = QColor(0xc9, 0xcc, 0xd6);
@@ -688,6 +1008,7 @@ palette_t make_palette(e_theme theme)
         p.button_bg = QColor(0xf7, 0xf8, 0xfa);
         p.button_hover = QColor(0x00, 0x00, 0x00, 0x12);
         p.button_pressed = QColor(0x00, 0x00, 0x00, 0x1d);
+        p.action_focus_border = QColor(0x46, 0x82, 0xfa);
         p.row_hover = QColor(0xed, 0xf3, 0xff);
         p.separator = QColor(0xeb, 0xec, 0xf0);
         p.divider = QColor(0xeb, 0xec, 0xf0);
@@ -697,12 +1018,49 @@ palette_t make_palette(e_theme theme)
         p.accelerator = QColor(0x81, 0x85, 0x94);
         p.icon = QColor(0x6c, 0x70, 0x7e);
         p.accent = QColor(0x35, 0x74, 0xf0);
+        p.focus_ring = p.accent;
+        p.focus_border = QColor(0xff, 0xff, 0xff);
+        p.button_focus_border = QColor(0xff, 0xff, 0xff);
+        p.default_focus_border = QColor(0xff, 0xff, 0xff);
+        p.button_disabled_border = QColor(0xdf, 0xe1, 0xe5);
+        p.button_fill = QColor(0xff, 0xff, 0xff);
+        p.tab_underline = QColor(0x35, 0x74, 0xf0);
+        p.tab_disabled_underline = QColor(0xab, 0xab, 0xab);
+        p.tab_hover = QColor(0xeb, 0xec, 0xf0);
+        p.tab_underline_height = 3;
+        p.button_border = QColor(0xc9, 0xcc, 0xd6);
+        p.default_border = QColor(0x35, 0x74, 0xf0);
+        p.default_text = QColor(0xff, 0xff, 0xff);
+        p.error_focus = QColor(0xdb, 0x3b, 0x4b);
+        p.error_inactive = QColor(0xfa, 0xd4, 0xd8);
+        p.warning_focus = QColor(0xff, 0xaf, 0x0f);
+        p.warning_inactive = QColor(0xfe, 0xe6, 0xb1);
+        p.button_radius = 4;
+        p.field_radius = 4;
         p.link = QColor(0x31, 0x5f, 0xbd);
+        p.link_pressed = p.link;
         p.badge = QColor(0xdb, 0x3b, 0x4b);
         p.error = QColor(0x7f, 0x00, 0x00);
         p.warning = QColor(0xf2, 0xbf, 0x57);
         p.selection = QColor(0xd4, 0xe2, 0xff);
         p.selection_idle = QColor(0xdf, 0xe1, 0xe5);
+        p.selection_text = QColor(0x00, 0x00, 0x00);
+        p.selection_text_idle = QColor(0x00, 0x00, 0x00);
+        p.accelerator_selected = QColor(0x81, 0x85, 0x94);
+        p.info_text = QColor(0x81, 0x85, 0x94);
+        p.completion_text = QColor(0x27, 0x28, 0x2e);
+        p.completion_match = QColor(0x35, 0x74, 0xf0);
+        p.completion_selection = QColor(0xd4, 0xe2, 0xff);
+        p.completion_selection_idle = QColor(0xdf, 0xe1, 0xe5);
+        p.completion_bg = QColor(0xff, 0xff, 0xff);
+        p.advertiser_fg = QColor(0x81, 0x85, 0x94);
+        p.advertiser_bg = QColor(0xf7, 0xf8, 0xfa);
+        p.advertiser_border = QColor(0xf7, 0xf8, 0xfa);
+        p.row_hover_idle = QColor(0xf5, 0xf5, 0xf5);
+        p.drop_border = QColor(0x35, 0x74, 0xf0);
+        p.drop_row_bg = QColor(0x35, 0x73, 0xf0, 0x26);
+        p.drop_area_bg = QColor(0x3d, 0x7d, 0xcc, 0x33);
+        p.search_match_bg = QColor(0xfe, 0xe6, 0xb1);
         p.menu_bg = QColor(0xff, 0xff, 0xff);
         p.menu_border = QColor(0xb9, 0xbd, 0xc9);
         p.field_border = QColor(0xc9, 0xcc, 0xd6);
@@ -759,6 +1117,7 @@ palette_t make_palette(e_theme theme)
         p.button_bg = QColor(0x3c, 0x3f, 0x41);
         p.button_hover = QColor(0x4c, 0x50, 0x52);
         p.button_pressed = QColor(0x5c, 0x61, 0x64);
+        p.action_focus_border = QColor(0x5e, 0xac, 0xd0);
         p.separator = QColor(0x51, 0x51, 0x51);
         p.divider = QColor(0x32, 0x32, 0x32);
         p.text = QColor(0xbb, 0xbb, 0xbb);
@@ -767,12 +1126,50 @@ palette_t make_palette(e_theme theme)
         p.accelerator = QColor(0xbc, 0xbc, 0xbc);
         p.icon = QColor(0xaf, 0xb1, 0xb3);
         p.accent = QColor(0x36, 0x58, 0x80);
+        p.focus_ring = QColor(0x3d, 0x61, 0x85);
+        p.focus_border = QColor(0x46, 0x6d, 0x94);
+        p.button_focus_border = QColor(0x46, 0x6d, 0x94);
+        p.default_focus_border = QColor(0x53, 0x76, 0x99);
+        p.button_disabled_border = QColor(0x5e, 0x60, 0x60);
+        p.button_fill = QColor(0x4c, 0x50, 0x52);
+        p.tab_underline = QColor(0x4a, 0x88, 0xc7);
+        p.tab_disabled_underline = QColor(0x7a, 0x7a, 0x7a);
+        p.tab_hover = QColor(0x2e, 0x31, 0x33);
+        p.tab_underline_height = 3;
+        p.button_border = QColor(0x5e, 0x60, 0x60);
+        p.default_border = QColor(0x4c, 0x70, 0x8c);
+        p.default_text = QColor(0xbb, 0xbb, 0xbb);
+        p.error_focus = QColor(0x8b, 0x3c, 0x3c);
+        p.error_inactive = QColor(0x72, 0x52, 0x52);
+        p.warning_focus = QColor(0xac, 0x79, 0x20);
+        p.warning_inactive = QColor(0x6e, 0x53, 0x24);
+        p.button_radius = 3;
+        p.field_radius = 2.5;
         p.link = QColor(0x58, 0x9d, 0xf6);
+        p.link_pressed = QColor(0xba, 0x6f, 0x25);
         p.badge = QColor(0xdb, 0x5c, 0x5c);
         p.error = QColor(0xff, 0x6b, 0x68);
         p.warning = QColor(0xbe, 0x91, 0x17);
         p.selection = QColor(0x2f, 0x65, 0xca);
         p.selection_idle = QColor(0x0d, 0x29, 0x3e);
+        p.selection_text = QColor(0xde, 0xde, 0xde);
+        p.selection_text_idle = QColor(0xbb, 0xbb, 0xbb);
+        p.accelerator_selected = QColor(0xbb, 0xbb, 0xbb);
+        p.info_text = QColor(0x78, 0x78, 0x78);
+        p.completion_text = QColor(0xbb, 0xbb, 0xbb);
+        p.completion_match = QColor(0x58, 0x9d, 0xf6);
+        p.completion_selection = QColor(0x11, 0x3a, 0x5c);
+        p.completion_selection_idle = QColor(0x51, 0x54, 0x57);
+        p.completion_bg = QColor(0x46, 0x48, 0x4a);
+        p.advertiser_fg = QColor(0xbb, 0xbb, 0xbb);
+        p.advertiser_bg = QColor(0x3c, 0x3f, 0x41);
+        p.advertiser_border = QColor(0x87, 0x87, 0x87);
+        p.row_hover_idle = QColor(0x46, 0x4a, 0x4d);
+        p.drop_border = QColor(0x2f, 0x65, 0xca);
+        p.drop_row_bg = QColor(0x2f, 0x65, 0xca, 0x33);
+        p.drop_area_bg = QColor(0xff, 0xff, 0xff, 0x33);
+        p.search_match_bg = QColor(0xff, 0xea, 0xa2, 0xb3);
+        p.row_hover = QColor(0x46, 0x4a, 0x4d); // JBUI.CurrentTheme DEFAULT_RENDERER_HOVER_BACKGROUND.
         p.menu_bg = QColor(0x3c, 0x3f, 0x41);
         p.menu_border = QColor(0x61, 0x61, 0x61);
         p.field_border = QColor(0x64, 0x64, 0x64);
@@ -825,6 +1222,7 @@ palette_t make_palette(e_theme theme)
         p.button_bg = QColor(0xf2, 0xf2, 0xf2);
         p.button_hover = QColor(0xdf, 0xdf, 0xdf);
         p.button_pressed = QColor(0xd1, 0xd1, 0xd1);
+        p.action_focus_border = QColor(0x62, 0xb8, 0xde);
         p.row_hover = QColor(0xed, 0xf5, 0xfc);
         p.separator = QColor(0xd1, 0xd1, 0xd1);
         p.divider = QColor(0xd1, 0xd1, 0xd1);
@@ -834,12 +1232,49 @@ palette_t make_palette(e_theme theme)
         p.accelerator = QColor(0x80, 0x80, 0x80);
         p.icon = QColor(0x6e, 0x6e, 0x6e);
         p.accent = QColor(0x52, 0x8c, 0xc7);
+        p.focus_ring = QColor(0x97, 0xc3, 0xf3);
+        p.focus_border = QColor(0x87, 0xaf, 0xda);
+        p.button_focus_border = QColor(0x87, 0xaf, 0xda);
+        p.default_focus_border = QColor(0xa9, 0xc9, 0xf5);
+        p.button_disabled_border = QColor(0xd1, 0xd1, 0xd1);
+        p.button_fill = QColor(0xff, 0xff, 0xff);
+        p.tab_underline = QColor(0x40, 0x83, 0xc9);
+        p.tab_disabled_underline = QColor(0xab, 0xab, 0xab);
+        p.tab_hover = QColor(0xd9, 0xd9, 0xd9);
+        p.tab_underline_height = 3;
+        p.button_border = QColor(0xc4, 0xc4, 0xc4);
+        p.default_border = QColor(0x48, 0x7e, 0xb8);
+        p.default_text = QColor(0xff, 0xff, 0xff);
+        p.error_focus = QColor(0xe5, 0x3e, 0x4d);
+        p.error_inactive = QColor(0xeb, 0xbc, 0xbc);
+        p.warning_focus = QColor(0xe2, 0xa5, 0x3a);
+        p.warning_inactive = QColor(0xff, 0xd3, 0x85);
+        p.button_radius = 3;
+        p.field_radius = 2.5;
         p.link = QColor(0x24, 0x70, 0xb3);
+        p.link_pressed = p.link;
         p.badge = QColor(0xc7, 0x22, 0x2d);
         p.error = QColor(0x7f, 0x00, 0x00);
         p.warning = QColor(0xeb, 0xc7, 0x00);
         p.selection = QColor(0x26, 0x75, 0xbf);
         p.selection_idle = QColor(0xd5, 0xd5, 0xd5);
+        p.selection_text = QColor(0xff, 0xff, 0xff);
+        p.selection_text_idle = QColor(0x00, 0x00, 0x00);
+        p.accelerator_selected = QColor(0xff, 0xff, 0xff);
+        p.info_text = QColor(0x80, 0x80, 0x80);
+        p.completion_text = QColor(0x00, 0x00, 0x00);
+        p.completion_match = QColor(0x24, 0x70, 0xb3);
+        p.completion_selection = QColor(0xc5, 0xdf, 0xfc);
+        p.completion_selection_idle = QColor(0xdf, 0xdf, 0xdf);
+        p.completion_bg = QColor(0xf7, 0xf7, 0xf7);
+        p.advertiser_fg = QColor(0x80, 0x80, 0x80);
+        p.advertiser_bg = QColor(0xf2, 0xf2, 0xf2);
+        p.advertiser_border = QColor(0xd1, 0xd1, 0xd1);
+        p.row_hover_idle = QColor(0xf5, 0xf5, 0xf5);
+        p.drop_border = QColor(0x26, 0x75, 0xbf);
+        p.drop_row_bg = QColor(0x26, 0x75, 0xbf, 0x26);
+        p.drop_area_bg = QColor(0x3d, 0x7d, 0xcc, 0x33);
+        p.search_match_bg = QColor(0xff, 0xd0, 0x42, 0xb3);
         p.menu_bg = QColor(0xf2, 0xf2, 0xf2);
         p.menu_border = QColor(0xab, 0xab, 0xab);
         p.field_border = QColor(0xc4, 0xc4, 0xc4);
@@ -897,6 +1332,7 @@ palette_t make_palette(e_theme theme)
         p.button_bg = QColor(0x00, 0x00, 0x00);
         p.button_hover = QColor(0x00, 0x00, 0x00);
         p.button_pressed = QColor(0x00, 0x00, 0x00);
+        p.action_focus_border = QColor(0x38, 0x71, 0xe1);
         p.separator = QColor(0x00, 0x00, 0x00);
         p.divider = QColor(0xc4, 0xc4, 0xc4);
         p.text = QColor(0xff, 0xff, 0xff);
@@ -905,12 +1341,49 @@ palette_t make_palette(e_theme theme)
         p.accelerator = QColor(0xe6, 0xe6, 0xe6);
         p.icon = QColor(0xce, 0xd0, 0xd6);
         p.accent = QColor(0x1a, 0xeb, 0xff);
+        p.focus_ring = p.accent;
+        p.focus_border = QColor(0x00, 0x00, 0x00);
+        p.button_focus_border = QColor(0x46, 0x6d, 0x94);
+        p.default_focus_border = QColor(0x00, 0x00, 0x00);
+        p.button_disabled_border = QColor(0x5e, 0x60, 0x60);
+        p.button_fill = QColor(0x00, 0x00, 0x00);
+        p.tab_underline = QColor(0x1a, 0xeb, 0xff);
+        p.tab_disabled_underline = QColor(0xaa, 0x6e, 0x28);
+        p.tab_hover = QColor(0x0f, 0x67, 0x80);
+        p.tab_underline_height = 5;
+        p.button_border = QColor(0xff, 0xff, 0xff);
+        p.default_border = QColor(0x1a, 0xeb, 0xff);
+        p.default_text = QColor(0x00, 0x00, 0x00);
+        p.error_focus = QColor(0xe6, 0x19, 0x4b);
+        p.error_inactive = QColor(0x80, 0x00, 0x02);
+        p.warning_focus = QColor(0xf5, 0x82, 0x31);
+        p.warning_inactive = QColor(0x80, 0x46, 0x05);
+        p.button_radius = 3;
+        p.field_radius = 2.5;
         p.link = QColor(0xd2, 0xf5, 0x3c);
+        p.link_pressed = p.link;
         p.badge = QColor(0xfa, 0x32, 0x32);
         p.error = QColor(0xf2, 0x49, 0x5a);
         p.warning = QColor(0xff, 0xb3, 0x00);
         p.selection = QColor(0x33, 0x33, 0xff);
         p.selection_idle = QColor(0x42, 0x42, 0x4f);
+        p.selection_text = QColor(0xff, 0xff, 0xff);
+        p.selection_text_idle = QColor(0xd1, 0xd3, 0xd9);
+        p.accelerator_selected = QColor(0xe6, 0xe6, 0xe6);
+        p.info_text = QColor(0xe0, 0x86, 0x1f);
+        p.completion_text = QColor(0xff, 0xff, 0xff);
+        p.completion_match = QColor(0xed, 0x94, 0xff);
+        p.completion_selection = QColor(0x33, 0x33, 0xff);
+        p.completion_selection_idle = QColor(0x42, 0x42, 0x4f);
+        p.completion_bg = QColor(0x28, 0x1a, 0x33);
+        p.advertiser_fg = QColor(0xff, 0xff, 0xff);
+        p.advertiser_bg = QColor(0x00, 0x00, 0x80);
+        p.advertiser_border = QColor(0xc4, 0xc4, 0xc4);
+        p.row_hover_idle = QColor(0xff, 0xff, 0xff, 0x10);
+        p.drop_border = QColor(0x33, 0x66, 0xff);
+        p.drop_row_bg = QColor(0x33, 0x66, 0xff, 0x80);
+        p.drop_area_bg = QColor(0x00, 0xea, 0xff, 0x7f);
+        p.search_match_bg = QColor(0xff, 0xd3, 0x33);
         p.menu_bg = QColor(0x00, 0x00, 0x00);
         p.menu_border = QColor(0xc4, 0xc4, 0xc4);
         p.field_border = QColor(0xc4, 0xc4, 0xc4);
@@ -1021,6 +1494,7 @@ palette_t make_palette(e_theme theme)
     default:
         break;
     }
+    set_chrome_state_colors(p, theme);
     return p;
 }
 
@@ -1188,13 +1662,13 @@ QMenuBar::item:selected, QMenuBar::item:pressed { background: {button_hover}; }
 QTreeView, QListView { background: {island_bg}; border: none; outline: 0; show-decoration-selected: 1; }
 QTreeView::item, QListView::item { height: 24px; border-radius: 4px; }
 QTreeView::item { border-radius: 0px; }
-QTreeView::item:selected:active, QListView::item:selected:active { background: {selection}; }
-QTreeView::item:selected:!active, QListView::item:selected:!active { background: {selection_idle}; }
-QListView::item:hover:!selected { background: {row_hover}; }
-QTreeView::item:hover:!selected { background: {row_hover}; }
+QTreeView::item:selected, QListView::item:selected { background: {selection}; }
+QTreeView[ts_row_focus="false"]::item:selected, QListView[ts_row_focus="false"]::item:selected { background: {selection_idle}; }
+QTreeView::item:hover:!selected, QListView::item:hover:!selected { background: {row_hover}; }
+QTreeView[ts_row_focus="false"]::item:hover:!selected, QListView[ts_row_focus="false"]::item:hover:!selected { background: {row_hover_idle}; }
 QTreeView::branch { background: transparent; }
-QTreeView::branch:selected:active { background: {selection}; }
-QTreeView::branch:selected:!active { background: {selection_idle}; }
+QTreeView::branch:selected { background: {selection}; }
+QTreeView[ts_row_focus="false"]::branch:selected { background: {selection_idle}; }
 
 QScrollBar:vertical { background: transparent; width: 10px; margin: 0px; }
 QScrollBar::handle:vertical { background: rgba(128,128,128,89); min-height: 30px; border-radius: 4px; margin: 2px; }
@@ -1204,15 +1678,16 @@ QScrollBar::handle:hover { background: rgba(128,128,128,140); }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0px; height: 0px; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 
-QLineEdit { background: {island_bg}; border: 1px solid {field_border}; border-radius: 4px; padding: 0px 8px; min-height: 26px; selection-background-color: {selection}; }
-QLineEdit:focus { border: 1px solid {accent}; }
+QLineEdit { background: {island_bg}; border: 1px solid {field_border}; border-radius: {field_radius}px; padding: 0px 8px; min-height: 26px; selection-background-color: {selection}; }
+/* The 2 px focus / outline rings outside these borders are painted by c_ide_style. */
+QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus { border: 1px solid {focus_border}; }
 
-QComboBox { background: {window_bg}; border: 1px solid {field_border}; border-radius: 4px; padding: 0px 8px; min-height: 26px; }
+QComboBox { background: {window_bg}; border: 1px solid {field_border}; border-radius: {field_radius}px; padding: 0px 8px; min-height: 26px; }
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 28px; border: none; background: transparent; }
 QComboBox::down-arrow { image: url(:/icons/chevron_down{icon_suffix}.svg); width: 16px; height: 16px; }
 QComboBox::down-arrow:disabled { image: none; }
 QComboBox QAbstractItemView::item { min-height: 26px; padding: 0px 8px; }
-QSpinBox { background: {island_bg}; border: 1px solid {field_border}; border-radius: 4px; padding: 0px 4px; min-height: 26px; }
+QSpinBox { background: {island_bg}; border: 1px solid {field_border}; border-radius: {field_radius}px; padding: 0px 4px; min-height: 26px; }
 QAbstractSpinBox[buttonSymbols="NoButtons"]::up-button, QAbstractSpinBox[buttonSymbols="NoButtons"]::down-button { subcontrol-origin: border; width: 0px; border: none; }
 QComboBox QAbstractItemView { background: {menu_bg}; border: 1px solid {menu_border}; selection-background-color: {selection}; }
 
@@ -1221,14 +1696,21 @@ QCheckBox:disabled, QRadioButton:disabled { color: {text_disabled}; }
 QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled, QLabel:disabled, QPlainTextEdit:disabled { color: {text_disabled}; }
 QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled { border-color: {menu_border}; background: transparent; }
 
-QPushButton { background: transparent; border: 1px solid {field_border}; border-radius: 4px; padding: 0px 14px; min-height: 26px; min-width: 72px; }
-QPushButton:hover { background: {button_hover}; }
-QPushButton:default { background: {accent}; border-color: {accent}; color: white; }
+QPushButton { background: {button_fill}; border: 1px solid {button_border}; border-radius: {button_radius}px; padding: 0px 14px; min-height: 26px; min-width: 72px; }
+/* The reference paints dialog buttons without hover or pressed fills (DarculaButtonUI.getBackground). */
+QPushButton:default { background: {accent}; border-color: {default_border}; color: {default_text}; }
+QPushButton:focus { border-color: {button_focus_border}; }
+QPushButton:default:focus { border-color: {default_focus_border}; }
 QTabWidget::pane { border: none; border-top: 1px solid {menu_border}; top: -1px; }
-QTabBar::tab { background: transparent; border: none; border-bottom: 3px solid transparent; padding: 0px 10px; min-height: 37px; margin: 0px; }
-QTabBar::tab:selected { border-bottom: 3px solid {accent}; }
-QTabBar::tab:hover { background: {button_hover}; }
-QPushButton:disabled { background: transparent; color: {text_disabled}; border-color: {menu_border}; }
+QTabBar::tab { background: transparent; border: none; border-bottom: {tab_underline_height}px solid transparent; padding: 0px 10px; min-height: 37px; margin: 0px; }
+QTabBar::tab:selected { border-bottom: {tab_underline_height}px solid {tab_underline}; }
+QTabBar::tab:selected:disabled { border-bottom-color: {tab_disabled_underline}; }
+QTabBar::tab:hover { background: {tab_hover}; }
+QPushButton:disabled { background: transparent; color: {text_disabled}; border-color: {button_disabled_border}; }
+*[outline="error"] { border-color: {error_inactive}; }
+*[outline="error"]:focus { border-color: {error_focus}; }
+*[outline="warning"] { border-color: {warning_inactive}; }
+*[outline="warning"]:focus { border-color: {warning_focus}; }
 
 QSplitter::handle { background: transparent; }
 QPlainTextEdit { selection-background-color: {text_selection}; }
@@ -1244,13 +1726,32 @@ QLabel { background: transparent; }
                                                       { "{separator}", p.separator },
                                                       { "{text_muted}", p.text_muted },
                                                       { "{selection_idle}", p.selection_idle },
+                                                      { "{selection_text}", p.selection_text },
+                                                      { "{selection_text_idle}", p.selection_text_idle },
                                                       { "{field_border}", p.field_border },
                                                       { "{tooltip_bg}", p.tooltip_bg },
                                                       { "{tab_selected}", p.tab_selected },
                                                       { "{tab_selected_border}", p.tab_selected_border },
                                                       { "{accent}", p.accent },
+                                                      { "{focus_ring}", p.focus_ring },
+                                                      { "{focus_border}", p.focus_border },
+                                                      { "{button_focus_border}", p.button_focus_border },
+                                                      { "{default_focus_border}", p.default_focus_border },
+                                                      { "{button_disabled_border}", p.button_disabled_border },
+                                                      { "{button_fill}", p.button_fill },
+                                                      { "{tab_underline}", p.tab_underline },
+                                                      { "{tab_disabled_underline}", p.tab_disabled_underline },
+                                                      { "{tab_hover}", p.tab_hover },
+                                                      { "{button_border}", p.button_border },
+                                                      { "{default_border}", p.default_border },
+                                                      { "{default_text}", p.default_text },
+                                                      { "{error_focus}", p.error_focus },
+                                                      { "{error_inactive}", p.error_inactive },
+                                                      { "{warning_focus}", p.warning_focus },
+                                                      { "{warning_inactive}", p.warning_inactive },
                                                       { "{button_hover}", p.button_hover },
                                                       { "{row_hover}", p.row_hover },
+                                                      { "{row_hover_idle}", p.row_hover_idle },
                                                       { "{text_selection}", p.text_selection },
                                                       { "{tooltip_text}", p.tooltip_text },
                                                       { "{tooltip_border}", p.tooltip_border } };
@@ -1258,6 +1759,9 @@ QLabel { background: transparent; }
     {
         css.replace(QLatin1String(token), css_colour(color));
     }
+    css.replace(QLatin1String("{tab_underline_height}"), QString::number(p.tab_underline_height));
+    css.replace(QLatin1String("{field_radius}"), QString::number(p.field_radius));
+    css.replace(QLatin1String("{button_radius}"), QString::number(p.button_radius));
     css.replace(QLatin1String("{icon_suffix}"), p.dark ? QString() : QStringLiteral("_light"));
     // Islands leave 5 px gaps between the tool windows and the editor; the other themes let them touch and split
     // them by 1 px lines (ToolWindow.borderColor / Borders.color).

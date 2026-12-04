@@ -36,11 +36,6 @@ namespace ts_ide
 namespace
 {
 
-/// DragAndDrop.borderColor of the reference Islands Dark theme (control-brand-border → blue-80).
-const QColor c_drop_border(0x38, 0x71, 0xE1);
-
-/// DragAndDrop.rowBackground of the reference Islands Dark theme (#3573F026).
-const QColor c_drop_row_background(0x35, 0x73, 0xF0, 0x26);
 
 } // namespace
 
@@ -138,10 +133,6 @@ bool copy_modifier_held(Qt::KeyboardModifiers modifiers)
 #endif
 }
 
-/// SearchMatch.startBackground / endBackground of the Islands theme (speed search matches).
-const QColor c_search_match_background(0xba, 0x97, 0x52);
-/// Tree.hoverBackground (selection-bg-hovered) of the Islands theme.
-const QColor c_tree_hover_background(255, 255, 255, 0x10);
 /// SpeedSearch.background (tool-window-bg).
 const QColor c_speed_search_background(0x19, 0x1a, 0x1c);
 /// SpeedSearch.borderColor (control-border).
@@ -231,7 +222,13 @@ public:
         painter->save();
         painter->setFont(opt.font);
         const QVariant fg = index.data(Qt::ForegroundRole);
-        painter->setPen(fg.isValid() ? fg.value<QBrush>().color() : get_palette().text);
+        // drawRow() paints the selection bar itself and clears State_Selected, so ask the view.
+        const auto* tree = qobject_cast<const QTreeView*>(opt.widget);
+        const bool selected =
+            tree ? tree->selectionModel()->isSelected(index) : (opt.state & QStyle::State_Selected) != 0;
+        const bool focused = tree ? tree->hasFocus() : view_has_focus(opt.widget);
+        painter->setPen(
+            row_text_color(fg.isValid() ? fg.value<QBrush>().color() : get_palette().text, selected, focused));
         const QFontMetrics fm(opt.font);
         painter->drawText(QRect(text_x, r.top(), r.right() - text_x, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
                           text);
@@ -245,7 +242,7 @@ public:
             const int width = fm.horizontalAdvance(text.mid(fragment.first, fragment.second));
             painter->setRenderHint(QPainter::Antialiasing);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(c_search_match_background);
+            painter->setBrush(get_palette().search_match_bg); // SearchMatch.startBackground.
             painter->drawRoundedRect(QRectF(x1, r.top() + 2, width, r.height() - 4), 2.5, 2.5);
             painter->setPen(Qt::black);
             painter->drawText(QRect(x1, r.top(), width + 4, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
@@ -256,7 +253,7 @@ public:
         {
             const int hint_x = text_x + fm.horizontalAdvance(text) + 8;
             painter->setFont(option.font);
-            painter->setPen(get_palette().text_muted);
+            painter->setPen(row_text_color(get_palette().text_muted, selected, focused));
             painter->drawText(QRect(hint_x, r.top(), r.right() - hint_x, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
                               hint);
         }
@@ -646,8 +643,8 @@ void c_project_view::drawRow(QPainter* painter, const QStyleOptionViewItem& opti
         // (#33353B) otherwise, and Tree.hoverBackground for the hovered row. The bar spans from the tree insets
         // (where depth 1 chevrons start) to HORIZONTAL_SELECTION_OFFSET (12 px) before the right edge, with
         // Tree.Selection.arc 8; adjacent selected rows join into one block with square inner corners.
-        const QColor color =
-            hovered ? c_tree_hover_background : (hasFocus() ? get_palette().selection : get_palette().selection_idle);
+        const QColor color = hovered ? (hasFocus() ? get_palette().row_hover : get_palette().row_hover_idle)
+                                     : (hasFocus() ? get_palette().selection : get_palette().selection_idle);
         const QRect bar(viewport()->rect().left(), option.rect.top(), viewport()->width() - 12, option.rect.height());
         const bool join_top = selected && selectionModel()->isSelected(indexAbove(index.siblingAtColumn(0)));
         const bool join_bottom = selected && selectionModel()->isSelected(indexBelow(index.siblingAtColumn(0)));
@@ -682,8 +679,8 @@ void c_project_view::drawRow(QPainter* painter, const QStyleOptionViewItem& opti
         const QRect node = node_rect(index.siblingAtColumn(0));
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, false);
-        painter->fillRect(node, c_drop_row_background);
-        painter->setPen(c_drop_border);
+        painter->fillRect(node, get_palette().drop_row_bg); // DragAndDrop.rowBackground.
+        painter->setPen(get_palette().drop_border);         // DragAndDrop.borderColor.
         painter->setBrush(Qt::NoBrush);
         painter->drawRect(node.adjusted(0, 0, -1, -1));
         painter->restore();

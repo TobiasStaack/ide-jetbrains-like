@@ -6,6 +6,7 @@
 
 #include "core/theme.h"
 #include "widgets/island.h"
+#include "widgets/list_popup.h"
 
 #include <QAbstractButton>
 #include <QList>
@@ -110,6 +111,11 @@ public:
     explicit c_action_toolbar(Qt::Orientation orientation, QWidget* parent = nullptr);
 
     /**
+     * @brief Disconnects the item destruction handlers before the members go away.
+     */
+    ~c_action_toolbar() override;
+
+    /**
      * @brief Adds an icon button at the end.
      * @param svg      Icon resource name.
      * @param text     Action text.
@@ -211,6 +217,69 @@ private:
 };
 
 /**
+ * @brief Content tab of a tool window header (the reference ContentTabLabel painted by IslandsTabPainter): a rounded
+ *        pill with a border while selected, blue while the tool window is focused, with an optional close button.
+ */
+class c_content_tab : public QAbstractButton
+{
+    Q_OBJECT
+
+public:
+    /**
+     * @brief Creates the tab.
+     * @param text     Tab text.
+     * @param closable True to show the close button (the reference closeTabIcon).
+     * @param parent   Owning widget.
+     */
+    c_content_tab(const QString& text, bool closable, QWidget* parent = nullptr);
+
+    /**
+     * @brief Returns the size of text, insets and close button.
+     * @return Size hint.
+     */
+    QSize sizeHint() const override;
+
+signals:
+    /// Emitted when the close button is clicked.
+    void close_requested();
+
+protected:
+    /**
+     * @brief Paints the pill, the text and the close button.
+     * @param event Paint event.
+     */
+    void paintEvent(QPaintEvent* event) override;
+    /**
+     * @brief Tracks the hover state.
+     * @param event Enter event.
+     */
+    void enterEvent(QEnterEvent* event) override;
+    /**
+     * @brief Tracks the hover state.
+     * @param event Leave event.
+     */
+    void leaveEvent(QEvent* event) override;
+    /**
+     * @brief Tracks the close button hover.
+     * @param event Mouse event.
+     */
+    void mouseMoveEvent(QMouseEvent* event) override;
+    /**
+     * @brief Closes the tab on a click on the close button or a middle click.
+     * @param event Mouse event.
+     */
+    void mouseReleaseEvent(QMouseEvent* event) override;
+
+private:
+    /** @return Rectangle of the close button. */
+    QRect close_rect() const;
+
+    bool m_closable;            ///< Shows the close button.
+    bool m_hovered = false;     ///< Mouse over the tab.
+    bool m_close_hover = false; ///< Mouse over the close button.
+};
+
+/**
  * @brief Tool window frame matching IntelliJ's "Project", "Terminal", "Problems" … panels.
  */
 class c_tool_window : public c_island
@@ -231,7 +300,21 @@ public:
      * @param text Tab label.
      * @return Index of the new tab.
      */
-    int add_tab(const QString& text);
+    int add_tab(const QString& text, bool closable = false);
+
+    /**
+     * @brief Removes a tab; the previous tab (or the first) becomes selected when it was the current one.
+     * @param index Tab index returned by add_tab().
+     */
+    void remove_tab(int index);
+
+    /**
+     * @brief Shows tab actions after the tabs (the reference ToolWindowEx.setTabActions()): a "+" button that emits
+     *        new_tab_requested() and a dropdown (AllIcons.Toolbar.Expand) with further actions.
+     * @param tooltip  Tooltip of the + button.
+     * @param dropdown Builds the rows of the dropdown popup when it opens (empty function = no dropdown).
+     */
+    void set_tab_actions(const QString& tooltip, std::function<std::vector<list_popup_item_t>()> dropdown);
 
     /**
      * @brief Inserts an arbitrary widget into the header after the title (e.g. a closable tab bar).
@@ -317,6 +400,13 @@ signals:
      * @param index New tab index.
      */
     void tab_changed(int index);
+    /**
+     * @brief Emitted when the close button of a closable tab was clicked; the receiver calls remove_tab().
+     * @param index Tab index.
+     */
+    void tab_close_requested(int index);
+    /// Emitted by the + button after enable_new_tab().
+    void new_tab_requested();
 
 protected:
     /**
@@ -352,6 +442,9 @@ private:
     int m_left_insert = 1;                   ///< Insert position for tabs / left actions.
     c_action_toolbar* m_actions = nullptr;   ///< Right toolbar (actions, Options, Hide) with overflow chevron.
     QButtonGroup* m_tabs = nullptr;          ///< Exclusive tab group.
+    int m_next_tab = 0;                      ///< Id of the next tab.
+    c_flat_button* m_new_tab = nullptr;      ///< "+" (New Tab) button.
+    c_flat_button* m_tab_list = nullptr;     ///< Tab actions dropdown button.
     QWidget* m_content = nullptr;            ///< Current content widget.
     c_flat_button* m_title = nullptr;        ///< Title button.
     c_flat_button* m_kebab = nullptr;        ///< Kebab button.

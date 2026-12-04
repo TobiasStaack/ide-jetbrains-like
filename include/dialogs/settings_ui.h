@@ -50,6 +50,15 @@ QWidget* titled_separator(const QString& title, QWidget* parent = nullptr);
 QLabel* comment_label(const QString& text, QWidget* parent = nullptr, int indent = 0);
 
 /**
+ * @brief Link label in the reference ActionLink look: Link.activeForeground, underlined on hover,
+ *        Link.pressedForeground while pressed, the disabled foreground when disabled; it follows theme changes.
+ * @param text   Plain link text.
+ * @param parent Parent widget.
+ * @return Label; connect to QLabel::linkActivated.
+ */
+QLabel* action_link(const QString& text, QWidget* parent = nullptr);
+
+/**
  * @brief Check box with a grey comment aligned to its text.
  * @param text    Check box text.
  * @param comment Comment below.

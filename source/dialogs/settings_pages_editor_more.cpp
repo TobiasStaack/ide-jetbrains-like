@@ -45,10 +45,7 @@ namespace
 
 QLabel* link_label(const QString& text)
 {
-    auto* l = new QLabel(
-        QStringLiteral("<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">%1</a>").arg(text.toHtmlEscaped()));
-    l->setCursor(Qt::PointingHandCursor);
-    return l;
+    return settings_ui::action_link(text);
 }
 
 QToolButton* flat(const QString& glyph)
@@ -221,7 +218,7 @@ QWidget* c_editor_settings_pages::build_scheme_font(bool console)
     g->addWidget(lig, 3, 0, 1, 4);
     g->addWidget(
         settings_ui::comment_label(tr("See line height and ligatures also in "
-                                      "<a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")),
+                                      "<a href=\"#\" style=\"text-decoration:none\">Reader mode</a>")),
         4, 0, 1, 4);
     g->setColumnStretch(4, 1);
     v->addWidget(box);

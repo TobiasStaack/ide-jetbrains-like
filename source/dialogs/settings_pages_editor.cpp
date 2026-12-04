@@ -474,7 +474,7 @@ QWidget* c_editor_settings_pages::build_appearance()
         auto* h = new QHBoxLayout();
         h->addWidget(render);
         h->addWidget(
-            inline_comment(tr("Also in <a href=\"#\" style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")));
+            inline_comment(tr("Also in <a href=\"#\" style=\"text-decoration:none\">Reader mode</a>")));
         h->addStretch();
         v->addLayout(h);
         bind(render, QStringLiteral("render_doc"));
@@ -642,7 +642,7 @@ QWidget* c_editor_settings_pages::build_font()
         v->addLayout(h);
     }
     v->addWidget(settings_ui::comment_label(tr("See line height and ligatures also in <a href=\"#\" "
-                                               "style=\"color:#71A1FE;text-decoration:none\">Reader mode</a>")));
+                                               "style=\"text-decoration:none\">Reader mode</a>")));
 
     // Collapsible "Typography Settings".
     auto* toggle = new QToolButton();

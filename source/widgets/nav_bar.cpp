@@ -126,7 +126,8 @@ public:
             c_icon_painter::file_icon(name, 16).paint(painter, icon_rect.toRect());
         }
         x += 16 + k_icon_gap;
-        painter->setPen(pal.text);
+        painter->setPen(
+            row_text_color(pal.text, (option.state & QStyle::State_Selected) != 0, view_has_focus(option.widget)));
         painter->setFont(option.font);
         painter->drawText(QRect(x, rect.y(), rect.right() - x - 6, rect.height()), Qt::AlignVCenter | Qt::AlignLeft,
                           option.fontMetrics.elidedText(name, Qt::ElideRight, rect.right() - x - 6));
@@ -181,6 +182,8 @@ public:
         layout->addWidget(m_search);
 
         m_list = new QListWidget(this);
+        // Popup lists paint the focused selection while typing goes elsewhere (ALWAYS_PAINT_SELECTION_AS_FOCUSED).
+        m_list->setProperty("ts_always_focused", true);
         m_list->setFrameShape(QFrame::NoFrame);
         m_list->setItemDelegate(new c_nav_popup_delegate(m_list));
         m_list->setUniformItemSizes(true);
@@ -524,9 +527,10 @@ void c_nav_bar::paintEvent(QPaintEvent* event)
         const bool selected = index == m_selected;
         if (hovered || selected)
         {
-            // StatusBar.Breadcrumbs.hoverBackground / selectionInactiveBackground (both toolbar-bg-hovered).
+            // StatusBar.Breadcrumbs.hoverBackground, equal to StatusBar.Widget.hoverBackground in every theme.
             painter.setPen(Qt::NoPen);
-            painter.setBrush(pal.button_hover);
+            // The bar never takes the focus, so an item whose popup is open shows selectionInactiveBackground.
+            painter.setBrush(selected ? pal.crumb_selection_inactive_bg : pal.status_widget_hover_bg);
             painter.drawRoundedRect(rect, k_highlight_arc / 2, k_highlight_arc / 2);
         }
         int x = rect.x() + k_ipad_h;
@@ -551,7 +555,7 @@ void c_nav_bar::paintEvent(QPaintEvent* event)
             x += 16 + k_icon_gap;
         }
         // StatusBar.Breadcrumbs.foreground / hoverForeground / selectionInactiveForeground.
-        painter.setPen(hovered || selected ? pal.text : pal.text_muted);
+        painter.setPen(hovered || selected ? pal.status_widget_hover_fg : pal.status_widget_fg);
         painter.drawText(QRect(x, rect.y(), rect.right() - x + 1, rect.height()), Qt::AlignVCenter | Qt::AlignLeft,
                          item.name);
     }

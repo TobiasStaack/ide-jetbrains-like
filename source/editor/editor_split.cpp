@@ -11,6 +11,7 @@
 #include "editor/editor_options.h"
 #include "widgets/flat_button.h"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
@@ -27,6 +28,7 @@
 #include <QStyle>
 #include <QStyleOptionTab>
 #include <QStylePainter>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace ts_ide
@@ -34,9 +36,6 @@ namespace ts_ide
 
 namespace
 {
-
-/// DragAndDrop.areaBackground of the Islands Dark theme (#FFFFFF10), the fill of every drop placeholder.
-const QColor c_drop_area_bg(255, 255, 255, 0x10);
 
 /// Island.arc of the Islands Dark theme (20 px diameter), the corner rounding of the drop area at the island corners.
 constexpr qreal c_drop_area_radius = 10.0;
@@ -97,7 +96,7 @@ protected:
         island.addRoundedRect(QRectF(m_corner_area), m_radius, m_radius);
         QPainterPath area;
         area.addRect(QRectF(m_area));
-        painter.fillPath(island.intersected(area), c_drop_area_bg);
+        painter.fillPath(island.intersected(area), get_palette().drop_area_bg);
     }
 
 private:
@@ -155,6 +154,62 @@ QWidget* create_empty_page(QWidget* parent)
     outer->addStretch(1);
     return page;
 }
+
+/**
+ * @brief Tab action button like the reference InplaceButton: no background, the hovered icon while the mouse is over it
+ * or presses it.
+ */
+class c_inplace_button : public QAbstractButton
+{
+public:
+    /**
+     * @brief Creates the button.
+     * @param icon    Normal SVG icon name.
+     * @param hovered SVG icon name while hovered or pressed.
+     * @param parent  Parent widget.
+     */
+    c_inplace_button(const QString& icon, const QString& hovered, QWidget* parent)
+        : QAbstractButton(parent), m_icon(icon), m_hovered(hovered)
+    {
+        setAttribute(Qt::WA_Hover, true);
+        setFocusPolicy(Qt::NoFocus);
+    }
+
+    /** @return Preferred size: the 16 px icon. */
+    QSize sizeHint() const override { return { 16, 16 }; }
+
+protected:
+    /**
+     * @brief Paints the icon of the current state centred.
+     * @param event Unused paint event.
+     */
+    void paintEvent(QPaintEvent* /*event*/) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const bool hot = isEnabled() && (underMouse() || isDown());
+        c_icon_painter::draw_svg(painter, QRectF((width() - 16) / 2, (height() - 16) / 2, 16, 16),
+                                 hot ? m_hovered : m_icon);
+    }
+
+    /**
+     * @brief Repaints on hover changes.
+     * @param event Event.
+     * @return Base class result.
+     */
+    bool event(QEvent* event) override
+    {
+        if (event->type() == QEvent::HoverEnter || event->type() == QEvent::HoverLeave)
+        {
+            update();
+        }
+        return QAbstractButton::event(event);
+    }
+
+private:
+    QString m_icon;    ///< Normal icon.
+    QString m_hovered; ///< Hovered and pressed icon.
+};
 
 } // namespace
 
@@ -224,9 +279,18 @@ constexpr int k_tab_close_right = 2;   ///< EditorTabs.tabContentActionsRightIns
 constexpr int k_tab_close_size = 18;   ///< Size of the close button.
 } // namespace
 
+QFont c_editor_tab_bar::tab_font(int index) const
+{
+    // The reference paints the title of the preview tab in italics.
+    QFont result = font();
+    result.setItalic(c_editor_split::is_preview(tabData(index).value<c_code_editor*>()));
+    return result;
+}
+
 QSize c_editor_tab_bar::tabSizeHint(int index) const
 {
-    int width = k_tab_inset + fontMetrics().horizontalAdvance(tabText(index)) + k_tab_inset + k_tab_margin_right;
+    int width = k_tab_inset + QFontMetrics(tab_font(index)).horizontalAdvance(tabText(index)) + k_tab_inset +
+                k_tab_margin_right;
     if (!tabIcon(index).isNull())
     {
         width += 16 + k_tab_icon_gap;
@@ -238,26 +302,103 @@ QSize c_editor_tab_bar::tabSizeHint(int index) const
     return QSize(width, QTabBar::tabSizeHint(index).height());
 }
 
+void c_editor_tab_bar::paint_tab_background(QPainter& painter, const QStyleOptionTab& option, const QRect& box) const
+{
+    const palette_t& pal = get_palette();
+    const bool selected = option.state.testFlag(QStyle::State_Selected);
+    const bool hovered = option.state.testFlag(QStyle::State_MouseOver) && isEnabled();
+    const bool active = property("active").toBool();
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    if (pal.islands)
+    {
+        // The reference IslandsTabPainter: a rounded fill and 1 px border (Button.hoverArc) per state; a hovered
+        // selected tab without focus takes the hover fill and keeps the inactive border.
+        QColor fill;
+        QColor border;
+        if (selected && active)
+        {
+            fill = pal.etab_selected_bg;
+            border = pal.etab_selected_border;
+        }
+        else if (selected)
+        {
+            fill = hovered ? pal.etab_hover : pal.etab_inactive_bg;
+            border = pal.etab_inactive_border;
+        }
+        else if (hovered)
+        {
+            fill = pal.etab_hover;
+        }
+        const QRectF rect = QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5);
+        painter.setPen(border.isValid() ? QPen(border, 1.0) : Qt::NoPen);
+        painter.setBrush(fill.isValid() ? QBrush(fill) : Qt::NoBrush);
+        if (fill.isValid() || border.isValid())
+        {
+            painter.drawRoundedRect(rect, 6.0, 6.0);
+        }
+    }
+    else
+    {
+        // The reference JBEditorTabPainter: the whole tab is filled (underlinedTabBackground when selected, the hover
+        // colour otherwise) and the selected tab gets the underline at its bottom edge.
+        const QRect rect = option.rect;
+        if (selected)
+        {
+            painter.fillRect(rect, pal.etab_selected_bg);
+        }
+        else if (hovered)
+        {
+            painter.fillRect(rect, active ? pal.etab_hover : pal.etab_hover_inactive);
+        }
+        if (selected)
+        {
+            const int height = pal.etab_underline_height;
+            const QRectF line(rect.left(), rect.bottom() + 1 - height, rect.width(), height);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(active ? pal.etab_underline : pal.etab_underline_inactive);
+            painter.drawRoundedRect(line, pal.etab_underline_arc / 2, pal.etab_underline_arc / 2);
+        }
+    }
+    painter.restore();
+}
+
 void c_editor_tab_bar::draw_tab(QPainter& painter, QStyleOptionTab option, int index) const
 {
     const QIcon icon = option.icon;
     const QString text = option.text;
-    const QColor color = option.palette.color(foregroundRole());
+    QColor color = option.palette.color(foregroundRole());
+    // The reference EditorTabLabel dims a tab that is neither selected nor hovered: the title is blended over the
+    // background (EditorTabs.unselectedBlend) and the icon drawn with EditorTabs.unselectedAlpha.
+    const palette_t& pal = get_palette();
+    const bool dimmed =
+        !option.state.testFlag(QStyle::State_Selected) && !option.state.testFlag(QStyle::State_MouseOver);
+    if (dimmed)
+    {
+        const qreal blend = pal.etab_unselected_blend;
+        const QColor& bg = pal.editor_bg;
+        color = QColor::fromRgbF(bg.redF() * (1 - blend) + color.redF() * blend,
+                                 bg.greenF() * (1 - blend) + color.greenF() * blend,
+                                 bg.blueF() * (1 - blend) + color.blueF() * blend);
+    }
     option.icon = QIcon();
     option.text.clear();
     style()->drawControl(QStyle::CE_TabBarTab, &option, &painter, this);
     // The content box is the tab rectangle without the style sheet margins.
     const QRect box = option.rect.adjusted(0, k_tab_margin_top, -k_tab_margin_right, -k_tab_margin_bottom);
+    paint_tab_background(painter, option, box);
     int x = box.left() + k_tab_inset;
     if (!icon.isNull())
     {
+        painter.save();
+        painter.setOpacity(dimmed ? pal.etab_unselected_alpha : 1.0);
         icon.paint(&painter, QRect(x, box.top() + (box.height() - 16) / 2, 16, 16));
+        painter.restore();
         x += 16 + k_tab_icon_gap;
     }
     painter.setPen(color);
-    painter.setFont(font());
+    painter.setFont(tab_font(index));
     painter.drawText(QRect(x, box.top(), box.right() - x, box.height()), Qt::AlignLeft | Qt::AlignVCenter, text);
-    Q_UNUSED(index);
 }
 
 QPixmap c_editor_tab_bar::label_image(int index) const
@@ -385,7 +526,7 @@ void c_editor_tab_bar::paintEvent(QPaintEvent* event)
     }
     if (m_drop_filled)
     {
-        painter.fillRect(QRect(x, 0, m_drop_width, height()), c_drop_area_bg);
+        painter.fillRect(QRect(x, 0, m_drop_width, height()), get_palette().drop_area_bg);
     }
 }
 
@@ -404,6 +545,8 @@ c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(p
     auto* row = new QHBoxLayout(m_tab_row);
     row->setContentsMargins(8, 4, 8, 0);
     m_tabs = new c_editor_tab_bar(this, m_tab_row);
+    // Double-clicking the preview tab keeps it open, like the reference.
+    connect(m_tabs, &QTabBar::tabBarDoubleClicked, this, [this](int index) { set_preview(editor_at(index), false); });
     m_tabs->setDocumentMode(true);
     m_tabs->setExpanding(false);
     m_tabs->setMovable(true);
@@ -414,6 +557,14 @@ c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(p
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
     m_tabs->setProperty("active", false);
     row->addWidget(m_tabs, 1);
+    // The reference TabListAction (AllIcons.Toolbar.Expand) appears before the tab actions while tabs are hidden.
+    m_overflow = new c_flat_button(e_icon::none, {}, e_button_style::ghost, m_tab_row);
+    m_overflow->set_svg(QStringLiteral("chevron_down"));
+    m_overflow->setFixedSize(26, 26);
+    m_overflow->setToolTip(tr("Show Hidden Tabs"));
+    m_overflow->hide();
+    row->addWidget(m_overflow, 0, Qt::AlignVCenter);
+    connect(m_overflow, &QAbstractButton::clicked, this, &c_editor_split::show_hidden_tabs);
     m_kebab = new c_flat_button(e_icon::dots_v, {}, e_button_style::ghost, m_tab_row);
     m_kebab->setFixedSize(26, 26);
     row->addWidget(m_kebab, 0, Qt::AlignVCenter);
@@ -445,6 +596,7 @@ c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(p
                     m_stack->setCurrentIndex(0);
                 }
                 m_tab_row->setVisible(m_tabs->count() > 0);
+                update_overflow();
                 if (editor && m_area->m_current == this)
                 {
                     editor->setFocus();
@@ -477,24 +629,19 @@ void c_editor_split::apply_palette()
     QPalette row_palette = m_tab_row->palette();
     row_palette.setColor(QPalette::Window, pal.editor_bg);
     m_tab_row->setPalette(row_palette);
-    // EditorTabs of the Islands theme: blue-40 fill / blue-60 border while the editor has focus,
-    // gray-30 / gray-50 otherwise (inactiveUnderlinedTab*). The file icon is a left tab button so the
-    // icon-text gap is the reference's 4 px.
+    // The tab states (selected, focused, hovered) are painted by c_editor_tab_bar::paint_tab_background().
     m_tabs->setStyleSheet(QStringLiteral(R"(
         QTabBar { background: transparent; }
         QTabBar::tab { background: transparent; color: %1; padding: 0px 10px 0px 0px; margin: 2px 2px 6px 0px;
                        border: 1px solid transparent; border-radius: 6px; height: 26px; min-height: 26px; max-height: 26px; }
-        QTabBar::tab:selected { background: %4; border: 1px solid %5; }
-        QTabBar[active="true"]::tab:selected { background: %6; border: 1px solid %7; }
-        QTabBar::tab:hover:!selected { background: %2; }
-        QTabBar::close-button { image: url(:/icons/close_small%8.svg); subcontrol-position: right; }
+        QTabBar::close-button { image: url(:/icons/close_small%4.svg); subcontrol-position: right; }
         QTabBar::close-button:hover { background: %2; border-radius: 3px; }
         QTabBar QToolButton { background: %3; border: none; }
         QTabBar::tear { image: none; width: 0px; border: none; background: transparent; }
+        QTabBar::scroller { width: 0px; }
     )")
                               .arg(pal.text.name(), css_colour(pal.button_hover), pal.editor_bg.name(),
-                                   pal.window_bg.name(), pal.field_border.name(), pal.tab_selected.name(),
-                                   pal.tab_selected_border.name(), pal.dark ? QString() : QStringLiteral("_light")));
+                                   pal.dark ? QString() : QStringLiteral("_light")));
 }
 
 c_editor_area* c_editor_split::area() const
@@ -575,14 +722,11 @@ void c_editor_split::insert_editor(c_code_editor* editor, int index)
     m_tabs->setTabData(index, QVariant::fromValue(editor));
     m_tabs->setTabToolTip(index, editor->file_path());
 
-    auto* close = new c_flat_button(e_icon::close_small, {}, e_button_style::ghost, m_tabs);
-    close->setFixedSize(18, 18);
-    close->set_icon_color(&palette_t::text_muted);
-    connect(close, &QAbstractButton::clicked, this, [this, editor]() { m_area->close_editor(editor); });
-    m_tabs->setTabButton(index, QTabBar::RightSide, close);
+    update_tab_button(editor);
     update_tab_title(editor);
     m_tab_row->show();
     set_current(index);
+    update_overflow();
 }
 
 void c_editor_split::take_editor(c_code_editor* editor)
@@ -602,6 +746,7 @@ void c_editor_split::take_editor(c_code_editor* editor)
         m_stack->setCurrentIndex(0);
         m_tab_row->hide();
     }
+    update_overflow();
 }
 
 void c_editor_split::update_tab_title(c_code_editor* editor)
@@ -617,6 +762,91 @@ void c_editor_split::update_tab_title(c_code_editor* editor)
         o.tab_show_extension || info.completeBaseName().isEmpty() ? info.fileName() : info.completeBaseName();
     // Settings › Editor › Editor Tabs › Mark modified.
     m_tabs->setTabText(index, o.tab_mark_modified && editor->document()->isModified() ? QLatin1Char('*') + name : name);
+}
+
+void c_editor_split::update_tab_button(c_code_editor* editor)
+{
+    const int index = index_of(editor);
+    if (index < 0)
+    {
+        return;
+    }
+    const bool pinned = is_pinned(editor);
+    // The reference tab actions are InplaceButtons: closeSmall turns into closeSmallHovered under the mouse, and a
+    // pinned tab shows AllIcons.Actions.PinTab, which unpins it.
+    QAbstractButton* button = nullptr;
+    if (pinned)
+    {
+        button = new c_inplace_button(QStringLiteral("pin"), QStringLiteral("pin"), m_tabs);
+        button->setToolTip(tr("Unpin Tab"));
+        connect(button, &QAbstractButton::clicked, this, [this, editor]() { set_pinned(editor, false); });
+    }
+    else
+    {
+        button = new c_inplace_button(QStringLiteral("close_small"), QStringLiteral("close_small_hovered"), m_tabs);
+        button->setToolTip(tr("Close"));
+        connect(button, &QAbstractButton::clicked, this, [this, editor]() { m_area->close_editor(editor); });
+    }
+    button->setFixedSize(18, 18);
+    if (QWidget* old = m_tabs->tabButton(index, QTabBar::RightSide))
+    {
+        old->deleteLater();
+    }
+    m_tabs->setTabButton(index, QTabBar::RightSide, button);
+}
+
+bool c_editor_split::is_pinned(const c_code_editor* editor)
+{
+    return editor && editor->property("tab_pinned").toBool();
+}
+
+bool c_editor_split::is_preview(const c_code_editor* editor)
+{
+    return editor && editor->property("tab_preview").toBool();
+}
+
+void c_editor_split::set_pinned(c_code_editor* editor, bool pinned)
+{
+    const int index = index_of(editor);
+    if (index < 0 || is_pinned(editor) == pinned)
+    {
+        return;
+    }
+    // The reference makes a pinned preview tab permanent and moves pinned tabs behind the other pinned ones.
+    set_preview(editor, false);
+    int target = 0;
+    while (target < m_tabs->count() && is_pinned(editor_at(target)))
+    {
+        ++target;
+    }
+    editor->setProperty("tab_pinned", pinned);
+    m_tabs->moveTab(index, pinned ? target : qMax(0, target - 1));
+    update_tab_button(editor);
+    m_tabs->update();
+}
+
+void c_editor_split::set_preview(c_code_editor* editor, bool preview)
+{
+    if (index_of(editor) < 0 || is_preview(editor) == preview)
+    {
+        return;
+    }
+    editor->setProperty("tab_preview", preview);
+    if (preview)
+    {
+        // Editing the file makes the preview tab permanent, like the reference.
+        connect(editor->document(), &QTextDocument::modificationChanged, editor,
+                [this, editor](bool modified)
+                {
+                    if (modified)
+                    {
+                        set_preview(editor, false);
+                    }
+                });
+    }
+    update_tab_title(editor);
+    m_tabs->updateGeometry();
+    m_tabs->update();
 }
 
 void c_editor_split::set_active(bool active)
@@ -785,6 +1015,38 @@ void c_editor_split::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
     m_overlay->setGeometry(rect());
+    update_overflow();
+}
+
+void c_editor_split::update_overflow()
+{
+    QTimer::singleShot(0, this,
+                       [this]()
+                       {
+                           bool hidden = false;
+                           for (int i = 0; i < m_tabs->count() && !hidden; ++i)
+                           {
+                               hidden = !m_tabs->rect().contains(m_tabs->tabRect(i));
+                           }
+                           if (m_overflow->isVisible() != hidden)
+                           {
+                               m_overflow->setVisible(hidden);
+                           }
+                       });
+}
+
+void c_editor_split::show_hidden_tabs()
+{
+    QMenu menu(this);
+    for (int i = 0; i < m_tabs->count(); ++i)
+    {
+        if (!m_tabs->rect().contains(m_tabs->tabRect(i)))
+        {
+            QAction* action = menu.addAction(m_tabs->tabIcon(i), m_tabs->tabText(i));
+            connect(action, &QAction::triggered, this, [this, i]() { set_current(i); });
+        }
+    }
+    menu.exec(m_overflow->mapToGlobal(QPoint(0, m_overflow->height())));
 }
 
 bool c_editor_split::handle_drag(QDropEvent* event, const QPoint& pos)
@@ -837,6 +1099,16 @@ void c_editor_split::show_tab_menu(const QPoint& pos)
     QAction* close = menu.addAction(tr("Close\tCtrl+F4"));
     QAction* others = menu.addAction(tr("Close Other Tabs"));
     QAction* all = menu.addAction(tr("Close All Tabs"));
+    bool any_pinned = false;
+    for (int i = 0; i < m_tabs->count(); ++i)
+    {
+        any_pinned = any_pinned || is_pinned(editor_at(i));
+    }
+    // The reference offers "Close All but Pinned" only while a tab is pinned.
+    QAction* all_but_pinned = any_pinned ? menu.addAction(tr("Close All but Pinned")) : nullptr;
+    menu.addSeparator();
+    QAction* pin = menu.addAction(is_pinned(editor) ? tr("Unpin Tab") : tr("Pin Tab"));
+    pin->setEnabled(editor);
     menu.addSeparator();
     QAction* copy_path = menu.addAction(tr("Copy Path"));
     menu.addSeparator();
@@ -863,13 +1135,19 @@ void c_editor_split::show_tab_menu(const QPoint& pos)
     {
         m_area->close_editor(editor);
     }
-    else if (chosen == all || chosen == others)
+    else if (chosen == pin)
     {
-        // Closing the last tab may remove this split, so the loop works on a copy of the editor list.
+        set_pinned(editor, !is_pinned(editor));
+    }
+    else if (chosen == all || chosen == others || (all_but_pinned && chosen == all_but_pinned))
+    {
+        // Closing the last tab may remove this split, so the loop works on a copy of the editor list. Close Other
+        // Tabs and Close All but Pinned keep the pinned tabs, like the reference.
         QList<c_code_editor*> victims;
         for (int i = m_tabs->count() - 1; i >= 0; --i)
         {
-            if (chosen == all || editor_at(i) != editor)
+            const bool keep_pinned = chosen != all && is_pinned(editor_at(i));
+            if ((chosen != others || editor_at(i) != editor) && !keep_pinned)
             {
                 victims << editor_at(i);
             }

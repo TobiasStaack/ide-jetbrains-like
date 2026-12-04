@@ -20,6 +20,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPalette>
 #include <QPlainTextEdit>
 #include <QStackedWidget>
 #include <QStyleOptionComboBox>
@@ -61,6 +62,71 @@ QWidget* titled_separator(const QString& title, QWidget* parent)
     return widget;
 }
 
+QLabel* action_link(const QString& text, QWidget* parent)
+{
+    /** @brief Re-renders the link for hover, enabled state and theme changes. */
+    class c_link_filter : public QObject
+    {
+    public:
+        /**
+         * @brief Creates the filter.
+         * @param label Link label.
+         * @param text  Plain link text.
+         */
+        c_link_filter(QLabel* label, QString text) : QObject(label), m_label(label), m_text(std::move(text))
+        {
+            label->installEventFilter(this);
+        }
+
+        /** @brief Sets the label's rich text for the current state. */
+        void render()
+        {
+            const palette_t& p = get_palette();
+            const bool enabled = m_label->isEnabled();
+            const bool underline = enabled && m_label->underMouse();
+            const QColor colour = !enabled ? p.text_disabled : m_pressed ? p.link_pressed : p.link;
+            m_label->setText(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:%2;\">%3</a>")
+                                 .arg(colour.name(),
+                                      underline ? QStringLiteral("underline") : QStringLiteral("none"),
+                                      m_text.toHtmlEscaped()));
+        }
+
+    protected:
+        /**
+         * @brief Re-renders on hover and enabled changes.
+         * @param watched Label.
+         * @param event   Event.
+         * @return False (events pass on).
+         */
+        bool eventFilter(QObject* watched, QEvent* event) override
+        {
+            const QEvent::Type type = event->type();
+            if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonRelease || type == QEvent::Leave)
+            {
+                m_pressed = type == QEvent::MouseButtonPress;
+            }
+            if (type == QEvent::Enter || type == QEvent::Leave || type == QEvent::EnabledChange ||
+                type == QEvent::MouseButtonPress || type == QEvent::MouseButtonRelease)
+            {
+                render();
+            }
+            return QObject::eventFilter(watched, event);
+        }
+
+    private:
+        QLabel* m_label;        ///< Link label.
+        QString m_text;         ///< Plain link text.
+        bool m_pressed = false; ///< Whether the mouse button is down on the link (Link.pressedForeground).
+    };
+
+    auto* label = new QLabel(parent);
+    label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+    label->setCursor(Qt::PointingHandCursor);
+    auto* filter = new c_link_filter(label, text);
+    on_theme_changed(label, [filter]() { filter->render(); });
+    return label;
+}
+
 QLabel* comment_label(const QString& text, QWidget* parent, int indent)
 {
     auto* label = new QLabel(text, parent);
@@ -75,6 +141,10 @@ QLabel* comment_label(const QString& text, QWidget* parent, int indent)
         {
             label->setStyleSheet(
                 QStringLiteral("color: %1; margin-left: %2px;").arg(get_palette().text_muted.name()).arg(indent));
+            // Links in comments take Link.activeForeground from the palette (the anchors carry no colour).
+            QPalette palette = label->palette();
+            palette.setColor(QPalette::Link, get_palette().link);
+            label->setPalette(palette);
         });
     label->setProperty("ts_comment", true);
     return label;

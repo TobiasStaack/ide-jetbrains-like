@@ -78,10 +78,29 @@ public:
     void set_hover_color(const QColor& color);
 
     /**
+     * @brief Sets the palette field that fills a checked pill (e.g. SearchEverywhere.Tab.selectedBackground).
+     * @param role Palette field; the default is the selection colour.
+     */
+    void set_checked_role(QColor palette_t::* role);
+
+    /**
      * @brief Marks a checked toggle as belonging to the focused tool window; only then is it painted blue.
      * @param active True while the tool window holds the focus.
      */
     void set_tool_active(bool active);
+
+    /**
+     * @brief Switches to the reference HeaderToolbarButtonLook of the main toolbar: pressed shows the hover fill and
+     *        keyboard focus shows only the focus ring.
+     * @param header True inside the main toolbar.
+     */
+    void set_header_look(bool header);
+
+    /**
+     * @brief Tells whether this stripe toggle is checked and its tool window holds the focus in the active window.
+     * @return True if the button paints the selected stripe colours.
+     */
+    bool is_stripe_selected() const;
 
     /**
      * @brief Drops a stale hover state (e.g. after a drag that grabbed the mouse and suppressed the leave event).
@@ -117,6 +136,12 @@ public:
      * @param name Resource name (empty = back to the e_icon).
      */
     void set_svg(const QString& name);
+
+    /**
+     * @brief Recolours the SVG icon with a colour of the active palette (none = original colours).
+     * @param role Palette field, or nullptr.
+     */
+    void set_svg_tint(QColor palette_t::* role);
 
     /**
      * @brief Sets the icon size (16 = default, 20 = tool window stripe / main toolbar like IntelliJ).
@@ -168,6 +193,18 @@ protected:
     void leaveEvent(QEvent* event) override;
 
     /**
+     * @brief Shows the focus state when the focus arrives by keyboard.
+     * @param event Focus event.
+     */
+    void focusInEvent(QFocusEvent* event) override;
+
+    /**
+     * @brief Clears the focus state.
+     * @param event Focus event.
+     */
+    void focusOutEvent(QFocusEvent* event) override;
+
+    /**
      * @brief Repaints a checked toggle when its window gains or loses activation.
      * @param event Change event.
      */
@@ -179,6 +216,7 @@ private:
     bool m_chevron = false;       ///< Whether a chevron is drawn.
     bool m_chevron_right = false; ///< Chevron pinned to the right edge.
     QColor m_badge;               ///< Badge colour (invalid = hidden).
+    QColor palette_t::* m_svg_tint = nullptr; ///< Palette field that recolours the SVG icon (nullptr = none).
     QColor m_icon_color;          ///< Fixed icon stroke colour (invalid = m_icon_role).
     QColor m_text_color;          ///< Fixed label colour (invalid = m_text_role).
     QColor palette_t::* m_icon_role = &palette_t::icon; ///< Palette field of the icon colour.
@@ -189,7 +227,10 @@ private:
     int m_icon_size = 16;         ///< Icon edge length (20 for stripe / main toolbar buttons).
     int m_padding = 10;           ///< Horizontal padding.
     bool m_hovered = false;       ///< True while the mouse is over the button.
+    bool m_keyboard_focus = false; ///< True while the button holds focus that arrived by keyboard.
+    bool m_header_look = false;    ///< Main toolbar look (HeaderToolbarButtonLook).
     QColor m_hover_color;         ///< Hover override (invalid = palette).
+    QColor palette_t::* m_checked_role { &palette_t::selection }; ///< Fill of a checked pill.
     bool m_tool_active = false;   ///< The tool window of this stripe button holds the focus.
     qreal m_radius = 6.0;         ///< Corner radius of the background.
     bool m_dropdown = false;      ///< Draws the dropdown corner triangle over the icon.

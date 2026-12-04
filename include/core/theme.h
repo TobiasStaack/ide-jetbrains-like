@@ -157,7 +157,13 @@ struct palette_t
     QColor button_bg { 0x26, 0x28, 0x2c };      ///< Normal flat button fill.
     QColor button_hover    { 255, 255, 255, 23 }; ///< toolbar-bg-hovered (core-bg-transparent-hovered, #FFFFFF17).
     QColor button_pressed  { 255, 255, 255, 41 }; ///< toolbar-bg-pressed (core-bg-transparent-pressed, #FFFFFF29).
+    QColor action_focus_border { 0x38, 0x71, 0xe1 }; ///< ActionButton.focusedBorderColor (keyboard focus ring).
     QColor row_hover { 255, 255, 255, 16 };       ///< Hovered tree / list row (Tree.hoverBackground).
+    QColor row_hover_idle { 255, 255, 255, 16 };  ///< Hovered row of an unfocused view (Tree.hoverInactiveBackground).
+    QColor search_match_bg { 0xba, 0x97, 0x52 };  ///< Speed search match fill (SearchMatch.startBackground).
+    QColor drop_area_bg { 255, 255, 255, 0x10 };  ///< Editor split drop placeholder (DragAndDrop.areaBackground).
+    QColor drop_border { 0x38, 0x71, 0xe1 };      ///< Drop target outline (DragAndDrop.borderColor).
+    QColor drop_row_bg { 0x35, 0x73, 0xf0, 0x26 }; ///< Drop target row fill (DragAndDrop.rowBackground).
     QColor separator { 0x33, 0x35, 0x3b };        ///< Thin divider lines (Separator.separatorColor).
     QColor divider { 0x19, 0x1a, 0x1c, 0 };       ///< Lines between tool windows and the editor without islands.
     QColor island_border { 0, 0, 0, 0 };          ///< 1 px island outline (High Contrast: Island.borderColor).
@@ -168,12 +174,48 @@ struct palette_t
     QColor accelerator { 0x73, 0x76, 0x7c };    ///< Menu shortcut text (MenuItem.acceleratorForeground).
     QColor icon { 0xc3, 0xc5, 0xcb };           ///< Default icon stroke colour.
     QColor accent { 0x38, 0x71, 0xe1 };         ///< Blue accent (selected tool, buttons).
+    QColor focus_ring { 0x38, 0x71, 0xe1 };     ///< Keyboard focus outline of form controls (Component.focusColor).
+    QColor focus_border { 0x19, 0x1a, 0x1c };   ///< Field border inside the focus ring (Component.focusedBorderColor).
+    QColor button_focus_border { 0x19, 0x1a, 0x1c }; ///< Button.focusedBorderColor.
+    QColor default_focus_border { 0x19, 0x1a, 0x1c }; ///< Button.default.focusedBorderColor.
+    QColor button_fill { 0x19, 0x1a, 0x1c, 0 };   ///< Dialog button fill (Button.startBackground).
+    QColor button_border { 0x40, 0x43, 0x4a };    ///< Dialog button border (Button.startBorderColor).
+    QColor default_border { 0x38, 0x71, 0xe1 };   ///< Default button border (Button.default.startBorderColor).
+    QColor default_text { 0xff, 0xff, 0xff };     ///< Default button text (Button.default.foreground).
+    QColor tab_underline { 0x38, 0x71, 0xe1 };    ///< Selected tab underline (TabbedPane.underlineColor).
+    QColor tab_disabled_underline { 0x7a, 0x7a, 0x7a }; ///< TabbedPane.disabledUnderlineColor.
+    QColor tab_hover { 255, 255, 255, 23 };       ///< Hovered tab (TabbedPane.hoverColor).
+    int tab_underline_height { 3 };               ///< TabbedPane.tabSelectionHeight.
+    QColor button_disabled_border { 0x43, 0x45, 0x4a }; ///< Disabled button border (Button.disabledBorderColor).
+    QColor error_focus { 0xc5, 0x4e, 0x58 };      ///< Focused error outline (Component.errorFocusColor).
+    QColor error_inactive { 0x6d, 0x31, 0x36 };   ///< Unfocused error outline (Component.inactiveErrorFocusColor).
+    QColor warning_focus { 0xa5, 0x69, 0x06 };    ///< Focused warning outline (Component.warningFocusColor).
+    QColor warning_inactive { 0x58, 0x3e, 0x21 }; ///< Unfocused warning outline (Component.inactiveWarningFocusColor).
+    qreal button_radius { 4 };                    ///< Button corner radius (Button.arc / 2).
+    qreal field_radius { 4 };                     ///< Field corner radius (Component.arc / 2).
     QColor link { 0x71, 0xa1, 0xfe };           ///< Hyperlink text.
+    QColor link_pressed { 0x71, 0xa1, 0xfe };   ///< Pressed hyperlink text (Link.pressedForeground).
     QColor badge { 0xf5, 0x7e, 0x84 };          ///< Red notification badge.
     QColor error { 0xf7, 0x54, 0x64 };          ///< Error text (scheme CONSOLE_ERROR_OUTPUT foreground).
     QColor warning { 0xf2, 0xc5, 0x5c };        ///< Warning icons (scheme WARNING_ATTRIBUTES effect colour).
     QColor selection { 0x2a, 0x43, 0x71 };      ///< Focused selection (tree, menu).
     QColor selection_idle { 0x33, 0x35, 0x3b }; ///< Selection without focus.
+    QColor selection_text { 0xd1, 0xd3, 0xd9 };      ///< Text of a focused selected row (Tree.selectionForeground).
+    QColor selection_text_idle { 0xd1, 0xd3, 0xd9 }; ///< Text of a selected row without focus
+                                                     ///< (Tree.selectionInactiveForeground).
+    QColor accelerator_selected { 0xbb, 0xbb, 0xbb }; ///< Shortcut text of an armed menu or popup row
+                                                      ///< (MenuItem.acceleratorSelectionForeground).
+    QColor info_text { 0x73, 0x76, 0x7c };            ///< Grey context help / type text (Label.infoForeground).
+    QColor completion_text { 0xbc, 0xbe, 0xc4 };      ///< Completion item text (CompletionPopup.foreground).
+    QColor completion_match { 0x53, 0x8a, 0xf9 };     ///< Matched prefix (CompletionPopup.matchForeground).
+    QColor completion_selection { 0x2a, 0x43, 0x71 }; ///< Selected completion row
+                                                      ///< (CompletionPopup.selectionBackground).
+    QColor completion_selection_idle { 0x33, 0x35, 0x3b }; ///< Selected completion row without focus
+                                                           ///< (CompletionPopup.selectionInactiveBackground).
+    QColor completion_bg { 0x27, 0x28, 0x2b };   ///< Completion popup (scheme LOOKUP_COLOR, else CompletionPopup.background).
+    QColor advertiser_fg { 0x73, 0x76, 0x7c };   ///< Popup footer text (Popup.Advertiser.foreground).
+    QColor advertiser_bg { 0x26, 0x28, 0x2c };   ///< Popup footer fill (Popup.Advertiser.background).
+    QColor advertiser_border { 0x26, 0x28, 0x2c }; ///< Popup footer top line (Popup.Advertiser.borderColor).
     QColor menu_bg { 0x26, 0x28, 0x2c };        ///< Popup menu background.
     QColor menu_border { 0x33, 0x35, 0x3b };    ///< Popup menu border.
     QColor field_border { 0x40, 0x43, 0x4a };   ///< Text field, combo box, spin box and button border.
@@ -191,6 +233,32 @@ struct palette_t
     QColor run_widget_fg { 0xd1, 0xd3, 0xd9 };  ///< Run configuration selector text (RunWidget.foreground).
     QColor run_widget_icon { 0xc3, 0xc5, 0xcb }; ///< Debug / more icons of the run widget (RunWidget.iconColor).
     QColor run_widget_run { 0x4e, 0x9d, 0x6c };  ///< Idle run icon (RunWidget.runIconColor).
+
+    QColor stripe_selected_bg { 0x38, 0x71, 0xe1 };        ///< ToolWindow.Button.selectedBackground (focused tool).
+    QColor stripe_selected_fg { 0xff, 0xff, 0xff };        ///< ToolWindow.Button.selectedForeground; invalid: no tint.
+    QColor stripe_separator { 255, 255, 255, 0x21 };       ///< ToolWindow.Stripe.separatorColor.
+    QColor stripe_dnd_separator { 0x38, 0x71, 0xe1 };      ///< ToolWindow.Stripe.DragAndDrop.separatorColor.
+    QColor stripe_drop_bg { 0x36, 0x71, 0xe5, 0x80 };      ///< ToolWindow.Button.DragAndDrop.buttonDropBackground.
+    QColor stripe_drop_border { 0x38, 0x71, 0xe1 };        ///< ToolWindow.Button.DragAndDrop.buttonDropBorderColor.
+    QColor stripe_floating_bg { 0x40, 0x43, 0x4a };        ///< ToolWindow.Button.DragAndDrop.buttonFloatingBackground.
+    QColor dnd_area_bg { 0x36, 0x6a, 0xcf, 0x4d };         ///< ToolWindow.DragAndDrop.areaBackground.
+    QColor etab_selected_bg { 0x23, 0x35, 0x58 };          ///< EditorTabs.underlinedTabBackground.
+    QColor etab_selected_border { 0x2e, 0x4d, 0x89 };      ///< EditorTabs.underlinedBorderColor (Islands only).
+    QColor etab_inactive_bg { 0x26, 0x28, 0x2c };          ///< EditorTabs.inactiveUnderlinedTabBackground (Islands).
+    QColor etab_inactive_border { 0x40, 0x43, 0x4a };      ///< EditorTabs.inactiveUnderlinedTabBorderColor (Islands).
+    QColor etab_hover { 255, 255, 255, 0x17 };             ///< EditorTabs.hoverBackground.
+    QColor etab_hover_inactive { 255, 255, 255, 0x17 };    ///< EditorTabs.hoverInactiveBackground.
+    QColor etab_underline { 0x38, 0x71, 0xe1 };            ///< EditorTabs.underlineColor (without Islands).
+    QColor etab_underline_inactive { 0x40, 0x43, 0x4a };   ///< EditorTabs.inactiveUnderlineColor (without Islands).
+    int etab_underline_height { 4 };                       ///< EditorTabs.underlineHeight (without Islands).
+    qreal etab_underline_arc { 4 };                        ///< EditorTabs.underlineArc (without Islands).
+    qreal etab_unselected_alpha { 0.75 }; ///< EditorTabs.unselectedAlpha: icon opacity of a dimmed tab.
+    qreal etab_unselected_blend { 0.7 };  ///< EditorTabs.unselectedBlend: title share blended over the background.
+    QColor status_widget_fg { 0x9f, 0xa2, 0xa8 };          ///< StatusBar.Widget.foreground.
+    QColor status_widget_hover_fg { 0xd1, 0xd3, 0xd9 };    ///< StatusBar.Widget.hoverForeground.
+    QColor status_widget_hover_bg { 255, 255, 255, 0x17 }; ///< StatusBar.Widget.hoverBackground.
+    QColor status_widget_pressed_bg { 255, 255, 255, 0x17 }; ///< StatusBar.Widget.pressedBackground.
+    QColor crumb_selection_inactive_bg { 255, 255, 255, 0x17 }; ///< StatusBar.Breadcrumbs.selectionInactiveBackground.
 
     QColor editor_bg { 0x19, 0x1a, 0x1c };       ///< Editor background (scheme TEXT background).
     QColor editor_text { 0xbc, 0xbe, 0xc4 };     ///< Default source text.
@@ -302,6 +370,26 @@ void set_themed_foreground(QTableWidgetItem* item, QColor palette_t::* role);
  * @return Reference to the single palette_t used by every widget; its values change when a theme is applied.
  */
 const palette_t& get_palette();
+
+/**
+ * @brief Returns the text colour of a row fragment, like the reference SimpleColoredComponent in a tree or list cell:
+ *        a selected row paints every fragment (also grey and file status colours) in the selection foreground
+ *        where the theme defines one that differs from the normal text (white in IntelliJ Light).
+ * @param normal   Colour of the fragment in an unselected row.
+ * @param selected Whether the row is selected.
+ * @param focused  Whether the view has the focus (State_Active).
+ * @return Colour to paint the fragment with.
+ */
+QColor row_text_color(const QColor& normal, bool selected, bool focused);
+
+/**
+ * @brief Tells whether an item view paints its selection as focused, like the reference RenderingUtil.isFocused():
+ *        the view must own the keyboard focus, unless it sets the "ts_always_focused" property (popup lists whose
+ *        focus stays in a search field, the reference ALWAYS_PAINT_SELECTION_AS_FOCUSED).
+ * @param view Item view or its viewport; may be null.
+ * @return True for the focused selection colours.
+ */
+bool view_has_focus(const QWidget* view);
 
 /**
  * @brief Builds the palette the main toolbar (title bar) paints with.

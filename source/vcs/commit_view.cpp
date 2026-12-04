@@ -133,7 +133,10 @@ public:
         painter->save();
         painter->setFont(opt.font);
         const QVariant fg = index.data(Qt::ForegroundRole);
-        painter->setPen(fg.isValid() ? fg.value<QBrush>().color() : get_palette().text);
+        const bool selected = (opt.state & QStyle::State_Selected) != 0;
+        const bool focused = view_has_focus(opt.widget);
+        painter->setPen(
+            row_text_color(fg.isValid() ? fg.value<QBrush>().color() : get_palette().text, selected, focused));
         const QFontMetrics metrics(opt.font);
         // Names wider than the row are elided instead of being cut at the viewport edge.
         const QString shown = metrics.elidedText(text, Qt::ElideRight, rect.width());
@@ -145,7 +148,7 @@ public:
             QFont regular = opt.font;
             regular.setWeight(QFont::Normal);
             painter->setFont(regular);
-            painter->setPen(get_palette().text_muted);
+            painter->setPen(row_text_color(get_palette().text_muted, selected, focused));
             const QFontMetrics hint_metrics(regular);
             painter->drawText(
                 QRect(hint_x, rect.top(), rect.right() - hint_x, rect.height()), Qt::AlignVCenter | Qt::AlignLeft,

@@ -73,7 +73,6 @@ QString expression_type(const QJsonObject& node)
             type.prepend(QStringLiteral("const "));
         }
     }
-    // A by-value parameter drops top-level const (the member of a const object is "const int").
     if (type.startsWith(QLatin1String("const ")) && !type.endsWith(QLatin1Char('*')) &&
         !type.endsWith(QLatin1Char('&')))
     {
@@ -139,7 +138,6 @@ void c_code_insight::extract_parameter()
                         m_notify(tr("Cannot perform refactoring.\nSelected expression is not inside a function"), true);
                         return;
                     }
-                    // Change Signature works from the function name.
                     const QJsonObject start = function.value("selectionRange").toObject().value("start").toObject();
                     QTextCursor caret = editor->textCursor();
                     caret.setPosition(

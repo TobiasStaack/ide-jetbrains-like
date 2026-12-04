@@ -210,7 +210,7 @@ std::vector<member_t> class_members(const QString& text, const class_range_t& ra
         else if (c == QLatin1Char(':') && depth == 0 && i + 1 < range.close && text[i + 1] != QLatin1Char(':') &&
                  i > 0 && text[i - 1] != QLatin1Char(':'))
         {
-            start = i + 1; // access specifier
+            start = i + 1;
         }
         else if (c == QLatin1Char(';') && depth == 0)
         {
@@ -349,7 +349,6 @@ QString cpp_counterpart_file(const QString& path, const QString& project_root)
         return {};
     }
     const QString base = info.completeBaseName();
-    // 1. Same directory.
     for (const QString& suffix : wanted)
     {
         const QString candidate = info.dir().filePath(base + QLatin1Char('.') + suffix);
@@ -358,7 +357,6 @@ QString cpp_counterpart_file(const QString& path, const QString& project_root)
             return candidate;
         }
     }
-    // 2. Mirrored trees: include/<x>/a.h <-> source|src/<x>/a.cpp.
     if (!project_root.isEmpty())
     {
         const QString relative = QDir(project_root).relativeFilePath(info.absolutePath());
@@ -384,7 +382,6 @@ QString cpp_counterpart_file(const QString& path, const QString& project_root)
                 }
             }
         }
-        // 3. Anywhere in the project with the same base name (first match, build dirs skipped).
         QStringList filters;
         for (const QString& suffix : wanted)
         {
@@ -533,7 +530,6 @@ void cpp_document(c_code_editor* editor)
 {
     QTextCursor cursor = editor->textCursor();
     QTextBlock block = cursor.block();
-    // Skip empty lines to reach the declaration below the caret.
     while (block.isValid() && block.text().trimmed().isEmpty())
     {
         block = block.next();
@@ -542,7 +538,6 @@ void cpp_document(c_code_editor* editor)
     {
         return;
     }
-    // Collect the declaration up to '{' or ';'.
     QString declaration;
     for (QTextBlock b = block; b.isValid() && declaration.size() < 2000; b = b.next())
     {
@@ -568,7 +563,6 @@ void cpp_document(c_code_editor* editor)
     const qsizetype open = declaration.indexOf(QLatin1Char('('));
     if (open > 0)
     {
-        // Parameters.
         int depth = 0;
         qsizetype close = -1;
         for (qsizetype i = open; i < declaration.size(); ++i)
@@ -623,7 +617,6 @@ void cpp_document(c_code_editor* editor)
                 doc << lead + tag + QStringLiteral("param ") + m.captured(1) + QLatin1Char(' ');
             }
         }
-        // Return value (not for void, constructors or destructors).
         const QString head = declaration.left(open).simplified();
         const QString name = head.section(QLatin1Char(' '), -1);
         const QString return_type = head.left(head.size() - name.size()).trimmed();
@@ -651,7 +644,6 @@ void cpp_document(c_code_editor* editor)
         insert.insertText(indent + l + QLatin1Char('\n'));
     }
     insert.endEditBlock();
-    // Caret at the end of the summary line.
     QTextCursor caret(editor->document()->findBlockByNumber(first_block + (line_style ? 0 : 1)));
     caret.movePosition(QTextCursor::EndOfBlock);
     editor->setTextCursor(caret);
@@ -804,7 +796,6 @@ bool cpp_generate(c_code_editor* editor, e_cpp_generate kind, QString& error)
     }
     case e_cpp_generate::hash:
     {
-        // A std::hash specialisation goes after the class.
         QStringList body = { QString(),
                              QStringLiteral("template <>"),
                              QStringLiteral("struct std::hash<%1>").arg(cls),

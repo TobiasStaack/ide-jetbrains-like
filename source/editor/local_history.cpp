@@ -90,7 +90,6 @@ bool c_local_history::record(const QString& path, const QString& text, const QSt
     {
         return false;
     }
-    // Revision files are named "<msecs>_<action>.txt"; the newest name sorts last.
     QStringList names = dir.entryList({ QStringLiteral("*.txt") }, QDir::Files, QDir::Name);
     const qint64 cutoff = QDateTime::currentDateTime().addDays(-c_keep_days).toMSecsSinceEpoch();
     for (const QString& name : names)
@@ -260,7 +259,6 @@ void c_local_history::show_dialog(QWidget* parent, const QString& path, const QS
                          }
                          dialog->close();
                      });
-    // Preselect the newest revision that differs from the current text, so the dialog opens on a change.
     int first = -1;
     for (int i = 0; i < entries.size(); ++i)
     {

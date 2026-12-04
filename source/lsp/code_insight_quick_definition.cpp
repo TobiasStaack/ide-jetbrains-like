@@ -57,7 +57,6 @@ QStringList definition_lines(const QStringList& lines, int first)
             break;
         }
     }
-    // Remove the common indent so the popup starts at column 0.
     int common = INT_MAX;
     for (const QString& line : std::as_const(out))
     {
@@ -111,7 +110,6 @@ void c_code_insight::quick_definition(bool type)
                      }
                      const location_t& loc = locations.front();
                      QString source;
-                     // Prefer the text of an open editor (unsaved changes), as the reference does.
                      if (c_code_editor* open = m_editors->current_editor(); open && open->file_path() == loc.path)
                      {
                          source = open->toPlainText();

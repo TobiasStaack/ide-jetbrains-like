@@ -165,9 +165,6 @@ void set_clang_tidy_default_checks(const QString& checks)
     QSettings().setValue(QLatin1String(k_checks_key), checks);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_clang_tidy_runner
-// ---------------------------------------------------------------------------------------------------------------
 
 c_clang_tidy_runner::c_clang_tidy_runner(QObject* parent) : QObject(parent) {}
 
@@ -226,7 +223,6 @@ void c_clang_tidy_runner::pump()
         {
             args << QStringLiteral("-p") << m_database;
         }
-        // A project .clang-tidy file wins over the IDE settings unless "Prefer .clang-tidy files" is off.
         if (!m_prefer_config || !has_clang_tidy_config(file, m_root))
         {
             args << QStringLiteral("--checks=") + m_checks;
@@ -249,7 +245,6 @@ void c_clang_tidy_runner::pump()
                     for (const inspection_problem_t& p :
                          parse_clang_tidy_output(out, m_database.isEmpty() ? m_root : m_database))
                     {
-                        // Headers are reported once per translation unit that includes them.
                         bool duplicate = false;
                         for (const inspection_problem_t& e : m_problems)
                         {
@@ -286,16 +281,12 @@ void c_clang_tidy_runner::pump()
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_inspect_code_dialog
-// ---------------------------------------------------------------------------------------------------------------
 
 c_inspect_code_dialog::c_inspect_code_dialog(const QString& current_file, bool has_vcs, QWidget* parent)
     : QDialog(parent)
 {
     setWindowTitle(tr("Specify Inspection Scope"));
     auto* root = new QVBoxLayout(this);
-    // DialogWrapper insets as in the other reference dialogs.
     root->setContentsMargins(12, 8, 12, 8);
     root->setSpacing(8);
 
@@ -363,9 +354,6 @@ bool c_inspect_code_dialog::include_tests() const
     return m_tests->isChecked();
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_inspection_results_view
-// ---------------------------------------------------------------------------------------------------------------
 
 c_inspection_results_view::c_inspection_results_view(QWidget* parent) : QWidget(parent)
 {
@@ -427,7 +415,6 @@ c_inspection_results_view::c_inspection_results_view(QWidget* parent) : QWidget(
     connect(m_tree, &QTreeWidget::currentItemChanged, this,
             [this](QTreeWidgetItem* item)
             {
-                // Description pane: the check name, its documentation link and the selected message.
                 QString check;
                 for (QTreeWidgetItem* i = item; i; i = i->parent())
                 {
@@ -476,7 +463,6 @@ void c_inspection_results_view::set_results(const QList<inspection_problem_t>& p
 {
     m_tree->clear();
     const QDir base(root);
-    // Inspection group > check > file > problem, as in the reference results tree.
     QMap<QString, QMap<QString, QList<const inspection_problem_t*>>> by_check;
     for (const inspection_problem_t& p : problems)
     {

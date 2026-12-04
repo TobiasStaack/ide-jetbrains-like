@@ -46,7 +46,6 @@ void add_entries(c_project_view* tree, QTreeWidgetItem* parent, const QString& d
         const QFileInfo info(path);
         if (info.isDir())
         {
-            // The reference shows "Properties" with its own icon; plain folders otherwise.
             QTreeWidgetItem* folder =
                 tree->add_node(parent, info.fileName(), c_icon_painter::make_icon(e_icon::folder));
             add_entries(tree, folder, path, depth + 1);
@@ -97,7 +96,6 @@ void c_dotnet_integration::attach_project_view(c_tool_window* window, c_project_
 {
     m_project_window = window;
     m_tree = tree;
-    // The reference project view title is a pane switcher ("Project ▾" / "Solution ▾").
     connect(window->title_button(), &QAbstractButton::clicked, this,
             [this]()
             {
@@ -153,8 +151,6 @@ void c_dotnet_integration::apply_pane()
 
 void c_dotnet_integration::build_solution_pane(c_project_view* tree) const
 {
-    // Layout of the reference Solution pane: Solution › solution folders › projects › Dependencies (per target
-    // framework: Analyzers, Frameworks, Packages, Projects) › project files.
     const int count = static_cast<int>(m_solution.projects.size());
     QTreeWidgetItem* root =
         tree->add_node(nullptr, m_solution.name, c_icon_painter::svg_icon(QStringLiteral("dn_solution")),
@@ -205,7 +201,6 @@ void c_dotnet_integration::build_solution_pane(c_project_view* tree) const
         const QStringList frameworks = project->frameworks.isEmpty() ? QStringList { QString() } : project->frameworks;
         for (const QString& framework : frameworks)
         {
-            // With one target framework the reference still shows the framework node (".NETCoreApp net8.0").
             QTreeWidgetItem* target =
                 framework.isEmpty() ? dependencies : tree->add_node(dependencies, framework, folder_icon);
             const QStringList analyzers = project->analyzers();
@@ -247,8 +242,6 @@ void c_dotnet_integration::build_solution_pane(c_project_view* tree) const
         }
         add_entries(tree, node, project->directory);
     }
-    // Solution-level files next to the solution file ("Solution Items" in the reference are explicit; the
-    // file system shows them anyway, so only the solution node itself is added here).
 }
 
 c_tool_window* c_dotnet_integration::create_nuget_window(QWidget* parent)

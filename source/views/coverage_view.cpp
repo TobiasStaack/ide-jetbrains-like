@@ -51,7 +51,6 @@ c_coverage_view::c_coverage_view(QWidget* parent) : QWidget(parent)
     layout->setContentsMargins(0, 0, 0, 0);
     m_stack = new QStackedWidget(this);
     layout->addWidget(m_stack);
-    // The reference coverage.view.no.coverage.results empty text.
     m_empty = new QLabel(tr("No coverage results."), m_stack);
     m_empty->setAlignment(Qt::AlignCenter);
     m_stack->addWidget(m_empty);
@@ -152,7 +151,6 @@ QString c_coverage_view::percent_text(int covered, int total)
         return QString();
     }
     const int percent = static_cast<int>(100.0 * covered / total);
-    // The reference shows "<1%" rather than "0%" when anything at all is covered.
     const QString value = percent == 0 && covered > 0 ? QStringLiteral("<1") : QString::number(percent);
     return QStringLiteral("%1% (%2/%3)").arg(value).arg(covered).arg(total);
 }
@@ -201,7 +199,6 @@ void c_coverage_view::rebuild()
     {
         for (const auto& [name, sub] : dir.dirs)
         {
-            // Compact chains of single-child directories ("src/core") like the reference compact middle packages.
             QString label = name;
             const dir_node_t* node = &sub;
             while (node->files.empty() && node->dirs.size() == 1)
@@ -235,7 +232,6 @@ void c_coverage_view::rebuild()
             item->setToolTip(0, file->path);
         }
     };
-    // The reference root node "all" carries the totals.
     auto* root = new QTreeWidgetItem(m_tree);
     root->setText(0, tr("all"));
     root->setIcon(0, c_icon_painter::make_icon(e_icon::folder));

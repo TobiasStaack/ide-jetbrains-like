@@ -96,13 +96,9 @@ void flat(QFrame* view)
 
 } // namespace
 
-// ---------------------------------------------------------------------------------------------------------------
-// Variable items
-// ---------------------------------------------------------------------------------------------------------------
 
 void fill_variable_item(QTreeWidgetItem* item, const debug_variable_t& variable)
 {
-    // The reference XValueNode presentation: "name = {type} value".
     QString text = variable.name;
     if (variable.error)
     {
@@ -153,7 +149,6 @@ void expand_variable_item(c_debug_session* session, QTreeWidgetItem* item)
                            {
                                return;
                            }
-                           // The item may have been removed while the request was pending.
                            bool alive = false;
                            for (QTreeWidgetItemIterator it(guard); *it; ++it)
                            {
@@ -176,9 +171,6 @@ void expand_variable_item(c_debug_session* session, QTreeWidgetItem* item)
                        });
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_evaluate_dialog
-// ---------------------------------------------------------------------------------------------------------------
 
 c_evaluate_dialog::c_evaluate_dialog(c_debug_session* session, const QString& expression, QWidget* parent)
     : QDialog(parent), m_session(session)
@@ -249,9 +241,6 @@ void c_evaluate_dialog::evaluate()
                         });
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Breakpoints dialog
-// ---------------------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -330,9 +319,6 @@ void show_breakpoints_dialog(QWidget* parent, const std::function<void(const QSt
 
 } // namespace
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_debug_page
-// ---------------------------------------------------------------------------------------------------------------
 
 c_debug_page::c_debug_page(c_debug_session* session, QWidget* parent) : QWidget(parent), m_session(session)
 {
@@ -341,7 +327,6 @@ c_debug_page::c_debug_page(c_debug_session* session, QWidget* parent) : QWidget(
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(0);
 
-    // The reference's left vertical toolbar (XDebugSessionTab "DebugLeftToolbar" in the new UI).
     auto* left = new QVBoxLayout();
     left->setContentsMargins(6, 2, 4, 4);
     left->setSpacing(2);
@@ -374,7 +359,6 @@ c_debug_page::c_debug_page(c_debug_session* session, QWidget* parent) : QWidget(
     right->setSpacing(0);
     outer->addLayout(right, 1);
 
-    // Top row: content tabs followed by the stepping toolbar (XDebuggerActions.TOOL_WINDOW_TOP_TOOLBAR_3_GROUP).
     auto* top = new QHBoxLayout();
     top->setContentsMargins(0, 2, 4, 2);
     top->setSpacing(2);
@@ -414,7 +398,6 @@ c_debug_page::c_debug_page(c_debug_session* session, QWidget* parent) : QWidget(
     m_content = new QStackedWidget(this);
     right->addWidget(m_content, 1);
 
-    // Threads & Variables: frames on the left, variables with inline watches on the right.
     auto* split = new QSplitter(Qt::Horizontal, m_content);
     split->setChildrenCollapsible(false);
     auto* frames_page = new QWidget(split);
@@ -626,7 +609,9 @@ void c_debug_page::update_state()
     {
         m_buttons.value(id)->setEnabled(suspended);
     }
-    m_buttons.value(QStringLiteral("debug.pause"))->setEnabled(state == e_debug_state::running);
+    m_buttons.value(QStringLiteral("debug.pause"))
+        ->setEnabled(state == e_debug_state::running || state == e_debug_state::starting);
+    m_buttons.value(QStringLiteral("debug.rerun"))->setEnabled(state != e_debug_state::starting);
     m_buttons.value(QStringLiteral("debug.stop"))->setEnabled(alive);
     m_evaluate->setEnabled(suspended);
 }
@@ -696,7 +681,6 @@ void c_debug_page::update_variables()
         item->setForeground(0, get_palette().text_muted);
         return;
     }
-    // Watches are shown inline above the variables (the reference's "Show watches in Variables tab").
     for (const QString& watch : std::as_const(m_watches))
     {
         auto* item = new QTreeWidgetItem(m_variables, QStringList { watch });
@@ -723,14 +707,13 @@ void c_debug_page::update_variables()
     const QList<QPair<QString, int>>& scopes = m_session->scopes();
     for (int s = 0; s < scopes.size(); ++s)
     {
-        // Arguments and locals are shown flat like the reference; registers and globals are groups.
         QTreeWidgetItem* parent = nullptr;
         if (scopes[s].first.contains(QLatin1String("Register")) || scopes[s].first.contains(QLatin1String("Global")))
         {
             parent = new QTreeWidgetItem(m_variables, QStringList { scopes[s].first });
             parent->setIcon(0, c_icon_painter::svg_icon(QStringLiteral("dbg_variables_tab")));
             parent->setData(0, c_reference_role, scopes[s].second);
-            parent->setData(0, Qt::UserRole + 4, true); // Marks a scope group.
+            parent->setData(0, Qt::UserRole + 4, true);
             parent->addChild(new QTreeWidgetItem(QStringList { tr("Collecting data...") }));
             continue;
         }
@@ -743,7 +726,6 @@ void c_debug_page::update_variables()
                                  {
                                      return;
                                  }
-                                 // Before the scope groups (registers), after watches and earlier scopes.
                                  int insert_at = guard->topLevelItemCount();
                                  while (insert_at > 0 &&
                                         guard->topLevelItem(insert_at - 1)->data(0, Qt::UserRole + 4).toBool())
@@ -760,9 +742,6 @@ void c_debug_page::update_variables()
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_debug_view
-// ---------------------------------------------------------------------------------------------------------------
 
 c_debug_view::c_debug_view(QWidget* parent) : QWidget(parent)
 {
@@ -845,7 +824,6 @@ c_debug_page* c_debug_view::current_page() const
 void c_debug_view::add_session(c_debug_session* session)
 {
     auto* page = new c_debug_page(session, m_pages);
-    // The first addTab() makes the tab current before its data is set; the session is made current below.
     const QSignalBlocker blocker(m_tabs);
     const int index = m_tabs->addTab(c_icon_painter::svg_icon(QStringLiteral("dbg_tool")), session->launch().name);
     m_tabs->setTabData(index, QVariant::fromValue<QObject*>(session));

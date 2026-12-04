@@ -23,9 +23,6 @@
 namespace ts_ide::preview
 {
 
-// ---------------------------------------------------------------------------------------------------------------
-// Schemes
-// ---------------------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -59,7 +56,6 @@ bool scheme_t::light() const
 
 scheme_t scheme_t::named(const QString& raw)
 {
-    // Combo texts may carry a suffix ("Islands Dark  (Theme default)").
     QString name = raw.section(QStringLiteral("  "), 0, 0).trimmed();
     scheme_t s;
     const palette_t& pal = get_palette();
@@ -211,10 +207,10 @@ QFont font_t::font() const
 int weight_from_name(const QString& name)
 {
     static const QList<QPair<QString, int>> weights = {
-        { QStringLiteral("Thin"), QFont::Thin },         { QStringLiteral("ExtraLight"), QFont::ExtraLight },
-        { QStringLiteral("Light"), QFont::Light },       { QStringLiteral("Regular"), QFont::Normal },
-        { QStringLiteral("Medium"), QFont::Medium },     { QStringLiteral("SemiBold"), QFont::DemiBold },
-        { QStringLiteral("Bold"), QFont::Bold },         { QStringLiteral("ExtraBold"), QFont::ExtraBold },
+        { QStringLiteral("Thin"), QFont::Thin },     { QStringLiteral("ExtraLight"), QFont::ExtraLight },
+        { QStringLiteral("Light"), QFont::Light },   { QStringLiteral("Regular"), QFont::Normal },
+        { QStringLiteral("Medium"), QFont::Medium }, { QStringLiteral("SemiBold"), QFont::DemiBold },
+        { QStringLiteral("Bold"), QFont::Bold },     { QStringLiteral("ExtraBold"), QFont::ExtraBold },
     };
     for (const auto& [n, w] : weights)
     {
@@ -226,9 +222,6 @@ int weight_from_name(const QString& name)
     return QFont::Normal;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Hub
-// ---------------------------------------------------------------------------------------------------------------
 
 c_preview_hub& c_preview_hub::instance()
 {
@@ -239,8 +232,6 @@ c_preview_hub& c_preview_hub::instance()
 c_preview_hub::c_preview_hub()
 {
     reset_from_saved();
-    // The theme-default scheme takes its colours from the palette: rebase the overrides onto the new defaults, so a
-    // theme switch does not show every attribute as modified.
     connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, this,
             [this]()
             {
@@ -268,10 +259,13 @@ void c_preview_hub::reset_from_saved()
     m_font.line_height = o.line_height;
     m_font.ligatures = o.ligatures;
     m_font.fallback = s.value(QStringLiteral("editor_stored/font_fallback")).toString();
-    m_font.main_weight = weight_from_name(s.value(QStringLiteral("editor_stored/font_main_weight"), QStringLiteral("Regular")).toString());
-    m_font.bold_weight = weight_from_name(s.value(QStringLiteral("editor_stored/font_bold_weight"), QStringLiteral("Bold")).toString());
+    m_font.main_weight = weight_from_name(
+        s.value(QStringLiteral("editor_stored/font_main_weight"), QStringLiteral("Regular")).toString());
+    m_font.bold_weight =
+        weight_from_name(s.value(QStringLiteral("editor_stored/font_bold_weight"), QStringLiteral("Bold")).toString());
 
-    m_scheme = scheme_t::named(s.value(QStringLiteral("editor_stored/color_scheme"), QStringLiteral("Islands Dark")).toString());
+    m_scheme = scheme_t::named(
+        s.value(QStringLiteral("editor_stored/color_scheme"), QStringLiteral("Islands Dark")).toString());
     m_base = m_scheme;
     s.beginGroup(scheme_key(m_scheme.name));
     for (const QString& key : s.childGroups())
@@ -361,9 +355,6 @@ void c_preview_hub::set_focus_attr(const QString& key)
     emit focus_changed();
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Highlighter
-// ---------------------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -386,7 +377,7 @@ QTextCharFormat to_format(const attr_style_t& a, const scheme_t& s, bool focused
     const QColor effect = a.effect_color.isValid() ? a.effect_color : (a.fg.isValid() ? a.fg : s.fg);
     switch (a.effect)
     {
-    case 0: // Bordered: approximated with an outline-coloured background frame.
+    case 0:
         f.setUnderlineStyle(QTextCharFormat::SingleUnderline);
         f.setUnderlineColor(effect);
         f.setTextOutline(QPen(Qt::NoPen));
@@ -438,7 +429,6 @@ const QStringList& cpp_keywords()
             "signed "
             "sizeof static static_assert static_cast struct switch template this throw true try typedef typename union "
             "unsigned using virtual void volatile while NULL "
-            // Java (Code Style › Java preview).
             "abstract boolean byte extends finally implements import instanceof interface null package record super "
             "synchronized throws transient")
             .split(QLatin1Char(' '));
@@ -448,7 +438,8 @@ const QStringList& cpp_keywords()
 class c_preview_highlighter : public QSyntaxHighlighter
 {
 public:
-    c_preview_highlighter(QTextDocument* doc, e_preview_language language) : QSyntaxHighlighter(doc), m_language(language)
+    c_preview_highlighter(QTextDocument* doc, e_preview_language language)
+        : QSyntaxHighlighter(doc), m_language(language)
     {
     }
 
@@ -463,7 +454,8 @@ protected:
         }
         const scheme_t& s = c_preview_hub::instance().scheme();
         const QString& focus = c_preview_hub::instance().focus_attr();
-        auto put = [&](int start, int length, const QString& key) {
+        auto put = [&](int start, int length, const QString& key)
+        {
             if (length > 0)
             {
                 setFormat(start, length, to_format(s.attrs.value(key), s, !focus.isEmpty() && focus == key));
@@ -477,7 +469,6 @@ protected:
         {
             highlight_cpp(text, put);
         }
-        // Inlay hints of this block.
         const int base = currentBlock().position();
         for (const inlay_t& hint : inlays)
         {
@@ -489,8 +480,7 @@ protected:
     }
 
 private:
-    template <typename F>
-    void highlight_cmake(const QString& text, F&& put)
+    template <typename F> void highlight_cmake(const QString& text, F&& put)
     {
         int i = 0;
         const int n = static_cast<int>(text.size());
@@ -557,8 +547,7 @@ private:
         }
     }
 
-    template <typename F>
-    void highlight_cpp(const QString& text, F&& put)
+    template <typename F> void highlight_cpp(const QString& text, F&& put)
     {
         const int n = static_cast<int>(text.size());
         int i = 0;
@@ -691,8 +680,8 @@ private:
                 }
                 else if (call)
                 {
-                    // Declaration if the previous token is a type or the name is qualified/destructor.
-                    const bool decl = !prev_word.isEmpty() && (cpp_keywords().contains(prev_word) || prev_word[0].isUpper()) &&
+                    const bool decl = !prev_word.isEmpty() &&
+                                      (cpp_keywords().contains(prev_word) || prev_word[0].isUpper()) &&
                                       prev_word != QLatin1String("return") && prev_word != QLatin1String("if");
                     put(i, j - i, decl ? QStringLiteral("function_decl") : QStringLiteral("function_call"));
                 }
@@ -716,8 +705,7 @@ private:
         }
     }
 
-    template <typename F>
-    void doc_tags(const QString& text, int from, int to, bool doc, F&& put)
+    template <typename F> void doc_tags(const QString& text, int from, int to, bool doc, F&& put)
     {
         if (!doc)
         {
@@ -772,7 +760,8 @@ public:
         for (int i = 0; i < layout->lineCount(); ++i)
         {
             QTextLine line = layout->lineAt(i);
-            line.setPosition(QPointF(line.position().x(), i * m_row_height + qRound((m_row_height - line.height()) / 2.0)));
+            line.setPosition(
+                QPointF(line.position().x(), i * m_row_height + qRound((m_row_height - line.height()) / 2.0)));
         }
         const qreal margin = block.next().isValid() ? 0.0 : document()->documentMargin();
         return QRectF(base.topLeft(), QSizeF(base.width(), layout->lineCount() * m_row_height + margin));
@@ -820,11 +809,9 @@ QList<int> changed_lines(const QStringList& prev, const QStringList& next)
 
 } // namespace
 
-// ---------------------------------------------------------------------------------------------------------------
-// Code preview
-// ---------------------------------------------------------------------------------------------------------------
 
-c_code_preview::c_code_preview(e_preview_language language, QWidget* parent) : QPlainTextEdit(parent), m_language(language)
+c_code_preview::c_code_preview(e_preview_language language, QWidget* parent)
+    : QPlainTextEdit(parent), m_language(language)
 {
     setReadOnly(language != e_preview_language::text);
     setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -838,18 +825,22 @@ c_code_preview::c_code_preview(e_preview_language language, QWidget* parent) : Q
     c_preview_hub& hub = c_preview_hub::instance();
     connect(&hub, &c_preview_hub::font_changed, this, [this]() { refresh_look(); });
     connect(&hub, &c_preview_hub::scheme_changed, this, [this]() { refresh_look(); });
-    connect(&hub, &c_preview_hub::focus_changed, this, [this]() {
-        if (m_highlighter)
-        {
-            m_highlighter->rehighlight();
-        }
-    });
-    connect(this, &QPlainTextEdit::textChanged, this, [this]() {
-        if (m_language == e_preview_language::text)
-        {
-            refresh_look();
-        }
-    });
+    connect(&hub, &c_preview_hub::focus_changed, this,
+            [this]()
+            {
+                if (m_highlighter)
+                {
+                    m_highlighter->rehighlight();
+                }
+            });
+    connect(this, &QPlainTextEdit::textChanged, this,
+            [this]()
+            {
+                if (m_language == e_preview_language::text)
+                {
+                    refresh_look();
+                }
+            });
     refresh_look();
 }
 
@@ -862,7 +853,6 @@ void c_code_preview::set_code(const QString& text, bool mark_changes)
     {
         m_applied = text;
     }
-    // Only lines that differ from the applied options are marked, so the highlight shows pending changes.
     m_changed_lines = mark_changes && m_applied != text
                           ? changed_lines(m_applied.split(QLatin1Char('\n')), text.split(QLatin1Char('\n')))
                           : QList<int> {};
@@ -876,7 +866,6 @@ void c_code_preview::set_code(const QString& text, bool mark_changes)
     horizontalScrollBar()->setValue(h);
     if (scroll_to_change)
     {
-        // Make sure the first changed line is visible, like the reference scrolls the preview to the change.
         const QTextBlock block = document()->findBlockByNumber(m_changed_lines.first());
         if (block.isValid())
         {
@@ -1005,19 +994,16 @@ void c_code_preview::refresh_look()
         setStyleSheet(style);
     }
 
-    // Line height for every block (without touching the undo stack of the editable font preview).
     {
         const bool was_blocked = document()->blockSignals(true);
         if (auto* layout = dynamic_cast<c_preview_row_layout*>(document()->documentLayout()))
         {
-            // Same formula as the editor: 22 px rows at 13 px and line height 1.2.
             layout->set_row_height(qRound(f.pixelSize() * 22.0 / 13.0 * hub.font().line_height / 1.2));
         }
         if (m_language == e_preview_language::text)
         {
             QTextCursor c(document());
             c.select(QTextCursor::Document);
-            // Font preview: "Bold:" section uses the bold weight, everything else the main weight.
             QTextCharFormat normal;
             normal.setFontWeight(hub.font().main_weight);
             c.mergeCharFormat(normal);
@@ -1052,7 +1038,6 @@ void c_code_preview::refresh_look()
         m_highlighter->rehighlight();
     }
 
-    // Changed lines (Code Style previews).
     QList<QTextEdit::ExtraSelection> extras;
     for (int line : m_changed_lines)
     {
@@ -1087,7 +1072,8 @@ protected:
         const QString trimmed = text.trimmed();
         if (trimmed.startsWith(QLatin1String("##")))
         {
-            setFormat(0, static_cast<int>(text.size()), to_format(s.attrs.value(QStringLiteral("line_comment")), s, false));
+            setFormat(0, static_cast<int>(text.size()),
+                      to_format(s.attrs.value(QStringLiteral("line_comment")), s, false));
             return;
         }
         if (trimmed.startsWith(QLatin1Char('#')))
@@ -1115,15 +1101,17 @@ protected:
 void follow_hub(QPlainTextEdit* edit, bool template_highlight)
 {
     QSyntaxHighlighter* highlighter = template_highlight ? new c_template_highlighter(edit->document()) : nullptr;
-    auto apply = [edit, highlighter]() {
+    auto apply = [edit, highlighter]()
+    {
         const c_preview_hub& hub = c_preview_hub::instance();
         const scheme_t& s = hub.scheme();
         const QFont f = hub.font().font();
         edit->setFont(f);
         edit->setTabStopDistance(QFontMetricsF(f).horizontalAdvance(QLatin1Char(' ')) * 4);
-        edit->setStyleSheet(QStringLiteral("QPlainTextEdit { background: %1; color: %2; selection-background-color: %3; "
-                                           "border: 1px solid %4; }")
-                                .arg(s.bg.name(), s.fg.name(), s.selection.name(), get_palette().separator.name()));
+        edit->setStyleSheet(
+            QStringLiteral("QPlainTextEdit { background: %1; color: %2; selection-background-color: %3; "
+                           "border: 1px solid %4; }")
+                .arg(s.bg.name(), s.fg.name(), s.selection.name(), get_palette().separator.name()));
         if (highlighter)
         {
             highlighter->rehighlight();
@@ -1134,9 +1122,6 @@ void follow_hub(QPlainTextEdit* edit, bool template_highlight)
     apply();
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// C/C++ code style sample
-// ---------------------------------------------------------------------------------------------------------------
 
 QString apply_case(const QStringList& words, const QString& convention)
 {
@@ -1231,7 +1216,8 @@ private:
 QString render_cpp_sample(const cpp_style_t& s)
 {
     const auto op = [](bool space, const QString& o) { return space ? QStringLiteral(" %1 ").arg(o) : o; };
-    const auto kw = [](bool space, const QString& k) { return space ? k + QStringLiteral(" (") : k + QStringLiteral("("); };
+    const auto kw = [](bool space, const QString& k)
+    { return space ? k + QStringLiteral(" (") : k + QStringLiteral("("); };
     const QString assign = op(s.space_assign, QStringLiteral("="));
     const QString plus_assign = op(s.space_assign, QStringLiteral("+="));
     const QString and_op = op(s.space_logical, QStringLiteral("&&"));
@@ -1262,7 +1248,6 @@ QString render_cpp_sample(const cpp_style_t& s)
     e.open(0, QStringLiteral("namespace demo"), s.brace_namespace);
     const int ns_col = (s.brace_namespace == 2 ? s.indent_size : 0) + s.namespace_indent;
 
-    // class
     int body = e.open(ns_col, QStringLiteral("class ") + cls, s.brace_class);
     const int access_col = qMax(0, body + s.access_indent);
     e.line(access_col, QStringLiteral("public:"));
@@ -1276,8 +1261,9 @@ QString render_cpp_sample(const cpp_style_t& s)
 
     body = e.open(ns_col, QStringLiteral("class %1 final : public %2").arg(derived, cls), s.brace_class);
     e.line(qMax(0, body + s.access_indent), QStringLiteral("public:"));
-    const int fn = e.open(body, QStringLiteral("double %1%2) const%3").arg(area, decl_paren,
-                                                                           s.insert_override ? QStringLiteral(" override") : QString()),
+    const int fn = e.open(body,
+                          QStringLiteral("double %1%2) const%3")
+                              .arg(area, decl_paren, s.insert_override ? QStringLiteral(" override") : QString()),
                           s.brace_function);
     e.line(fn, QStringLiteral("return 3.14159 * %1 * %1;").arg(radius));
     e.close(body, s.brace_function);
@@ -1287,14 +1273,13 @@ QString render_cpp_sample(const cpp_style_t& s)
     e.close(ns_col, s.brace_class, QStringLiteral(";"));
     e.blank(qMax(0, s.blank_around_method));
 
-    // function
     const int f = e.open(ns_col, QStringLiteral("int %1%2const std::vector<int>& values)").arg(sum, decl_paren),
                          s.brace_function);
     e.line(f, QStringLiteral("int %1%2").arg(total, assign) + QStringLiteral("0;"));
     const int loop = e.open(f, kw(s.space_for, QStringLiteral("for")) + QStringLiteral("int %1 : values)").arg(value),
                             s.brace_other);
-    const QString cond = kw(s.space_if, QStringLiteral("if")) +
-                         QStringLiteral("%1 > 0%2%1%3%4)").arg(value, and_op, ne_op, macro);
+    const QString cond =
+        kw(s.space_if, QStringLiteral("if")) + QStringLiteral("%1 > 0%2%1%3%4)").arg(value, and_op, ne_op, macro);
     if (s.force_braces_if == 2)
     {
         const int then = e.open(loop, cond, s.brace_other);
@@ -1343,8 +1328,9 @@ QString render_cpp_sample(const cpp_style_t& s)
     e.line(sw, QStringLiteral("default:"));
     e.line(sw + s.indent_size, QStringLiteral("break;"));
     e.close(f, s.brace_other);
-    const int wl = e.open(f, kw(s.space_while, QStringLiteral("while")) + total + QStringLiteral(" > ") + macro + QLatin1Char(')'),
-                          s.brace_other);
+    const int wl =
+        e.open(f, kw(s.space_while, QStringLiteral("while")) + total + QStringLiteral(" > ") + macro + QLatin1Char(')'),
+               s.brace_other);
     e.line(wl, QStringLiteral("%1%2%1%3%4;").arg(total, assign, minus, macro));
     e.close(f, s.brace_other);
     if (s.brace_lambda == 0)
@@ -1362,7 +1348,6 @@ QString render_cpp_sample(const cpp_style_t& s)
     e.close(0, s.brace_namespace);
 
     QString text = e.text();
-    // Collapse runs of blank lines to the "Keep maximum blank lines in code" limit.
     const int keep = qMax(0, s.keep_blank_code);
     QStringList lines = text.split(QLatin1Char('\n'));
     QStringList out;

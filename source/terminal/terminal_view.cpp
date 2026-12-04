@@ -113,7 +113,7 @@ c_terminal_view::c_terminal_view(const QString& directory, const QStringList& co
     m_bold_font.setWeight(QFont::Bold);
     const QFontMetrics metrics(m_font);
     m_cell_width = metrics.horizontalAdvance(QLatin1Char('W'));
-    m_cell_height = qRound(m_font.pixelSize() * 18.0 / 13.0); // 18 px rows at 13 px, measured in IntelliJ
+    m_cell_height = qRound(m_font.pixelSize() * 18.0 / 13.0);
     m_ascent = metrics.ascent() + (m_cell_height - metrics.height()) / 2;
 
     m_blink = new QTimer(this);
@@ -136,7 +136,6 @@ c_terminal_view::c_terminal_view(const QString& directory, const QStringList& co
                 viewport()->update();
                 emit shell_finished(code);
             });
-    // Start once the real size is known so the shell's first prompt uses the right width.
     QTimer::singleShot(0, this,
                        [this]()
                        {
@@ -249,7 +248,7 @@ QColor c_terminal_view::color(quint32 value, bool foreground, bool bold) const
     int index = static_cast<int>(value & 0xffu);
     if (bold && foreground && index < 8)
     {
-        index += 8; // bold palette colours are drawn bright, like xterm / JediTerm
+        index += 8;
     }
     return xterm_color(index);
 }
@@ -281,7 +280,7 @@ bool c_terminal_view::is_selected(int column, int line) const
     return true;
 }
 
-void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
+void c_terminal_view::paintEvent(QPaintEvent* )
 {
     const palette_t& pal = get_palette();
     QPainter painter(viewport());
@@ -303,7 +302,6 @@ void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
         const int y = k_padding_y + row * m_cell_height;
         const int count = qMin<int>(line.cells.size(), m_screen->columns());
 
-        // Backgrounds (runs of equal colour).
         for (int x = 0; x < count;)
         {
             const cell_t& cell = line.cells[x];
@@ -337,7 +335,6 @@ void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
             x = end;
         }
 
-        // Text (runs of equal attributes; wide characters drawn individually).
         for (int x = 0; x < count;)
         {
             const cell_t& cell = line.cells[x];
@@ -345,7 +342,6 @@ void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
             {
                 if (cell.flags & (cell_underline | cell_strike))
                 {
-                    // underline on blanks still has to be drawn
                 }
                 else
                 {
@@ -378,7 +374,6 @@ void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
             }
             if (end == x)
             {
-                // Single wide character.
                 const char32_t ch = cell.ch;
                 run = QString::fromUcs4(&ch, 1);
                 end = x + qMax<int>(1, cell.width);
@@ -396,7 +391,6 @@ void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
             }
             else
             {
-                // Draw cell by cell positioned on the grid so fallback glyphs cannot shift the columns.
                 const QFontMetrics fm(font);
                 const bool monospaced = fm.horizontalAdvance(run) == run.size() * m_cell_width;
                 if (monospaced)
@@ -415,7 +409,6 @@ void c_terminal_view::paintEvent(QPaintEvent* /*event*/)
         }
     }
 
-    // Cursor: block when focused (blinking), outline when not focused — like JediTerm.
     const int cursor_line = history + m_screen->cursor_row();
     const int cursor_row = cursor_line - first;
     if (!m_exited && m_screen->cursor_visible() && cursor_row >= 0 && cursor_row < m_screen->rows())
@@ -453,7 +446,6 @@ void c_terminal_view::resizeEvent(QResizeEvent* event)
 
 bool c_terminal_view::event(QEvent* event)
 {
-    // Like IntelliJ's "Override IDE shortcuts": keys go to the shell, except a few IDE ones.
     if (event->type() == QEvent::ShortcutOverride)
     {
         const QKeyCombination combo = static_cast<QKeyEvent*>(event)->keyCombination();
@@ -469,9 +461,9 @@ bool c_terminal_view::event(QEvent* event)
     return QAbstractScrollArea::event(event);
 }
 
-bool c_terminal_view::focusNextPrevChild(bool /*next*/)
+bool c_terminal_view::focusNextPrevChild(bool )
 {
-    return false; // Tab belongs to the shell (completion)
+    return false;
 }
 
 void c_terminal_view::keyPressEvent(QKeyEvent* event)
@@ -483,7 +475,6 @@ void c_terminal_view::keyPressEvent(QKeyEvent* event)
     const bool shift = mods & Qt::ShiftModifier;
     const bool alt = mods & Qt::AltModifier;
 
-    // Terminal-local shortcuts (JediTerm defaults).
     if (ctrl && shift && key == Qt::Key_C)
     {
         copy();
@@ -502,7 +493,7 @@ void c_terminal_view::keyPressEvent(QKeyEvent* event)
     }
     if (ctrl && !shift && key == Qt::Key_C && m_has_selection)
     {
-        copy(); // Ctrl+C copies when something is selected (IntelliJ behaviour), otherwise SIGINT.
+        copy();
         m_has_selection = false;
         viewport()->update();
         return;
@@ -692,7 +683,7 @@ bool c_terminal_view::report_mouse(int button, const QPoint& cell, bool press, b
     }
     if (motion && m_screen->mouse_mode() == 1000)
     {
-        return true; // only clicks requested; swallow motion
+        return true;
     }
     const int row = cell.y() - m_screen->scrollback_size();
     if (row < 0)
@@ -741,7 +732,6 @@ void c_terminal_view::mousePressEvent(QMouseEvent* event)
 {
     setFocus(Qt::MouseFocusReason);
     const QPoint cell = cell_at(event->position().toPoint());
-    // Shift bypasses mouse reporting so text can still be selected in vim / htop.
     if (!(event->modifiers() & Qt::ShiftModifier))
     {
         const int button = event->button() == Qt::LeftButton     ? 0
@@ -787,7 +777,6 @@ void c_terminal_view::mouseMoveEvent(QMouseEvent* event)
     }
     if (m_selecting)
     {
-        // Auto-scroll while dragging above / below the viewport.
         if (event->position().y() < 0)
         {
             verticalScrollBar()->setValue(verticalScrollBar()->value() - 1);
@@ -813,7 +802,6 @@ void c_terminal_view::mouseReleaseEvent(QMouseEvent* event)
     }
     if (m_selecting && m_has_selection)
     {
-        // X11 primary selection, like every Linux terminal.
         QPoint a = m_sel_anchor;
         QPoint b = m_sel_end;
         if (b.y() < a.y() || (b.y() == a.y() && b.x() < a.x()))
@@ -832,7 +820,6 @@ void c_terminal_view::mouseDoubleClickEvent(QMouseEvent* event)
         mousePressEvent(event);
         return;
     }
-    // Select the word under the cursor (path characters count as word characters).
     const QPoint cell = cell_at(event->position().toPoint());
     const line_t& line = m_screen->line(cell.y());
     auto word_char = [&line](int x)
@@ -867,7 +854,7 @@ void c_terminal_view::mouseDoubleClickEvent(QMouseEvent* event)
 
 void c_terminal_view::wheelEvent(QWheelEvent* event)
 {
-    const int steps = event->angleDelta().y() / 40; // three lines per notch
+    const int steps = event->angleDelta().y() / 40;
     if (steps == 0)
     {
         return;
@@ -883,7 +870,6 @@ void c_terminal_view::wheelEvent(QWheelEvent* event)
     }
     if (m_screen->alternate_screen())
     {
-        // xterm "alternateScroll": wheel becomes arrow keys in less / man / git log.
         const QByteArray arrow =
             m_screen->application_cursor() ? (steps > 0 ? "\x1bOA" : "\x1bOB") : (steps > 0 ? "\x1b[A" : "\x1b[B");
         for (int i = 0; i < qAbs(steps); ++i)
@@ -946,7 +932,6 @@ void c_terminal_view::clear_buffer()
     m_screen->clear_buffer();
     m_has_selection = false;
     update_scrollbar();
-    // Let the shell redraw its prompt (Ctrl+L) — same effect as JediTerm's "Clear Buffer".
     send(QByteArrayLiteral("\x0c"));
     viewport()->update();
 }
@@ -968,7 +953,6 @@ bool c_terminal_view::open_reference(const QPoint& cell)
         const char32_t ch = c.ch == 0 ? U' ' : c.ch;
         text += QString::fromUcs4(&ch, 1);
     }
-    // URLs.
     static const QRegularExpression url_re(QStringLiteral(R"((https?|file)://[^\s'"<>]+)"));
     for (auto it = url_re.globalMatch(text); it.hasNext();)
     {
@@ -979,7 +963,6 @@ bool c_terminal_view::open_reference(const QPoint& cell)
             return true;
         }
     }
-    // path[:line[:column]] relative to the shell's current directory.
     static const QRegularExpression path_re(QStringLiteral(R"(([~\w./\-+@]+\.?[\w\-+]*)(?::(\d+))?(?::(\d+))?)"));
     const QString base = current_directory();
     for (auto it = path_re.globalMatch(text); it.hasNext();)
@@ -1008,9 +991,8 @@ void c_terminal_view::contextMenuEvent(QContextMenuEvent* event)
 {
     if (m_screen->mouse_mode() != 0 && !(event->modifiers() & Qt::ShiftModifier))
     {
-        return; // right click was reported to the program
+        return;
     }
-    // Entries as in IntelliJ's terminal popup.
     QMenu menu(this);
     menu.addAction(c_icon_painter::make_icon(e_icon::plus), tr("New Tab\tCtrl+Shift+T"), this,
                    &c_terminal_view::new_tab_requested);

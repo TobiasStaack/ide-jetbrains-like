@@ -29,13 +29,10 @@ bool c_ide_view::dotnet_test_marker_menu(const QString& path, c_code_editor* edi
         notify(tr("Cannot run %1: the file does not belong to a .NET project").arg(test.qualified_name), true);
         return true;
     }
-    // A temporary ".NET Project" configuration: "dotnet test <project> --filter" with the console logger, whose
-    // "Passed/Failed <name>" lines fill the test tree of the Run tool window.
     const QString simple = test.qualified_name.section(QLatin1Char('.'), test.method ? -2 : -1);
     run_configuration_t c = run_configuration_t::create(e_config_type::dotnet, simple);
     c.extra = QStringLiteral("test");
     c.program = m_root.isEmpty() ? standalone.path : QDir(m_root).relativeFilePath(standalone.path);
-    // "~" (contains) also matches the parameterised cases of a theory ("Method(a: 1)").
     c.arguments = QStringLiteral("--filter \"FullyQualifiedName~%1\" --logger \"console;verbosity=normal\"")
                       .arg(test.qualified_name);
     c.temporary = true;

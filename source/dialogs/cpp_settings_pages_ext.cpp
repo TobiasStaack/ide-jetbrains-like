@@ -99,8 +99,6 @@ QJsonArray default_include_rules()
 
 } // namespace
 
-// -------------------------------------------------------------------------------------------------------------
-// Bound controls
 
 QCheckBox* c_cpp_settings_pages::bound_check(QWidget* parent, const QString& text, const QString& key, bool fallback)
 {
@@ -145,12 +143,9 @@ QComboBox* c_cpp_settings_pages::bound_combo(QWidget* parent, const QStringList&
     return combo;
 }
 
-// -------------------------------------------------------------------------------------------------------------
-// Languages & Frameworks › C/C++ children
 
 void c_cpp_settings_pages::build_language_pages()
 {
-    // --- General ---
     {
         QVBoxLayout* v = nullptr;
         m_general = page(v);
@@ -170,7 +165,6 @@ void c_cpp_settings_pages::build_language_pages()
         v->addStretch(1);
     }
 
-    // --- Code Generation ---
     {
         QVBoxLayout* v = nullptr;
         m_codegen = page(v);
@@ -244,8 +238,6 @@ void c_cpp_settings_pages::build_language_pages()
         connect(mode[1], &QRadioButton::toggled, defaults, &QWidget::setEnabled);
         v->addWidget(defaults);
         v->addSpacing(10);
-        // reference has no header guard / accessor naming options here (cpp_codegen_t keeps reading the old keys with
-        // their defaults); the section below is the reference "Other options" (capture 255).
         v->addWidget(settings_ui::titled_separator(tr("Other options"), m_codegen));
         v->addWidget(bound_check(m_codegen, tr("Declare converting constructors 'explicit'"),
                                  QStringLiteral("cpp/codegen/explicit_converting"), true));
@@ -254,7 +246,6 @@ void c_cpp_settings_pages::build_language_pages()
         v->addStretch(1);
     }
 
-    // --- Order of #includes ---
     {
         QVBoxLayout* v = nullptr;
         m_includes = page(v);
@@ -277,7 +268,6 @@ void c_cpp_settings_pages::build_language_pages()
         QToolButton* down = settings_icons::tool_button(m_includes, QStringLiteral("move_down"), tr("Move Down"));
         for (QToolButton* b : { add_pattern, add_blank, remove, up, down })
         {
-            // reference shows icon + text buttons here ("+ Add pattern  + Add blank line  — Remove  ↑ Move Up …").
             b->setText(b->toolTip());
             b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
             b->setMinimumSize(0, 22);
@@ -324,7 +314,6 @@ void c_cpp_settings_pages::build_language_pages()
                 [this]()
                 {
                     QTreeWidgetItem* item = m_include_rules->currentItem();
-                    // Built-in rows (precompiled / main header) stay, like the reference.
                     const QString kind = item ? item->data(0, Qt::UserRole).toString() : QString();
                     if (item && kind != QLatin1String("pch") && kind != QLatin1String("main") &&
                         kind != QLatin1String("other"))
@@ -409,7 +398,6 @@ void c_cpp_settings_pages::load_include_rules()
             item->setFlags(item->flags() | Qt::ItemIsEditable);
             continue;
         }
-        // Built-in rows are shown in grey italics like the reference.
         item->setText(0, kind == QLatin1String("pch")     ? tr("Precompiled header")
                          : kind == QLatin1String("main")  ? tr("Header for the current file")
                          : kind == QLatin1String("other") ? tr("Other headers")
@@ -437,17 +425,11 @@ QString c_cpp_settings_pages::includes_fingerprint() const
     return parts.join(QLatin1Char('\x1e'));
 }
 
-// -------------------------------------------------------------------------------------------------------------
-// Build, Execution, Deployment extras
 
 void c_cpp_settings_pages::build_extra_build_pages()
 {
-    // The other Build, Execution, Deployment pages are transcribed from the reference captures in
-    // dialogs/settings_pages_misc.cpp and registered from register_build_pages().
 }
 
-// -------------------------------------------------------------------------------------------------------------
-// Registration (the reference tree order)
 
 void c_cpp_settings_pages::register_build_pages(c_settings_dialog* dialog,
                                                 const std::function<void()>& after_toolchains,
@@ -516,8 +498,6 @@ void c_cpp_settings_pages::register_language_pages(c_settings_dialog* dialog)
     extra_pages::languages(dialog);
 }
 
-// -------------------------------------------------------------------------------------------------------------
-// Static accessors used by the code generators and the language server
 
 cpp_codegen_t cpp_codegen_t::load()
 {
@@ -542,8 +522,6 @@ cpp_codegen_t cpp_codegen_t::load()
 
 QProcessEnvironment c_cpp_settings_pages::clangd_environment()
 {
-    // clangd has no command line switch for extra compiler flags, but it merges a user config.yaml. Write one that
-    // holds the Settings › C/C++ › Clangd values (after the user's own config) and point clangd at it.
     QSettings s = store();
     const bool show = s.value(QStringLiteral("cpp/clangd_diagnostics"), true).toBool();
     QStringList flags;

@@ -169,7 +169,6 @@ void parse_field_statement(const QString& statement, std::vector<java_field_t>& 
     {
         return;
     }
-    // The first declarator carries the modifiers and the type.
     QString first = declarators.first();
     const int eq = first.indexOf(QLatin1Char('='));
     if (eq >= 0)
@@ -272,7 +271,6 @@ std::vector<member_t> split_members(const QString& masked, int open, int close, 
                 return members;
             }
             i = brace_close;
-            // An array initializer like "int[] a = {1, 2};" continues up to the semicolon.
             if (head.contains(QLatin1Char('=')))
             {
                 continue;
@@ -287,7 +285,6 @@ std::vector<member_t> split_members(const QString& masked, int open, int close, 
         }
         else if (c == QLatin1Char('{') && constants)
         {
-            // An enum constant with a body.
             const int brace_close = match_brace(masked, i);
             if (brace_close < 0)
             {
@@ -398,7 +395,6 @@ bool java_enclosing_class(const QString& text, int offset, java_class_t& out)
     while (it.hasNext())
     {
         const QRegularExpressionMatch m = it.next();
-        // Skip "Foo.class" literals.
         if (m.capturedStart(1) > 0 && masked[m.capturedStart(1) - 1] == QLatin1Char('.'))
         {
             continue;
@@ -413,7 +409,6 @@ bool java_enclosing_class(const QString& text, int offset, java_class_t& out)
         {
             continue;
         }
-        // Later matches that still contain the offset are nested deeper.
         out = java_class_t();
         out.kind = m.captured(1);
         out.name = m.captured(2);
@@ -575,7 +570,6 @@ bool java_generate(QString& text, int offset, e_java_generate kind, QString& err
             error = QObject::tr("Method \"String toString()\" is already defined for class %1").arg(cls.name);
             return false;
         }
-        // The reference default template "String concat (+)".
         QString body = in2 + QStringLiteral("return \"%1{\" +\n").arg(cls.name);
         for (size_t k = 0; k < fields.size(); ++k)
         {
@@ -601,8 +595,6 @@ bool java_generate(QString& text, int offset, e_java_generate kind, QString& err
     }
     }
 
-    // The reference GenerateMembersUtil: code goes into the whitespace at the caret when the caret is between
-    // members, otherwise after the member that contains the caret. It always starts on a line of its own.
     int anchor_end = cls.body_open;
     for (const std::pair<int, int>& span : cls.member_spans)
     {
@@ -619,7 +611,6 @@ bool java_generate(QString& text, int offset, e_java_generate kind, QString& err
         text.mid(anchor_end + 1, offset - anchor_end - 1).trimmed().isEmpty() &&
         text.mid(offset, text.indexOf(QLatin1Char('\n'), offset) - offset).trimmed().isEmpty())
     {
-        // Between members: use the caret's line.
         insert_at = text.lastIndexOf(QLatin1Char('\n'), offset - 1) + 1;
         if (insert_at <= anchor_end)
         {
@@ -628,7 +619,6 @@ bool java_generate(QString& text, int offset, e_java_generate kind, QString& err
     }
     else
     {
-        // Inside a member (or on a line that holds code): after the end of that member's line.
         const int line_end = text.indexOf(QLatin1Char('\n'), anchor_end);
         insert_at = line_end < 0 ? text.size() : line_end + 1;
         if (insert_at > cls.body_close)
@@ -641,7 +631,6 @@ bool java_generate(QString& text, int offset, e_java_generate kind, QString& err
     {
         insertion = QStringLiteral("\n") + insertion;
     }
-    // One blank line separates the code from the previous member, and from the next member if there is one.
     const QString before = text.left(insert_at);
     const bool after_open = before.trimmed().endsWith(QLatin1Char('{'));
     const bool blank_before = before.endsWith(QLatin1String("\n\n")) || before.trimmed().isEmpty();
@@ -663,7 +652,6 @@ bool java_generate(QString& text, int offset, e_java_generate kind, QString& err
     text.insert(insert_at, insertion);
     caret = insert_at + insertion.indexOf(code.trimmed());
 
-    // Add the imports the generated code refers to.
     auto ensure_import = [&text, &caret](const QString& qualified)
     {
         if (text.contains(QStringLiteral("import ") + qualified + QLatin1Char(';')) ||
@@ -719,7 +707,6 @@ QString java_find_class_file(const QString& project_dir, const QString& qualifie
         {
             continue;
         }
-        // Output folders nest per module or source set (out/production/<module>, build/classes/java/main).
         QDirIterator it(base, { QFileInfo(relative).fileName() }, QDir::Files, QDirIterator::Subdirectories);
         while (it.hasNext())
         {
@@ -891,7 +878,6 @@ structure_symbol_t outline_type(const QString& text, const QString& masked, cons
             {
                 prefix.removeFirst();
             }
-            // Generic method type parameters precede the return type.
             if (!prefix.isEmpty() && prefix.first().startsWith(QLatin1Char('<')))
             {
                 prefix.removeFirst();
@@ -913,7 +899,7 @@ structure_symbol_t outline_type(const QString& text, const QString& masked, cons
         }
         if (m.body)
         {
-            continue; // An initializer block.
+            continue;
         }
         std::vector<java_field_t> fields;
         parse_field_statement(m.head.simplified(), fields);
@@ -994,7 +980,6 @@ bool java_test_at(const QTextDocument* document, int block, java_test_t* out)
     if (class_match.hasMatch() && !text.trimmed().startsWith(QLatin1String("//")) &&
         !text.trimmed().startsWith(QLatin1Char('*')))
     {
-        // A class with test methods (cheap check on the document first).
         if (document->find(test_annotation, line.position()).isNull())
         {
             return false;
@@ -1007,7 +992,6 @@ bool java_test_at(const QTextDocument* document, int block, java_test_t* out)
         {
             return false;
         }
-        // The test annotation on this line or on the annotation lines above.
         bool annotated = test_annotation.match(text.left(m.capturedStart(1))).hasMatch();
         for (QTextBlock above = line.previous(); !annotated && above.isValid(); above = above.previous())
         {

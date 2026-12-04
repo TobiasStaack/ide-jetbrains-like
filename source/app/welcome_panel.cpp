@@ -18,7 +18,6 @@ c_welcome_panel::c_welcome_panel(QWidget* parent) : QWidget(parent)
     root->setContentsMargins(0, 0, 0, 18);
     root->addStretch(1);
 
-    // Centre row of quick actions.
     auto* quick = new QHBoxLayout();
     quick->setSpacing(16);
     quick->addStretch(1);
@@ -39,7 +38,6 @@ c_welcome_panel::c_welcome_panel(QWidget* parent) : QWidget(parent)
     connect(markdown, &QAbstractButton::clicked, this, &c_welcome_panel::new_markdown_requested);
     connect(terminal, &QAbstractButton::clicked, this, &c_welcome_panel::open_terminal_requested);
 
-    // Footer row.
     auto* footer = new QHBoxLayout();
     footer->setSpacing(20);
     footer->addStretch(1);
@@ -62,7 +60,7 @@ c_welcome_panel::c_welcome_panel(QWidget* parent) : QWidget(parent)
             [this, keymap]() { emit keymap_requested(keymap->mapToGlobal(QPoint(0, -4))); });
 }
 
-void c_welcome_panel::paintEvent(QPaintEvent* /*event*/)
+void c_welcome_panel::paintEvent(QPaintEvent* )
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);

@@ -227,7 +227,6 @@ public:
         const int top_center = r.top() + fm.height() / 2 + 1;
         const int bottom_center = r.bottom() - fm.height() / 2;
 
-        // Author avatar on the right, then labels and the state chip right-aligned before it.
         const QRect avatar(r.right() - 20, r.center().y() - 10, 20, 20);
         paint_avatar(painter, avatar, item.author);
         int right = avatar.left() - 8;
@@ -237,7 +236,6 @@ public:
             chips << label.name;
         }
         QFont small = opt.font;
-        // The UI font may be pixel-sized (pointSizeF() == -1).
         if (small.pixelSize() > 0)
         {
             small.setPixelSize(small.pixelSize() - 1);
@@ -296,7 +294,6 @@ public:
             row_text_color(pal.text, (opt.state & QStyle::State_Selected) != 0, view_has_focus(opt.widget)));
         painter->drawText(title, Qt::AlignLeft | Qt::AlignVCenter,
                           fm.elidedText(item.title, Qt::ElideRight, title.width()));
-        // CollaborationToolsBundle "review.list.info.author": "{0} · created {1}, by {2}".
         const QString info =
             QObject::tr("%1 · created %2, by %3")
                 .arg(QLatin1Char('#') + QString::number(item.number), short_date(item.created), item.author);
@@ -398,15 +395,16 @@ public:
         description->setMaximumHeight(160);
         layout->addWidget(description);
 
-        // The reference details footer: the merge split button and the branch "Checkout" popup.
         auto* actions = new QHBoxLayout;
         actions->setSpacing(6);
         merge = new QPushButton(tr("Merge\u2026"), this);
         merge->setDefault(true);
+        ready = new QPushButton(tr("Ready for Review"), this);
+        reopen = new QPushButton(tr("Reopen"), this);
         checkout = new QPushButton(tr("Checkout"), this);
         checkout->setToolTip(github ? tr("Fetch and checkout the pull request branch")
                                     : tr("Checkout review request branch"));
-        for (QPushButton* b : { merge, checkout })
+        for (QPushButton* b : { merge, ready, reopen, checkout })
         {
             b->setMinimumWidth(0);
             b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
@@ -476,8 +474,6 @@ public:
         title->setText(text);
         title->setToolTip(text);
         title->setFixedHeight(QFontMetrics(title->font()).height() + 4);
-        // CollaborationToolsBundle "review.details.review.state.*", "review.details.branch.checkout.remote.ad.label"
-        // and the reference "View Pull Request in Browser" link.
         const QString state = item.draft ? tr("DRAFT") : item.state;
         meta->setText(QStringLiteral("<span style=\"color:%1\">%2 \u00B7 %3 \u2190 %4 \u00B7 %5</span><br>"
                                      "<a href=\"%6\" style=\"color:%7;text-decoration:none\">%8</a>")
@@ -496,7 +492,9 @@ public:
         {
             description->setMarkdown(item.body);
         }
-        merge->setEnabled(item.state == QLatin1String("OPEN"));
+        merge->setVisible(item.state == QLatin1String("OPEN") && !item.draft);
+        ready->setVisible(item.state == QLatin1String("OPEN") && item.draft);
+        reopen->setVisible(item.state == QLatin1String("CLOSED"));
         commits->clear();
         for (const review_commit_t& c : d.commits)
         {
@@ -536,6 +534,8 @@ public:
     QTextBrowser* description = nullptr; ///< Description.
     QPushButton* merge = nullptr;        ///< Merge split button.
     QPushButton* checkout = nullptr;     ///< Checkout.
+    QPushButton* ready = nullptr;        ///< "Ready for Review" for drafts.
+    QPushButton* reopen = nullptr;       ///< "Reopen" for closed, unmerged reviews.
     QStackedWidget* pages = nullptr;     ///< Commits / Files / Comments.
     QTreeWidget* commits = nullptr;      ///< Commits.
     QTreeWidget* files = nullptr;        ///< Changed files.
@@ -558,7 +558,6 @@ c_review_view::c_review_view(e_review_host host, QWidget* parent)
     m_stack->addWidget(build_login());
     m_stack->addWidget(build_list());
 
-    // Content tabs in the tool window header: the list tab (repository name) and one closable tab per review.
     m_tabs = new QTabBar(this);
     m_tabs->setDrawBase(false);
     m_tabs->setExpanding(false);
@@ -622,8 +621,6 @@ QString c_review_view::noun() const
 
 QWidget* c_review_view::build_login()
 {
-    // The reference RepositoryAndAccountSelectorComponentFactory without accounts: the repository and the login
-    // buttons centred in the tool window.
     auto* page = new QWidget(this);
     auto* outer = new QVBoxLayout(page);
     outer->addStretch(1);
@@ -697,7 +694,6 @@ QWidget* c_review_view::build_list()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // The reference ReviewListSearchPanelFactory: search field with the quick filter button.
     auto* bar = new QWidget(page);
     auto* bar_layout = new QHBoxLayout(bar);
     bar_layout->setContentsMargins(8, 4, 8, 4);
@@ -867,7 +863,6 @@ void c_review_view::refresh()
                 show_login();
                 if (auth == e_review_auth::cli_missing)
                 {
-                    // Not a reference text: the reference logs in through its own account dialog.
                     m_login_hint->setText(m_service->host() == e_review_host::github
                                               ? tr("Install the GitHub CLI (gh) to log in.")
                                               : tr("Install the GitLab CLI (glab) to log in."));
@@ -985,10 +980,28 @@ c_review_details_page* c_review_view::details_page(const review_item_t& item)
                     page->details.item.number, [this](const QString& error)
                     { emit notify(error.isEmpty() ? tr("Branch checked out") : error, !error.isEmpty()); });
             });
+    for (const auto& [button, action] : { std::pair<QPushButton*, QString> { page->ready, QStringLiteral("ready") },
+                                          std::pair<QPushButton*, QString> { page->reopen, QStringLiteral("reopen") } })
+    {
+        connect(button, &QPushButton::clicked, this,
+                [this, page, action = action]()
+                {
+                    m_service->set_state(page->details.item.number, action,
+                                         [this, page](const QString& error)
+                                         {
+                                             emit notify(error.isEmpty() ? tr("Review updated") : error,
+                                                         !error.isEmpty());
+                                             if (error.isEmpty())
+                                             {
+                                                 open_details(page->details.item.number);
+                                                 reload_list();
+                                             }
+                                         });
+                });
+    }
     connect(page->merge, &QPushButton::clicked, this,
             [this, page]()
             {
-                // CollaborationToolsBundle "review.details.action.merge", ".squash.and.merge" and ".rebase".
                 QMenu menu(page);
                 menu.addAction(tr("Merge\u2026"), this,
                                [this, page]() { merge_review(page->details.item, QStringLiteral("merge")); });
@@ -1095,7 +1108,6 @@ void c_review_view::merge_review(const review_item_t& item, const QString& metho
         return;
     }
     const bool github = m_service->host() == e_review_host::github;
-    // GithubBundle "pull.request.merge.pull.request" and the GitLabBundle "merge.request.merge.dialog.*" texts.
     QDialog dialog(this);
     dialog.setWindowTitle(github ? tr("Merge pull request #%1").arg(item.number)
                                  : tr("Merge %1").arg(QLatin1Char('!') + QString::number(item.number)));

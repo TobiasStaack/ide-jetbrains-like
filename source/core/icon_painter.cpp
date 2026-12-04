@@ -4,8 +4,6 @@
  */
 #include "core/icon_painter.h"
 
-#include <QtMath>
-#include <cmath>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
@@ -16,6 +14,7 @@
 #include <QScreen>
 #include <QSvgRenderer>
 #include <QtMath>
+#include <cmath>
 
 namespace ts_ide
 {
@@ -292,8 +291,6 @@ QString c_icon_painter::svg_name(e_icon icon)
 
 bool c_icon_painter::draw_svg(QPainter& painter, const QRectF& rect, const QString& base_name, const QColor& tint)
 {
-    // The bundled SVGs are the reference's dark variants ("name_dark.svg"); light themes use "<name>_light.svg",
-    // the reference's plain "name.svg", when it exists.
     QString name = base_name;
     if (!get_palette().dark && !name.endsWith(QLatin1String("_light")))
     {
@@ -321,13 +318,9 @@ bool c_icon_painter::draw_svg(QPainter& painter, const QRectF& rect, const QStri
         cache.insert(name, renderer);
     }
 
-    // Icons are designed for 16x16; keep them square and centred.
     const qreal side = qMin(rect.width(), rect.height());
     const QRectF target(rect.center().x() - side / 2.0, rect.center().y() - side / 2.0, side, side);
 
-    // Like the reference, the icon is rasterised once at the exact device size and blitted onto whole device pixels.
-    // Rendering the vector paths straight onto the painter would place them at fractional device offsets on
-    // fractional scale factors (125 %, 150 % ...) and blur every 1 px stroke across two pixel rows.
     const QTransform device = painter.deviceTransform();
     const bool axis_aligned = device.type() <= QTransform::TxScale && qFuzzyCompare(device.m11(), device.m22());
     if (!axis_aligned || device.m11() <= 0.0)
@@ -353,7 +346,6 @@ bool c_icon_painter::draw_svg(QPainter& painter, const QRectF& rect, const QStri
         renderer->render(&p, QRectF(0, 0, pixels, pixels));
         if (tint.isValid())
         {
-            // Recolour every pixel while keeping the alpha channel.
             p.setCompositionMode(QPainter::CompositionMode_SourceIn);
             p.fillRect(image.rect(), tint);
         }
@@ -368,9 +360,6 @@ bool c_icon_painter::draw_svg(QPainter& painter, const QRectF& rect, const QStri
         return true;
     }
 
-    // Snap the icon's top-left corner to a device pixel and draw it 1:1 in device space. Like the reference's integer
-    // centring ((size - icon) / 2), a half-pixel offset is floored rather than rounded up, so an icon centred in an
-    // odd-sized box sits up/left by the remainder instead of drifting down/right.
     const QPointF origin = device.map(target.topLeft());
     painter.save();
     painter.resetTransform();
@@ -541,9 +530,7 @@ void c_icon_painter::draw(QPainter& painter, const QRectF& rect, e_icon icon, co
         return;
     }
 
-    // Prefer the IntelliJ SVG; recolour only for "inverted" (white) or disabled states.
     QString svg = svg_name(icon);
-    // Tool window stripes and the main toolbar use IntelliJ's dedicated 20x20 icon variants.
     if (!svg.isEmpty() && rect.width() >= 19 && QFile::exists(QStringLiteral(":/icons/%1@20.svg").arg(svg)))
     {
         svg += QStringLiteral("@20");
@@ -563,7 +550,6 @@ void c_icon_painter::draw(QPainter& painter, const QRectF& rect, e_icon icon, co
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    // Work in a normalised 16x16 coordinate system centred in rect.
     const qreal side = qMin(rect.width(), rect.height());
     painter.translate(std::floor(rect.center().x() - side / 2.0 + 0.01),
                       std::floor(rect.center().y() - side / 2.0 + 0.01));
@@ -880,7 +866,6 @@ void c_icon_painter::draw(QPainter& painter, const QRectF& rect, e_icon icon, co
         painter.drawRoundedRect(QRectF(3.5, 3.5, 9, 9), 1.5, 1.5);
         break;
     default:
-        // Every other icon is an IntelliJ SVG rendered above.
         break;
     }
 
@@ -891,7 +876,6 @@ QIcon c_icon_painter::make_icon(e_icon icon, const QColor& color, int size)
 {
     if (color.isValid())
     {
-        // A fixed colour does not depend on the theme, but SVG-backed icons still pick their light variants.
         return themed_icon([icon, color](QPainter& painter, const QRectF& rect) { draw(painter, rect, icon, color); },
                            size);
     }
@@ -968,7 +952,6 @@ QRgb gray_filter_pixel(QRgb rgb, int brightness, int contrast, int alpha)
 
 QColor c_icon_painter::disabled_color(const QColor& color, bool dark)
 {
-    // Darcula sets "grayFilter" to -70,-70,100; IntelliJ (and every light theme) to 33,-35,100.
     return QColor::fromRgba(gray_filter_pixel(color.rgba(), dark ? -70 : 33, dark ? -70 : -35, 100));
 }
 

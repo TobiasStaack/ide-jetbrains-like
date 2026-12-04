@@ -110,7 +110,6 @@ public:
      */
     static void paint_dashed_square(QPainter& painter, const QRect& area)
     {
-        // The reference draws four 1 px lines with a 4 px dash pattern in buttonDropBorderColor.
         QPen pen(get_palette().stripe_drop_border, 1.0, Qt::CustomDashLine, Qt::SquareCap, Qt::MiterJoin);
         pen.setDashPattern({ 4.0, 4.0 });
         painter.setRenderHint(QPainter::Antialiasing, false);
@@ -235,6 +234,15 @@ e_tool_slot slot_at(int index)
 
 c_tool_window_layout::c_tool_window_layout(QWidget* host) : QObject(host), m_host(host)
 {
+    connect(qApp, &QApplication::focusChanged, this,
+            [this](QWidget*, QWidget*)
+            {
+                const int focused = focused_tool();
+                if (focused >= 0)
+                {
+                    m_last_active = focused;
+                }
+            });
     m_left_stripe = make_stripe(true);
     m_right_stripe = make_stripe(false);
 
@@ -258,7 +266,6 @@ c_tool_window_layout::c_tool_window_layout(QWidget* host) : QObject(host), m_hos
     m_right_area = make_area(Qt::Vertical, e_tool_slot::right, e_tool_slot::right_split);
     m_bottom_area = make_area(Qt::Horizontal, e_tool_slot::bottom, e_tool_slot::bottom_split);
 
-    // The gap has the size of a stripe button, so the other buttons shift exactly like in the reference.
     m_gap = new c_drop_gap(m_left_stripe);
     m_gap->setFixedSize(k_button_size, k_button_size);
     m_gap->hide();
@@ -271,14 +278,11 @@ c_tool_window_layout::c_tool_window_layout(QWidget* host) : QObject(host), m_hos
 
 QWidget* c_tool_window_layout::make_stripe(bool left)
 {
-    // The left stripe ends 41 px from the window edge, the right stripe is 40 px wide.
     auto* stripe = new QWidget(m_host);
     stripe->setFixedWidth(left ? 36 : 34);
     auto* layout = new QVBoxLayout(stripe);
-    // Stripe buttons are centred 21 px from the window edge in the reference; on the right their centre lies 20 px
-    // from the island edge.
     layout->setContentsMargins(left ? 5 : 1, 2, left ? 1 : 3, 8);
-    layout->setSpacing(10); // The reference stacks 40 px cells: 30 px buttons, 10 px apart.
+    layout->setSpacing(10);
 
     auto make_group = [layout](e_tool_slot slot, QVBoxLayout** groups)
     {
@@ -291,7 +295,6 @@ QWidget* c_tool_window_layout::make_stripe(bool left)
 
     make_group(left ? e_tool_slot::left : e_tool_slot::right, m_groups);
     auto* separator = new QWidget(stripe);
-    // The reference stripe separator is 24 px wide in #FFFFFF21, centred under the buttons.
     separator->setFixedSize(24, 1);
     on_theme_changed(separator, [separator]() { separator->setStyleSheet(separator_style(false)); });
     layout->addWidget(separator, 0, Qt::AlignHCenter);
@@ -329,13 +332,11 @@ void c_tool_window_layout::add_tool(int id, const QString& key, c_tool_window* w
     m_order << id;
 
     button->installEventFilter(this);
-    // The stripe button is blue only while its tool window holds the focus.
     connect(qApp, &QApplication::focusChanged, button,
             [window, button](QWidget*, QWidget* now) { button->set_tool_active(now && window->isAncestorOf(now)); });
     window->header_widget()->installEventFilter(this);
     window->title_button()->installEventFilter(this);
     connect(window, &c_tool_window::hide_requested, this, [this, id]() { hide_tool(id); });
-    // The reference AbstractSquareStripeButton PopupHandler: right click opens ToolWindowStripeButtonPopup.
     button->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(button, &QWidget::customContextMenuRequested, this,
             [this, id, button](const QPoint& pos)
@@ -360,7 +361,6 @@ void c_tool_window_layout::restore()
         by_key.insert(m_tools.value(id).key, id);
     }
 
-    // Persisted groups first, in their saved order; tools unknown to the saved layout keep their default slot.
     QList<int> placed;
     QList<QPair<int, e_tool_slot>> placements;
     for (int s = 0; s < k_slots; ++s)
@@ -458,7 +458,7 @@ void c_tool_window_layout::show_tool(int id)
     {
         return;
     }
-    // Opening a tool window puts its button back on the stripe, as in the reference.
+    m_last_active = id;
     if (!it->on_stripe)
     {
         set_on_stripe(id, true);
@@ -489,6 +489,59 @@ void c_tool_window_layout::hide_all()
     emit changed();
 }
 
+int c_tool_window_layout::focused_tool() const
+{
+    const QWidget* focus = QApplication::focusWidget();
+    for (auto it = m_tools.constBegin(); focus && it != m_tools.constEnd(); ++it)
+    {
+        if (it->window->isAncestorOf(focus) || it->window == focus)
+        {
+            return it.key();
+        }
+    }
+    return -1;
+}
+
+int c_tool_window_layout::active_tool() const
+{
+    const int focused = focused_tool();
+    return focused >= 0 ? focused : m_last_active;
+}
+
+e_tool_slot c_tool_window_layout::slot_of(int id) const
+{
+    return m_tools.value(id).slot;
+}
+
+bool c_tool_window_layout::any_shown(bool side) const
+{
+    for (int slot = 0; slot < static_cast<int>(e_tool_slot::count); ++slot)
+    {
+        const bool bottom =
+            slot == static_cast<int>(e_tool_slot::bottom) || slot == static_cast<int>(e_tool_slot::bottom_split);
+        if (bottom != side && m_active[slot] >= 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void c_tool_window_layout::hide_area(bool side)
+{
+    for (int slot = 0; slot < static_cast<int>(e_tool_slot::count); ++slot)
+    {
+        const bool bottom =
+            slot == static_cast<int>(e_tool_slot::bottom) || slot == static_cast<int>(e_tool_slot::bottom_split);
+        if (bottom != side)
+        {
+            m_active[slot] = -1;
+        }
+    }
+    update_areas();
+    emit changed();
+}
+
 void c_tool_window_layout::move_tool(int id, e_tool_slot slot)
 {
     if (!m_tools.contains(id) || m_tools.value(id).slot == slot)
@@ -506,8 +559,6 @@ void c_tool_window_layout::add_window_options(QMenu* menu, int id)
     {
         return;
     }
-    // The reference ToolWindowImpl.GearActionGroup after the tool window's own options.
-    // View Mode (TW.ViewModeGroup): only "Dock Pinned" exists here.
     QMenu* view_mode = menu->addMenu(tr("View Mode"));
     const QStringList modes = { tr("Dock Pinned"), tr("Dock Unpinned"), tr("Undock"), tr("Float"), tr("Window") };
     for (const QString& mode : modes)
@@ -515,11 +566,9 @@ void c_tool_window_layout::add_window_options(QMenu* menu, int id)
         QAction* action = view_mode->addAction(mode);
         action->setCheckable(true);
         action->setChecked(mode == modes.first());
-        // TODO: Unpinned, undocked, floating and windowed tool windows are not supported yet.
         action->setEnabled(mode == modes.first());
     }
 
-    // Move To (ToolWindowMoveAction.Group of the new UI, without the top anchors); the current place is disabled.
     QMenu* move_to = menu->addMenu(tr("Move To"));
     const std::pair<e_tool_slot, QString> anchors[] = {
         { e_tool_slot::left, tr("Left Top") },
@@ -538,7 +587,6 @@ void c_tool_window_layout::add_window_options(QMenu* menu, int id)
         connect(action, &QAction::triggered, this, [this, id, target]() { move_tool(id, target); });
     }
 
-    // Resize (ResizeActionGroup).
     QMenu* resize = menu->addMenu(tr("Resize"));
     const QStringList resize_actions = { tr("Stretch to Left\tCtrl+Alt+Shift+Left"),
                                          tr("Stretch to Right\tCtrl+Alt+Shift+Right"),
@@ -547,13 +595,10 @@ void c_tool_window_layout::add_window_options(QMenu* menu, int id)
                                          tr("Maximize Tool Window\tCtrl+Shift+'") };
     for (const QString& text : resize_actions)
     {
-        // TODO: Keyboard resizing and maximising of tool windows are not implemented yet.
         resize->addAction(text)->setEnabled(false);
     }
 
     menu->addSeparator();
-    // The reference HideToolWindowStripeButtonAction: hides the tool window and removes its stripe button; the
-    // tool stays reachable through the "More Tool Windows" button.
     connect(menu->addAction(tr("Remove from Sidebar")), &QAction::triggered, this,
             [this, id]()
             {
@@ -561,7 +606,6 @@ void c_tool_window_layout::add_window_options(QMenu* menu, int id)
                 set_on_stripe(id, false);
             });
     menu->addSeparator();
-    // TODO: There is no help system yet; the reference shows "Help" when the tool window has a help topic.
     menu->addAction(tr("Help"))->setEnabled(false);
 }
 
@@ -571,7 +615,6 @@ void c_tool_window_layout::add_stripe_options(QMenu* menu, int id)
     {
         return;
     }
-    // HideToolWindowStripeButton: "Hide" in the stripe popup, same action as "Remove from Sidebar".
     connect(menu->addAction(tr("Hide")), &QAction::triggered, this,
             [this, id]()
             {
@@ -579,7 +622,6 @@ void c_tool_window_layout::add_stripe_options(QMenu* menu, int id)
                 set_on_stripe(id, false);
             });
     menu->addSeparator();
-    // TW.MoveToGroup is the same ToolWindowMoveAction.Group as in the Options menu.
     QMenu* move_to = menu->addMenu(tr("Move To"));
     const std::pair<e_tool_slot, QString> anchors[] = {
         { e_tool_slot::left, tr("Left Top") },
@@ -600,7 +642,6 @@ void c_tool_window_layout::add_stripe_options(QMenu* menu, int id)
     menu->addSeparator();
     QAction* names = menu->addAction(tr("Show Tool Window Names"));
     names->setCheckable(true);
-    // TODO: Stripe buttons with names below the icon (ToolWindowShowNamesAction) are not implemented yet.
     names->setEnabled(false);
 }
 
@@ -688,7 +729,6 @@ void c_tool_window_layout::place(int id, e_tool_slot slot, int index)
     m_groups[to]->insertWidget(index < 0 ? -1 : layout_index(slot, index), tool.button);
     tool.button->setVisible(tool.on_stripe && tool.available);
     m_stacks[to]->addWidget(tool.window);
-    // A shown tool window stays visible at its new place, replacing the one shown there.
     if (shown)
     {
         m_active[to] = id;
@@ -742,7 +782,6 @@ bool c_tool_window_layout::is_split_empty(bool left) const
 
 void c_tool_window_layout::update_split_hint()
 {
-    // Without a drag the right separator only appears above split buttons; the left one stays as the "More" divider.
     const bool dragging = m_drag_tool >= 0 && m_target.valid;
     const bool target_left = m_target.slot == e_tool_slot::left || m_target.slot == e_tool_slot::left_split ||
                              m_target.slot == e_tool_slot::bottom;
@@ -757,7 +796,6 @@ void c_tool_window_layout::update_split_hint()
     {
         QWidget* separator = left ? m_left_separator : m_right_separator;
         const bool empty = is_split_empty(left);
-        // The reference turns the separator of the target stripe blue while it only exists for the drag.
         const bool dnd = dragging && target_left == left && empty;
         separator->setStyleSheet(separator_style(dnd));
         if (!left)
@@ -768,8 +806,6 @@ void c_tool_window_layout::update_split_hint()
         {
             continue;
         }
-        // An empty split group shows a dashed square below the separator: around the gap when dropping there, else
-        // as its own placeholder.
         const e_tool_slot split = left ? e_tool_slot::left_split : e_tool_slot::right_split;
         if (m_target.slot == split)
         {
@@ -821,7 +857,6 @@ bool c_tool_window_layout::eventFilter(QObject* watched, QEvent* event)
 {
     if (m_drag_tool >= 0 && watched == m_host)
     {
-        // The host grabs mouse and keyboard during a drag, so every drag event arrives here.
         if (event->type() == QEvent::MouseMove)
         {
             update_drag(static_cast<QMouseEvent*>(event)->globalPosition().toPoint());
@@ -859,7 +894,6 @@ bool c_tool_window_layout::eventFilter(QObject* watched, QEvent* event)
             m_press_header = watched != m_tools.value(id).button;
             m_press_pos = mouse->globalPosition().toPoint();
         }
-        // The bare header accepts the press so that it keeps receiving the moves that may start a drag.
         return watched == m_tools.value(id).window->header_widget();
     }
     if (type == QEvent::MouseButtonRelease)
@@ -882,14 +916,11 @@ void c_tool_window_layout::begin_drag(int id, bool from_header, const QPoint& gl
     m_press_tool = -1;
     m_drag_tool = id;
 
-    // The pressed button must neither fire a click nor keep its pressed or hover look.
     tool.button->setDown(false);
     tool.button->clear_hover();
     tool.window->title_button()->setDown(false);
     tool.window->title_button()->clear_hover();
 
-    // The reference drags the icon of the stripe button on a buttonFloatingBackground rounded square, also for a
-    // header drag; the tool window thumbnail only replaces it outside every drop target.
     QPixmap icon;
     {
         const QSignalBlocker blocker(tool.button);
@@ -924,7 +955,6 @@ void c_tool_window_layout::begin_drag(int id, bool from_header, const QPoint& gl
 
     if (from_header)
     {
-        // A header drag holds the image at a quarter of its size, like the reference.
         const QSize size = m_button_image.deviceIndependentSize().toSize();
         m_drag_hotspot = QPoint(size.width() / 4, size.height() / 4);
     }
@@ -955,7 +985,6 @@ void c_tool_window_layout::begin_drag(int id, bool from_header, const QPoint& gl
     m_drag_image->show();
     m_drag_image->raise();
 
-    // The button leaves its stripe; the gap shows where it will land.
     tool.button->hide();
     update_separators();
     m_host->grabMouse();
@@ -1010,7 +1039,6 @@ QRect c_tool_window_layout::drop_area_rect(e_tool_slot slot) const
 {
     auto in_host = [this](const QWidget* widget) { return QRect(widget->mapTo(m_host, QPoint(0, 0)), widget->size()); };
 
-    // The pane is the space between the stripes.
     const QRect left_stripe = in_host(m_left_stripe);
     const QRect right_stripe = in_host(m_right_stripe);
     const QRect pane(QPoint(left_stripe.right() + 1, left_stripe.top()),
@@ -1025,7 +1053,6 @@ QRect c_tool_window_layout::drop_area_rect(e_tool_slot slot) const
     QRect bounds;
     if (area->isVisible())
     {
-        // A shown area is the drop area itself.
         bounds = in_host(area);
     }
     else if (bottom)
@@ -1035,7 +1062,6 @@ QRect c_tool_window_layout::drop_area_rect(e_tool_slot slot) const
     }
     else
     {
-        // A hidden side area is as wide as the shown tool window of that side would be, next to the document.
         int width = k_default_area_size;
         if (area->width() > 0 && area->width() < pane.width() / 2)
         {
@@ -1049,7 +1075,6 @@ QRect c_tool_window_layout::drop_area_rect(e_tool_slot slot) const
         bounds = QRect(left ? pane.left() : pane.right() + 1 - width, pane.top(), width, bottom_edge + 1 - pane.top());
     }
 
-    // The highlight covers the half of the area the slot occupies.
     if (bottom)
     {
         const int half = bounds.width() / 2;
@@ -1075,7 +1100,6 @@ void c_tool_window_layout::update_drop_feedback()
 
     m_drop_tip->setText(move_text(m_target.slot));
     m_drop_tip->adjustSize();
-    // The tooltip sits 10 px beside the drag image, towards the editor.
     const bool left = m_target.slot == e_tool_slot::left || m_target.slot == e_tool_slot::left_split ||
                       m_target.slot == e_tool_slot::bottom;
     const QRect image = m_drag_image->geometry();
@@ -1117,7 +1141,6 @@ void c_tool_window_layout::end_drag(bool drop)
     m_target = drop_target_t();
     update_separators();
 
-    // The grab suppressed enter and leave events, so no stripe button may keep a hover highlight.
     for (const tool_t& tool : std::as_const(m_tools))
     {
         tool.button->clear_hover();
@@ -1158,7 +1181,6 @@ c_tool_window_layout::drop_target_t c_tool_window_layout::target_at(const QPoint
     QWidget* separator = left ? m_left_separator : m_right_separator;
     const int y = stripe->mapFromGlobal(global_pos).y();
 
-    // Buttons of a group in visual order, without the dragged one and the gap.
     auto buttons = [this](e_tool_slot slot)
     {
         QList<QWidget*> result;
@@ -1174,7 +1196,6 @@ c_tool_window_layout::drop_target_t c_tool_window_layout::target_at(const QPoint
         return result;
     };
 
-    // The top section ends below its last widget; the bottom group starts at its first button.
     int top_end = separator->geometry().bottom();
     QList<QWidget*> top_widgets = buttons(primary) + buttons(split);
     if (left)

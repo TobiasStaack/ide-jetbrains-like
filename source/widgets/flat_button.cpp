@@ -20,7 +20,7 @@ static constexpr int k_icon_size = 16;
 /// Gap between icon, text and chevron in pixels.
 static constexpr int k_gap = 10;
 /// Edge length of the trailing chevron in pixels.
-static constexpr int k_chevron_size = 16; // expui chevronDown is a 16 px icon
+static constexpr int k_chevron_size = 16;
 
 c_flat_button::c_flat_button(e_icon icon, const QString& text, e_button_style style, QWidget* parent)
     : QAbstractButton(parent), m_icon(icon), m_style(style)
@@ -33,7 +33,6 @@ c_flat_button::c_flat_button(e_icon icon, const QString& text, e_button_style st
     {
         setCheckable(true);
     }
-    // Tooltips set with setToolTip() are shown in the reference action tooltip style.
     c_help_tooltip::install(this);
 }
 
@@ -172,22 +171,18 @@ QSize c_flat_button::sizeHint() const
     return { qMax(width, height()), height() };
 }
 
-void c_flat_button::paintEvent(QPaintEvent* /*event*/)
+void c_flat_button::paintEvent(QPaintEvent* )
 {
     const palette_t& pal = get_palette();
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    // Background depending on style and hover state.
     QColor bg;
-    // A checked stripe toggle is blue only while its tool window holds the focus in the active window; an open but
-    // unfocused tool window (or an inactive window) shows the grey pressed fill, like the reference.
     const bool checked_toggle = m_style == e_button_style::toggle && isChecked();
     const bool stripe_selected = is_stripe_selected();
     const bool accent = m_style == e_button_style::selected || stripe_selected;
     if (stripe_selected)
     {
-        // The reference SquareStripeButtonLook: ToolWindow.Button.selectedBackground while the tool window is focused.
         bg = pal.stripe_selected_bg;
     }
     else if (accent)
@@ -204,17 +199,14 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
     }
     else if (m_header_look && isDown() && isEnabled())
     {
-        // The reference HeaderToolbarButtonLook (project colours active) uses the transparent hover fill for pressed.
         bg = m_hover_color.isValid() ? m_hover_color : pal.button_hover;
     }
     else if ((isDown() && isEnabled()) || (isCheckable() && isChecked() && m_style != e_button_style::pill))
     {
-        // The reference ActionButton paints a selected (toggled) action pushed, and a disabled one never pushed.
         bg = pal.button_pressed;
     }
     else if ((m_hovered || (m_keyboard_focus && !m_header_look)) && isEnabled())
     {
-        // The reference ActionButton reports a focused button as its hover state (getPopState 2).
         bg = m_hover_color.isValid() ? m_hover_color : pal.button_hover;
     }
     else if (m_style == e_button_style::filled)
@@ -231,7 +223,6 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
 
     if (m_keyboard_focus && isEnabled())
     {
-        // The reference DarculaNewUIUtil.drawRoundedRectangle: a ring of DarculaUIUtil.BW (2 px) along the edge.
         constexpr qreal k_focus_width = 2.0;
         QPainterPath ring;
         ring.setFillRule(Qt::OddEvenFill);
@@ -244,9 +235,7 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
         painter.drawPath(ring);
     }
 
-    // A disabled icon goes through the reference GrayFilter, like IconLoader.getDisabledIcon.
     const QColor base_icon_color = m_icon_color.isValid() ? m_icon_color : pal.*m_icon_role;
-    // A focused stripe button strokes its icon in ToolWindow.Button.selectedForeground, if the theme defines it.
     const QColor selected_icon = stripe_selected ? pal.stripe_selected_fg : QColor(Qt::white);
     const QColor icon_color =
         accent && selected_icon.isValid()
@@ -257,7 +246,6 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
 
     if (!m_svg.isEmpty())
     {
-        // An icon-only button centres its icon horizontally too, like the reference's ActionButton.
         const int left = icon_only ? (width() - k_icon_size) / 2 : x;
         const QRectF svg_rect(left, (height() - k_icon_size) / 2, k_icon_size, k_icon_size);
         const QColor svg_tint = m_svg_tint ? pal.*m_svg_tint : QColor();
@@ -273,8 +261,6 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
     }
     else if (m_icon != e_icon::none)
     {
-        // The main menu icon is IntelliJ's 20x20 "windowsMenu" icon; everything else is 16x16.
-        // Integer centring like the reference's ActionButton, so the icon never lands on a half pixel.
         const int size = m_icon == e_icon::hamburger ? 20 : m_icon_size;
         const int top = (height() - size) / 2;
         const QRectF icon_rect = icon_only ? QRectF((width() - size) / 2, top, size, size) : QRectF(x, top, size, size);
@@ -284,14 +270,12 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
         {
             disabled_svg += QStringLiteral("@20");
         }
-        // A disabled SVG icon goes through the reference GrayFilter (IconLoader.getDisabledIcon) as a whole image.
         if (disabled_svg.isEmpty() || !c_icon_painter::draw_svg_disabled(painter, icon_rect, disabled_svg, pal.dark))
         {
             c_icon_painter::draw(painter, icon_rect, m_icon, icon_color);
         }
         if (m_dropdown)
         {
-            // The reference LayeredIcon.ADD_WITH_DROPDOWN: the icon plus general/dropdown in the same 16x16 box.
             if (isEnabled())
             {
                 c_icon_painter::draw_svg(painter, icon_rect, QStringLiteral("dropdown"));
@@ -323,7 +307,6 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
     if (m_chevron)
     {
         const int chevron_x = m_chevron_right ? width() - m_padding - k_chevron_size : x;
-        // Untinted: the SVG already carries IntelliJ's colour (#B4B8BF).
         const QRectF chevron_rect(chevron_x - 2, (height() - k_chevron_size) / 2, k_chevron_size, k_chevron_size);
         if (isEnabled())
         {
@@ -367,7 +350,6 @@ void c_flat_button::changeEvent(QEvent* event)
 
 void c_flat_button::focusInEvent(QFocusEvent* event)
 {
-    // Only keyboard focus shows the focus state: a mouse click never leaves a reference action button focused.
     const Qt::FocusReason reason = event->reason();
     m_keyboard_focus = reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason;
     update();

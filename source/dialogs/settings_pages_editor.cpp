@@ -37,7 +37,7 @@ QWidget* page(QVBoxLayout** layout)
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(16, 8, 16, 16);
     v->setSpacing(6);
-    v->setAlignment(Qt::AlignTop); // rows stay at the top; sections nest their rows (see section())
+    v->setAlignment(Qt::AlignTop);
     v->setProperty("ts_root", QVariant::fromValue<QObject*>(v));
     *layout = v;
     return w;
@@ -208,7 +208,6 @@ QWidget* description_page(const QString& text)
 c_editor_settings_pages::c_editor_settings_pages(const QString& project_root, QObject* parent)
     : QObject(parent), m_root(project_root), m_options(editor_options_t::load())
 {
-    // A new Settings dialog starts from the saved font/scheme, not from a cancelled dialog's edits.
     preview::c_preview_hub::instance().reset_from_saved();
 }
 
@@ -330,7 +329,6 @@ QWidget* c_editor_settings_pages::build_general()
     bind(hjump, QStringLiteral("horizontal_scroll_jump"));
 
     section(v, tr("Caret Movement"));
-    // TODO: only the selected value is visible in the captures.
     auto* words = combo({ tr("Jump to the current word boundaries  TS IDE default") }, {});
     row(v, tr("When moving by words:"), words);
     bind(words, QStringLiteral("caret_words"));
@@ -355,7 +353,7 @@ QWidget* c_editor_settings_pages::build_general()
         h->addStretch();
         v->addLayout(h);
         bind(rich, QStringLiteral("rich_copy"));
-        auto* scheme = combo({ tr("Active scheme") }, {}); // TODO: other entries not captured
+        auto* scheme = combo({ tr("Active scheme") }, {});
         row(v, tr("Color scheme for copied fragment:"), scheme, {}, settings_ui::k_checkbox_indent);
         bind(scheme, QStringLiteral("rich_copy_scheme"));
         ed::depends(rich, { scheme });
@@ -410,7 +408,7 @@ QWidget* c_editor_settings_pages::build_appearance()
     bind(check(v, tr("Use full line height caret"), false), QStringLiteral("full_height_caret"));
     {
         auto* smooth = new QCheckBox(tr("Use smooth caret movement"));
-        auto* mode = combo({ tr("Snappy") }, {}); // TODO: other modes not captured
+        auto* mode = combo({ tr("Snappy") }, {});
         auto* h = new QHBoxLayout();
         h->addWidget(smooth);
         h->addWidget(mode);
@@ -427,7 +425,7 @@ QWidget* c_editor_settings_pages::build_appearance()
     m_line_numbers = new QCheckBox(tr("Show line numbers:"));
     m_line_numbers->setChecked(m_options.line_numbers);
     {
-        auto* mode = combo({ tr("Absolute") }, {}); // TODO: other modes not captured
+        auto* mode = combo({ tr("Absolute") }, {});
         auto* h = new QHBoxLayout();
         h->addWidget(m_line_numbers);
         h->addWidget(mode);
@@ -473,8 +471,7 @@ QWidget* c_editor_settings_pages::build_appearance()
         auto* render = new QCheckBox(tr("Render documentation comments"));
         auto* h = new QHBoxLayout();
         h->addWidget(render);
-        h->addWidget(
-            inline_comment(tr("Also in <a href=\"#\" style=\"text-decoration:none\">Reader mode</a>")));
+        h->addWidget(inline_comment(tr("Also in <a href=\"#\" style=\"text-decoration:none\">Reader mode</a>")));
         h->addStretch();
         v->addLayout(h);
         bind(render, QStringLiteral("render_doc"));
@@ -525,7 +522,6 @@ QWidget* c_editor_settings_pages::build_tabs()
         h->addWidget(multi);
         h->addStretch();
         v->addLayout(h);
-        // Same exclusive group as "One row".
         if (auto* group = rows[0]->group())
         {
             group->addButton(multi);
@@ -539,7 +535,7 @@ QWidget* c_editor_settings_pages::build_tabs()
     bind(check(v, tr("Show directory for non-unique file names"), true), QStringLiteral("tabs_unique_dir"));
     m_tab_modified = check(v, tr("Mark modified"), m_options.tab_mark_modified);
     bind(check(v, tr("Show full path on mouse hover"), true), QStringLiteral("tabs_full_path_hover"));
-    auto* close = combo({ tr("Right") }, {}); // TODO: other positions not captured
+    auto* close = combo({ tr("Right") }, {});
     row(v, tr("Close button position:"), close);
     bind(close, QStringLiteral("tabs_close_position"));
 
@@ -644,7 +640,6 @@ QWidget* c_editor_settings_pages::build_font()
     v->addWidget(settings_ui::comment_label(tr("See line height and ligatures also in <a href=\"#\" "
                                                "style=\"text-decoration:none\">Reader mode</a>")));
 
-    // Collapsible "Typography Settings".
     auto* toggle = new QToolButton();
     toggle->setText(tr("Typography Settings"));
     toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -654,7 +649,6 @@ QWidget* c_editor_settings_pages::build_font()
     auto* typo = new QWidget();
     auto* tv = new QVBoxLayout(typo);
     tv->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
-    // TODO: the expanded "Typography Settings" section was not captured; these fields drive the live preview.
     auto* main_weight = combo({ tr("Regular"), tr("Light"), tr("Medium"), tr("Thin"), tr("ExtraLight") }, {});
     row(tv, tr("Main weight:"), main_weight);
     auto* bold_weight = combo({ tr("Bold"), tr("SemiBold"), tr("ExtraBold") }, {});
@@ -709,7 +703,6 @@ QWidget* c_editor_settings_pages::build_font()
     outer->addWidget(right, 1);
 
     m_font_preview->set_bold_section(true);
-    // Every control updates the preview immediately (reference shows the unapplied font).
     connect(m_font_family, &QComboBox::currentTextChanged, this, [this]() { publish_font(); });
     connect(m_font_size, &QDoubleSpinBox::valueChanged, this, [this]() { publish_font(); });
     connect(m_line_height, &QDoubleSpinBox::valueChanged, this, [this]() { publish_font(); });

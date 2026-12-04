@@ -54,14 +54,13 @@ protected:
      * @brief Paints the badge.
      * @param event Unused.
      */
-    void paintEvent(QPaintEvent* /*event*/) override
+    void paintEvent(QPaintEvent* ) override
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
         painter.setBrush(get_palette().project_badge);
         painter.drawRoundedRect(QRectF(rect()), 4, 4);
-        // IntelliJ's project icon: Inter 11 px, regular weight, slightly spaced capitals.
         QFont font = ui_font();
         font.setPixelSize(12);
         font.setWeight(QFont::Normal);
@@ -124,7 +123,6 @@ protected:
      */
     void paintEvent(QPaintEvent* event) override
     {
-        // The reference RunWidgetButtonLook paints no running or stop fill while the action is disabled.
         if (m_fill.isValid() && isEnabled())
         {
             QPainter painter(this);
@@ -168,7 +166,7 @@ protected:
      * @brief Paints the 16 px product icon centred.
      * @param event Unused paint event.
      */
-    void paintEvent(QPaintEvent* /*event*/) override
+    void paintEvent(QPaintEvent* ) override
     {
         QPainter painter(this);
         c_icon_painter::draw_svg(painter, QRectF((width() - 16) / 2, (height() - 16) / 2, 16, 16),
@@ -199,7 +197,6 @@ protected:
             c_icon_painter::draw_svg(painter, QRectF(0, 0, 16, 16), name);
             return QIcon(pixmap);
         };
-        // Texts and order of the reference FrameHeader; Restore and Maximize follow the window state.
         QAction* restore = menu.addAction(icon(QStringLiteral("window_restore_small")), QObject::tr("Restore"), frame,
                                           &QWidget::showNormal);
         restore->setEnabled(maximized);
@@ -244,7 +241,6 @@ public:
         setFocusPolicy(Qt::NoFocus);
         setAttribute(Qt::WA_Hover, true);
         setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
-        // The reference picks the KDE pack on KDE and the GNOME pack everywhere else (getDefaultIconPack).
         m_kde = qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QStringLiteral("KDE"), Qt::CaseInsensitive);
         setToolTip(kind == e_kind::minimize ? tr("Minimize") : kind == e_kind::close ? tr("Close") : tr("Maximize"));
     }
@@ -276,7 +272,6 @@ protected:
                                 : m_kind == e_kind::close  ? QStringLiteral("close")
                                 : maximized                ? QStringLiteral("restore")
                                                            : QStringLiteral("maximize"));
-        // State order of the reference's updateStyle(): inactive frame, then pressed, then hovered.
         if (!isActiveWindow())
         {
             name += QStringLiteral("_inactive");
@@ -316,10 +311,10 @@ private:
 
 c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
 {
-    setFixedHeight(44); // MainToolbar height of the Islands theme
+    setFixedHeight(44);
 
     auto* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(6, 5, 0, 5); // window controls end flush with the window edge
+    layout->setContentsMargins(6, 5, 0, 5);
     layout->setSpacing(4);
 
     auto* logo = new c_product_icon(this);
@@ -340,7 +335,6 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     m_home->set_padding(8);
     layout->addWidget(m_home);
 
-    // Project mode: badge + name, VCS widget.
     m_project_widgets = new QWidget(this);
     auto* project_layout = new QHBoxLayout(m_project_widgets);
     project_layout->setContentsMargins(0, 0, 0, 0);
@@ -358,7 +352,6 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     m_vcs->set_chevron(true);
     m_vcs->set_icon_gap(4);
     m_vcs->set_padding(8);
-    // Offsets measured against IntelliJ's main toolbar (badge at x=95, VCS widget 41 px after the project chevron).
     project_layout->addSpacing(10);
     project_layout->addWidget(badge_holder);
     project_layout->addWidget(m_project);
@@ -370,9 +363,6 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
 
     layout->addStretch(1);
 
-    // CMake profile switcher. The reference places its ExecutionTargetsToolbarGroup (the profile combo box) in the main
-    // toolbar right before the run widget; it is only visible while a CMake configuration is selected and shows the
-    // selected profile name without an icon (a warning icon only for a broken profile).
     m_profile = new c_flat_button(e_icon::none, QString(), e_button_style::ghost, this);
     m_profile->set_chevron(true);
     m_profile->set_icon_gap(6);
@@ -383,10 +373,6 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     layout->addWidget(m_profile, 0, Qt::AlignVCenter);
     connect(m_profile, &QAbstractButton::clicked, this, [this]() { emit profile_menu_requested(below(m_profile)); });
 
-    // Run widget. Order and metrics follow the reference's RunToolbarMainActionGroup: the configuration selector
-    // (margins 10 / 6, chevron), Build (the reference CidrRunToolbarBuildTargetAction, inserted before the resume
-    // group and only visible while enabled), Run, Debug, Stop (only while running) and More; 30x30 buttons with a 2 px
-    // directional gap on each side, toolbar insets 12 left and 16 right (RedesignedRunWidget.kt).
     m_run_widgets = new QWidget(this);
     auto* run_layout = new QHBoxLayout(m_run_widgets);
     run_layout->setContentsMargins(0, 0, 0, 0);
@@ -455,8 +441,6 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     auto* minimize = new c_frame_button(c_frame_button::e_kind::minimize, this);
     auto* maximize = new c_frame_button(c_frame_button::e_kind::maximize, this);
     auto* close = new c_frame_button(c_frame_button::e_kind::close, this);
-    // Main toolbar action buttons are 30x30 on a 40 px pitch; window controls are 40 px wide
-    // (TitlePane.Button.preferredSize), as measured in IntelliJ.
     for (c_flat_button* button : { search, settings })
     {
         button->setFixedSize(30, 30);
@@ -468,7 +452,7 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     controls->setSpacing(0);
     for (c_frame_button* button : { minimize, maximize, close })
     {
-        button->setFixedWidth(40); // TitlePane.Button.preferredSize of the reference
+        button->setFixedWidth(40);
         controls->addWidget(button);
     }
     layout->addSpacing(4);
@@ -480,7 +464,6 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     connect(maximize, &QAbstractButton::clicked, this, &c_title_bar::maximize_requested);
     connect(close, &QAbstractButton::clicked, this, &c_title_bar::close_requested);
 
-    // Every main toolbar button uses the reference HeaderToolbarButtonLook.
     for (c_flat_button* button : findChildren<c_flat_button*>())
     {
         button->set_header_look(true);
@@ -506,7 +489,6 @@ void c_title_bar::set_project(const QString& project_name)
     m_project->updateGeometry();
     static_cast<c_project_badge*>(m_badge)->set_name(project_name);
     update();
-    // The project gradient is painted by the window behind all frame widgets.
     if (window())
     {
         window()->update();
@@ -524,11 +506,9 @@ void c_title_bar::set_run_configuration(const QString& name)
 {
     m_run_config->setText(name);
     m_run_config->updateGeometry();
-    // Without a configuration the reference turns the selector into an "Add Configuration" button without chevron.
     const bool add = name == tr("Add Configuration");
     m_run_config->set_chevron(!add);
     m_run_config->setToolTip(add ? tr("Open 'Edit Run/Debug configurations' dialog") : QString());
-    // Tooltips name the selected configuration like the reference's executor actions.
     const bool current_file = name == tr("Current File") || add;
     const QString target = current_file ? tr("Current File") : QStringLiteral("'%1'").arg(name);
     m_run->setToolTip(m_running ? tr("Rerun %1 (Ctrl+F5)").arg(target) : tr("Run %1 (Shift+F10)").arg(target));
@@ -539,7 +519,6 @@ void c_title_bar::set_run_configuration(const QString& name)
 
 void c_title_bar::set_profile(const QString& profile, bool warning)
 {
-    // The reference trims the profile name in the middle to 20 characters.
     const QString text = profile.size() > 20 ? profile.left(9) + QStringLiteral("…") + profile.right(10) : profile;
     m_profile->setText(text);
     m_profile->setToolTip(text != profile ? profile : QString());
@@ -562,7 +541,6 @@ void c_title_bar::set_run_configuration_icon(const QString& icon_name)
 void c_title_bar::set_running(bool running)
 {
     m_running = running;
-    // While running, the reference replaces Run with a green-filled Rerun button and shows a red-filled Stop button.
     m_run->set_icon(running ? e_icon::rerun : e_icon::run);
     if (running)
     {
@@ -577,6 +555,13 @@ void c_title_bar::set_running(bool running)
     set_run_configuration(m_run_config->text());
 }
 
+void c_title_bar::set_run_actions(bool can_run, bool can_stop)
+{
+    m_run->setEnabled(can_run);
+    m_debug->setEnabled(can_run);
+    m_stop->setVisible(can_stop);
+}
+
 void c_title_bar::show_main_menu()
 {
     if (m_menu_bar->actions().isEmpty())
@@ -586,8 +571,6 @@ void c_title_bar::show_main_menu()
     m_home->hide();
     m_project_widgets->hide();
     m_menu_bar->show();
-    // Hide the bar again once every menu is closed (IntelliJ shows the inline menu bar only while a menu is open).
-    // Note: Qt::UniqueConnection does not work with lambdas, so connect once per menu and remember it.
     for (QAction* action : m_menu_bar->actions())
     {
         QMenu* menu = action->menu();
@@ -608,7 +591,6 @@ void c_title_bar::show_main_menu()
 
 void c_title_bar::hide_menu_bar_if_idle()
 {
-    // Still navigating (another top-level menu opened)?
     if (QApplication::activePopupWidget())
     {
         return;

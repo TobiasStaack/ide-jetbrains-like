@@ -152,7 +152,6 @@ void c_find_bar::find_next(bool backward)
     QTextCursor found = search(m_editor->textCursor());
     if (found.isNull())
     {
-        // Wrap around.
         QTextCursor start(m_editor->document());
         start.movePosition(backward ? QTextCursor::End : QTextCursor::Start);
         found = search(start);
@@ -203,7 +202,6 @@ void c_find_bar::highlight_all()
         return;
     }
     QList<QTextEdit::ExtraSelection> selections;
-    // Keep the caret line highlight as the first selection.
     QTextEdit::ExtraSelection line;
     line.format.setBackground(get_palette().current_line);
     line.format.setProperty(QTextFormat::FullWidthSelection, true);

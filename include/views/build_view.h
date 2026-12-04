@@ -96,6 +96,9 @@ public:
     /** @return True while a run is in progress. */
     bool is_running() const { return m_running; }
 
+    /** @return Number of errors and warnings of the run (the Previous / Next Occurrence targets). */
+    int problem_count() const { return m_errors + m_warnings; }
+
     /** @brief Expands every node of the tree. */
     void expand_all();
 

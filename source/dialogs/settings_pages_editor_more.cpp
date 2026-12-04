@@ -139,7 +139,7 @@ QWidget* c_editor_settings_pages::build_postfix()
     {
         auto* h = new QHBoxLayout();
         h->addWidget(new QLabel(tr("Expand templates with")));
-        auto* key = ed::combo({ tr("Tab") }, {}); // TODO: other keys not captured
+        auto* key = ed::combo({ tr("Tab") }, {});
         bind(key, QStringLiteral("postfix_key"));
         h->addWidget(key);
         h->addStretch();
@@ -150,7 +150,6 @@ QWidget* c_editor_settings_pages::build_postfix()
     auto* lv = new QVBoxLayout(left);
     lv->setContentsMargins(0, 0, 0, 0);
     lv->addLayout(glyph_bar({ QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("✎"), QStringLiteral("⧉") }));
-    // TODO: the JavaScript group continues below the captured viewport; further groups were not captured.
     lv->addWidget(check_tree(
         { QStringLiteral("TypeScript:cast"),
           QStringLiteral("Rust:assert;dbg;dbgr;debug_assert;deref;else;err;for;if;iter;lambda;let;match;not;ok;par;"
@@ -216,10 +215,9 @@ QWidget* c_editor_settings_pages::build_scheme_font(bool console)
     }
     auto* lig = new QCheckBox(tr("Enable ligatures"));
     g->addWidget(lig, 3, 0, 1, 4);
-    g->addWidget(
-        settings_ui::comment_label(tr("See line height and ligatures also in "
-                                      "<a href=\"#\" style=\"text-decoration:none\">Reader mode</a>")),
-        4, 0, 1, 4);
+    g->addWidget(settings_ui::comment_label(tr("See line height and ligatures also in "
+                                               "<a href=\"#\" style=\"text-decoration:none\">Reader mode</a>")),
+                 4, 0, 1, 4);
     g->setColumnStretch(4, 1);
     v->addWidget(box);
     ed::depends(use, { box });
@@ -271,7 +269,6 @@ static QWidget* language_style_page(c_editor_settings_pages* self, const QString
     auto* t = new settings_ui::c_wrapping_tab_widget();
     for (int i = 0; i < tabs.size(); ++i)
     {
-        // TODO: only the tab open in the capture is transcribed.
         t->addTab(i == open_tab ? build(first, key + QLatin1Char('/') + tabs[i]) : new QWidget(), tabs[i]);
     }
     t->setCurrentIndex(open_tab);
@@ -308,7 +305,6 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
                                 [this](QWidget* w, const QString& k) { bind(w, k); });
     };
 
-    // 025 — Editor (group page with the reference description).
     dialog->register_page(
         e, nullptr,
         { false,
@@ -317,7 +313,6 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
              "Customize the Editor from line numbers, caret placement and tabs to source code "
              "inspections, setting up templates and file encodings.") });
 
-    // 026–049 — General and its children (tree order as in the reference).
     dialog->register_page(path(tr("General")), build_general(),
                           opts(false, { tr("soft wrap"), tr("trailing spaces") }));
     spec(QStringLiteral("General|Auto Import"), true);
@@ -345,12 +340,10 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
     }
     spec(QStringLiteral("General|Sticky Lines"));
 
-    // 050–051
     spec(QStringLiteral("Code Editing"));
     dialog->register_page(path(tr("Font")), build_font(),
                           opts(false, { tr("size"), tr("ligatures"), tr("line height") }));
 
-    // 052–101 — Color Scheme.
     const QString cs = path(tr("Color Scheme"));
     dialog->register_page(cs, build_color_scheme(), opts(false, { tr("theme"), tr("colors") }));
     auto scheme_print = []()
@@ -391,7 +384,6 @@ void c_editor_settings_pages::register_pages(c_settings_dialog* dialog)
                                    child.contains(QLatin1String("Font")) ? opts(false) : o);
     }
 
-    // 102–142 — Code Style.
     const QString style = path(tr("Code Style"));
     dialog->register_page(style, build_code_style(), opts(false, { tr("hard wrap"), tr("line separator") }));
     dialog->register_lazy_page(
@@ -450,7 +442,6 @@ Continuation indent: ¦ {8}
           { tr("Tabs and Indents") },
           0,
           QStringLiteral("[x] Use tab character\nTab size: ¦ {4}\nIndent: ¦ {4}") },
-        // TODO: Markdown's "Wrapping and Braces" is an option table; only its visible rows are transcribed.
         { QStringLiteral("Markdown"),
           { tr("Wrapping and Braces"), tr("Tabs and Indents"), tr("Blank Lines"), tr("Spaces") },
           0,
@@ -496,9 +487,7 @@ Continuation indent: ¦ {8}
             },
             opts(false));
     }
-    // SQL: reference lists "SQL" twice (the first entry is a plain page, captured empty) and a group with dialects.
     group(QStringLiteral("Code Style|SQL"), tr("Set of code styles based on SQL."), false);
-    // TODO: "SQL › General" was still loading when captured.
     dialog->register_page(style + QStringLiteral("|SQL|General"), ed::description_page(tr("Loading...")), opts(false));
     const QString sql_case = QStringLiteral(R"([x] Inherit ¦ @General SQL Style@ ¦ [ ] Disable formatting
 ## Word Case
@@ -537,7 +526,6 @@ Identifier quotation ¦ <Do not change>)");
             opts(false));
     }
     group(QStringLiteral("Code Style|Style Sheets"), tr("Set of code styles based on Style Sheets."), false);
-    // TODO: "Style Sheets › CSS" was still loading when captured.
     dialog->register_page(style + QStringLiteral("|Style Sheets|CSS"), ed::description_page(tr("Loading...")),
                           opts(false));
     const QString ss = QString(ti).replace(QStringLiteral("Indent: ¦ {4}"), QStringLiteral("Indent: ¦ {2}"));
@@ -558,14 +546,12 @@ Identifier quotation ¦ <Do not change>)");
         style + QStringLiteral("|TOML"),
         language_style_page(this, { tr("Tabs and Indents") }, 0, ti, QStringLiteral("code_style/TOML"), spec_build),
         opts(false));
-    // TODO: these pages were still loading when captured.
     for (const QString& name : { QStringLiteral("TypeScript"), QStringLiteral("Vue template"), QStringLiteral("XML"),
                                  QStringLiteral("YAML"), QStringLiteral("Other File Types") })
     {
         dialog->register_page(style + QLatin1Char('|') + name, ed::description_page(tr("Loading...")), opts(false));
     }
 
-    // 143–146
     dialog->register_page(path(tr("Inspections")), build_inspections(), opts(true));
     settings_page_options_t templ = opts(true, { tr("template"), tr("file header") });
     templ.fingerprint = [this]()
@@ -593,7 +579,6 @@ Identifier quotation ¦ <Do not change>)");
     dialog->register_page(path(tr("File Types")), build_file_types(),
                           opts(false, { tr("patterns"), tr("ignored files") }));
 
-    // 147–167 — Copyright.
     spec(QStringLiteral("Copyright"), true);
     spec(QStringLiteral("Copyright|Copyright Profiles"), true);
     dialog->register_page(path(QStringLiteral("Copyright|Formatting")), build_copyright_formatting({}), opts(true));
@@ -608,7 +593,6 @@ Identifier quotation ¦ <Do not change>)");
                               opts(true));
     }
 
-    // 168–174 — Inlay Hints.
     dialog->register_page(path(tr("Inlay Hints")), build_inlay_hints(),
                           opts(false, { tr("parameter names"), tr("types") }));
     spec(QStringLiteral("Inlay Hints|C/C++"), true);
@@ -619,14 +603,12 @@ Identifier quotation ¦ <Do not change>)");
         spec(QStringLiteral("Inlay Hints|C/C++|") + child, true);
     }
 
-    // 175–191
     spec(QStringLiteral("Duplicates"));
     spec(QStringLiteral("Emmet"));
     spec(QStringLiteral("Emmet|CSS"));
     spec(QStringLiteral("Emmet|HTML"));
     spec(QStringLiteral("Emmet|JSX"));
     dialog->register_page(path(tr("Intentions")), build_intentions(), opts(false));
-    // TODO: "Language Injections" was still loading when captured.
     dialog->register_page(path(tr("Language Injections")), ed::description_page(tr("Loading...")), opts(true));
     group(QStringLiteral("Live Templates"), {}, true);
     dialog->register_page(path(QStringLiteral("Live Templates|C/C++")), build_live_templates_cpp(), opts(true));
@@ -642,7 +624,6 @@ Identifier quotation ¦ <Do not change>)");
 
 QStringList c_editor_settings_pages::color_scheme_children()
 {
-    // Tree order of the reference Color Scheme children (052–101).
     return { QStringLiteral("General"),
              QStringLiteral("Language Defaults"),
              QStringLiteral("Color Scheme Font"),
@@ -701,7 +682,6 @@ QWidget* c_editor_settings_pages::build_color_scheme()
     v->setContentsMargins(16, 8, 16, 16);
     v->setAlignment(Qt::AlignTop);
     v->addWidget(color_scheme_row());
-    // The scheme combo of this page drives every preview (and Appearance › Editor color scheme).
     v->addWidget(new QLabel(tr("Configure colors and the font for source code and console output:")));
     for (const QString& name : color_scheme_children())
     {
@@ -722,7 +702,6 @@ QWidget* c_editor_settings_pages::build_copyright_formatting(const QString& lang
     QRadioButton* custom = nullptr;
     if (!lang.isEmpty())
     {
-        // Captures: C/C++ and Python use custom options, every other language uses the default settings.
         const bool own = lang == QLatin1String("C/C++") || lang == QLatin1String("Python");
         auto* group = new QButtonGroup(w);
         int i = 0;
@@ -749,7 +728,6 @@ QWidget* c_editor_settings_pages::build_copyright_formatting(const QString& lang
     auto* line_c = new QRadioButton(tr("Use line comment"));
     block->setChecked(!line);
     line_c->setChecked(line);
-    // Captures: "Prefix each line" is checked except for the default page, C/C++, HTML, DTD, Vue, XHTML and XML.
     prefix->setChecked(!lang.isEmpty() && lang != QLatin1String("C/C++") && lang != QLatin1String("HTML") &&
                        lang != QLatin1String("DTD") && lang != QLatin1String("Vue template") &&
                        lang != QLatin1String("XHTML") && lang != QLatin1String("XML"));
@@ -838,7 +816,6 @@ QWidget* c_editor_settings_pages::build_copyright_formatting(const QString& lang
     {
         bind(c, key + QLatin1Char('/') + QLatin1String(k));
     }
-    // Preview: the copyright notice rendered in the language's comment style (texts as captured).
     QString text;
     const QStringList lines = {
         QStringLiteral("Copyright (c) 2026. Lorem ipsum dolor sit amet, consectetur adipiscing elit."),
@@ -935,7 +912,6 @@ QWidget* c_editor_settings_pages::build_intentions()
         h->addWidget(search, 1);
         lv->addLayout(h);
     }
-    // TODO: the list continues below the captured viewport (HTTP Client and later groups).
     lv->addWidget(check_tree(
         { QStringLiteral("Air:Add to agent context"),
           QStringLiteral(
@@ -971,13 +947,11 @@ QWidget* c_editor_settings_pages::build_intentions()
 
 QWidget* c_editor_settings_pages::build_live_templates_cpp()
 {
-    // The live template engine owns the page; the C/C++ page shows only its group.
     return create_live_templates_page(QStringLiteral("C/C++"));
 }
 
 QWidget* c_editor_settings_pages::build_live_templates_other()
 {
-    // Every template group with its templates, check boxes and the template editor.
     return create_live_templates_page(QString());
 }
 
@@ -996,7 +970,6 @@ QWidget* c_editor_settings_pages::build_textmate()
     table->setShowGrid(false);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    // TODO: one row between "hlsl" and "java" was unreadable in the capture.
     const QStringList bundles = {
         QStringLiteral("adoc"),
         QStringLiteral("bat"),

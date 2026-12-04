@@ -9,6 +9,9 @@
 #include <QTreeWidget>
 #include <vector>
 
+class QMenu;
+class QPlainTextEdit;
+
 namespace ts_ide
 {
 
@@ -61,6 +64,37 @@ public:
      */
     void counts(int& errors, int& warnings) const;
 
+    /**
+     * @brief Appends the reference "ProblemsView.Options" popup: Show severity filters, Sort By and Group by Tool.
+     * @param menu Menu to fill.
+     */
+    void fill_options(QMenu* menu);
+
+    /**
+     * @brief Returns whether Quick Fixes applies, like ShowProblemsViewQuickFixesAction: a problem node is selected.
+     * @return True if a problem is selected.
+     */
+    bool can_show_quick_fixes() const;
+
+    /** @brief Opens the selected problem and asks for its quick fixes. */
+    void show_quick_fixes();
+
+    /**
+     * @brief Creates the preview pane shown next to the tree while Preview is on.
+     * @param parent Owner of the pane.
+     * @return Read-only text view.
+     */
+    QPlainTextEdit* create_preview(QWidget* parent);
+
+    /**
+     * @brief Turns the preview pane on or off (the reference ProblemsView.ShowPreview).
+     * @param on True to show the preview.
+     */
+    void set_preview(bool on);
+
+    /** @brief Returns whether Preview is on. */
+    bool preview() const { return m_preview; }
+
 signals:
     /**
      * @brief A problem was activated.
@@ -72,6 +106,14 @@ signals:
 
     /** @brief Emitted whenever the problem list changes. */
     void problems_changed();
+
+    /**
+     * @brief Quick fixes were requested for a problem.
+     * @param path   File.
+     * @param line   1-based line.
+     * @param column 1-based column.
+     */
+    void quick_fixes_requested(const QString& path, int line, int column);
 
 protected:
     /**
@@ -86,6 +128,14 @@ private:
 
     std::vector<problem_t> m_problems; ///< All diagnostics.
     bool m_file_scope = true;          ///< Show only the current file.
+    bool m_show_errors = true;         ///< Show › Errors.
+    bool m_show_warnings = true;       ///< Show › Warnings.
+    bool m_sort_by_severity = true;    ///< Sort By › Severity.
+    bool m_sort_by_name = false;       ///< Sort By › Name.
+    bool m_sort_folders_first = true;  ///< Sort By › Folders First.
+    bool m_group_by_tool = false;      ///< Group by Tool.
+    bool m_preview = false;            ///< Show Preview.
+    QPlainTextEdit* m_preview_text = nullptr; ///< Preview pane (created by create_preview()).
     QString m_current_file;            ///< File for the "File" scope.
 };
 

@@ -184,7 +184,6 @@ QWidget* file_layout_tab(const binder_ptr& binder)
     split->setStretchFactor(1, 2);
     v->addWidget(split, 1);
 
-    // Working copy of all patterns; saved on Apply.
     auto model = std::make_shared<QHash<QString, QStringList>>();
     const auto load = [model]()
     {
@@ -597,8 +596,6 @@ QString default_code_cleanup_profile()
 
 std::vector<QStringList> code_cleanup_commands(const code_cleanup_profile_t& profile)
 {
-    // "dotnet format" has three subcommands; style and analyzer fixes run before whitespace formatting so the
-    // final layout is the formatter's.
     std::vector<QStringList> result;
     bool style = false;
     for (const QString& task : profile.tasks)
@@ -643,7 +640,6 @@ void register_dotnet_settings_pages(c_settings_dialog* dialog)
     add(editor + QStringLiteral("|") + QObject::tr("Code Cleanup"), &code_cleanup_page,
         { QObject::tr("profile"), QObject::tr("cleanup"), QObject::tr("dotnet format") });
 
-    // Editor › Inlay Hints › C# in the layout of the reference: one page per hint kind with its visibility mode.
     const QString hints = editor + QStringLiteral("|") + QObject::tr("Inlay Hints") + QStringLiteral("|C#");
     const QString visibility = QStringLiteral(R"(Default visibility: ¦ <*Push-to-Hint|Always show|Never show>
 -- Push-to-Hint: press Ctrl twice and hold it to view the hints)");

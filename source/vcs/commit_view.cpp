@@ -15,6 +15,8 @@
 #include <QCheckBox>
 #include <QDialog>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -37,7 +39,9 @@
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QTextBlock>
+#include <QTextCursor>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
 #include <functional>
@@ -138,12 +142,10 @@ public:
         painter->setPen(
             row_text_color(fg.isValid() ? fg.value<QBrush>().color() : get_palette().text, selected, focused));
         const QFontMetrics metrics(opt.font);
-        // Names wider than the row are elided instead of being cut at the viewport edge.
         const QString shown = metrics.elidedText(text, Qt::ElideRight, rect.width());
         painter->drawText(rect, Qt::AlignVCenter | Qt::AlignLeft, shown);
         if (!hint.isEmpty() && shown == text)
         {
-            // FontUtil.spaceAndThinSpace(): a space followed by a thin space.
             const int hint_x = rect.left() + metrics.horizontalAdvance(text);
             QFont regular = opt.font;
             regular.setWeight(QFont::Normal);
@@ -282,7 +284,6 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         const bool focused = m_edit && m_edit->hasFocus();
-        // Component.arc = 8; the focused border uses Component.focusColor (the accent) with a 2 px width.
         const QRectF rect = QRectF(this->rect()).adjusted(1, 1, -1, -1);
         painter.setBrush(pal.island_bg);
         painter.setPen(QPen(focused ? pal.accent : pal.field_border, focused ? 2.0 : 1.0));
@@ -292,7 +293,6 @@ protected:
 
 void show_diff_dialog(QWidget* parent, const QString& title, const QString& diff)
 {
-    // Unified diffs open in the side-by-side diff viewer; other text (log output) keeps the plain view below.
     if (diff.contains(QLatin1String("\n@@ ")) || diff.startsWith(QLatin1String("@@ ")))
     {
         show_unified_diff_dialog(parent, title, diff);
@@ -371,8 +371,6 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     m_stack = new QStackedWidget(this);
     root->addWidget(m_stack);
 
-    // Page 0: no repository. The reference status text: "To commit changes, Create Git repository…" and
-    // "For recent changes, see Local History…" (status.text.commit.toolwindow.*).
     auto* empty = new QWidget(m_stack);
     auto* empty_layout = new QVBoxLayout(empty);
     empty_layout->addStretch(1);
@@ -390,7 +388,6 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     for (QLabel* label : { create, history })
     {
         label->setAlignment(Qt::AlignCenter);
-        // The empty text wraps in narrow tool windows instead of widening the whole panel.
         label->setWordWrap(true);
         on_theme_changed(label,
                          [=]()
@@ -404,7 +401,6 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     m_stack->addWidget(empty);
     connect(create, &QLabel::linkActivated, m_git, &c_git_service::init);
 
-    // Page 1: toolbar + tree, splitter, commit panel.
     auto* page = new QWidget(m_stack);
     auto* page_layout = new QVBoxLayout(page);
     page_layout->setContentsMargins(0, 0, 0, 0);
@@ -426,7 +422,6 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     changes_layout->setContentsMargins(0, 0, 0, 0);
     changes_layout->setSpacing(0);
 
-    // "ChangesViewToolbar" + "ChangesViewToolbar.Shared" in the horizontal orientation of the commit tool window.
     auto* toolbar = new QHBoxLayout();
     toolbar->setContentsMargins(6, 2, 6, 2);
     toolbar->setSpacing(2);
@@ -456,12 +451,16 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     c_flat_button* refresh = add_tool(QStringLiteral("refresh"), tr("Refresh"), QStringLiteral("Ctrl+F5"));
     c_flat_button* rollback = add_tool(QStringLiteral("revert"), tr("Rollback…"), QStringLiteral("Ctrl+Alt+Z"));
     c_flat_button* diff = add_tool(QStringLiteral("diff"), tr("Show Diff"), QStringLiteral("Ctrl+D"));
+    m_rollback = rollback;
+    m_diff = diff;
     m_view_options = add_tool(QStringLiteral("show"), tr("View Options"), {});
     m_view_options->set_dropdown_corner(true);
     add_separator();
     c_flat_button* expand = add_tool(QStringLiteral("expand_all"), tr("Expand All"), QStringLiteral("Ctrl+NumPad +"));
     c_flat_button* collapse =
         add_tool(QStringLiteral("collapse_all"), tr("Collapse All"), QStringLiteral("Ctrl+NumPad -"));
+    m_expand = expand;
+    m_collapse = collapse;
     toolbar->addStretch(1);
     changes_layout->addLayout(toolbar);
     connect(refresh, &QAbstractButton::clicked, m_git, &c_git_service::refresh);
@@ -480,7 +479,6 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     changes_layout->addWidget(m_tree, 1);
     connect(expand, &QAbstractButton::clicked, m_tree, &QTreeWidget::expandAll);
     connect(collapse, &QAbstractButton::clicked, m_tree, &QTreeWidget::collapseAll);
-    // Double click runs Show Diff, like the reference default (ChangesViewManager: "show diff on double click").
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this,
             [this](QTreeWidgetItem* item)
             {
@@ -490,11 +488,9 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
                 }
             });
 
-    // Commit panel (NonModalCommitPanel): status row with the commit toolbar, message, actions.
     auto* panel = new QWidget(m_splitter);
     panel->setMinimumHeight(120);
     auto* panel_layout = new QVBoxLayout(panel);
-    // UISpec: BASE_LEFT_RIGHT_INSET = 12, message gap = 12 + 2 - 3, actions border (3, 9, 3, 12).
     panel_layout->setContentsMargins(0, 0, 0, 0);
     panel_layout->setSpacing(0);
 
@@ -538,7 +534,6 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     connect(m_amend, &QCheckBox::toggled, this,
             [this](bool on)
             {
-                // The reference loads the message of the commit to amend when the editor is empty.
                 if (on && m_message->toPlainText().isEmpty())
                 {
                     m_git->run(
@@ -555,7 +550,6 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     m_status->hide();
     panel_layout->addWidget(m_status);
 
-    // CommitActionsPanel: MigLayout "[left]0[left, fill]push[pref:pref, right]".
     auto* buttons = new QHBoxLayout();
     buttons->setContentsMargins(9, 3, 12, 6);
     buttons->setSpacing(6);
@@ -564,8 +558,6 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     m_commit->setAutoDefault(false);
     m_commit_push = new QPushButton(tr("Commit and Push…"), panel);
     m_commit_push->setAutoDefault(false);
-    // The secondary button never shrinks below its text and does not widen the panel's minimum size;
-    // resizeEvent() hides it in narrow tool windows instead.
     m_commit_push->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_commit_push->setMaximumWidth(m_commit_push->sizeHint().width());
     c_help_tooltip::install(m_commit, tr("Commit"), QStringLiteral("Ctrl+Enter"));
@@ -574,7 +566,6 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     m_options->setFixedSize(26, 26);
     c_help_tooltip::install(m_options, tr("Show Commit Options"));
     buttons->addWidget(m_commit);
-    // The push button takes free space first (up to its text width); the stretch only gets what is left.
     buttons->addWidget(m_commit_push, 1);
     buttons->addStretch(0);
     buttons->addWidget(m_options);
@@ -590,8 +581,6 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     m_splitter->setSizes({ 400, 160 });
     m_stack->addWidget(page);
 
-    // Shortcuts registered on the commit tool window, like ChangesViewManager.registerShortcuts and
-    // ChangesViewCommitPanel.registerRootComponent (DefaultCommitAction = Ctrl+Enter).
     auto add_shortcut = [this](const QString& keys, auto slot)
     {
         auto* shortcut = new QShortcut(QKeySequence(keys), this);
@@ -608,18 +597,35 @@ c_commit_view::c_commit_view(c_git_service* git, QWidget* parent) : QWidget(pare
     add_shortcut(QStringLiteral("Ctrl+M"), [this]() { show_message_history(); });
 
     connect(m_git, &c_git_service::state_changed, this, &c_commit_view::reload);
+    connect(m_tree, &QTreeWidget::currentItemChanged, this, &c_commit_view::update_action_states);
+    m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_tree, &QWidget::customContextMenuRequested, this, &c_commit_view::show_tree_menu);
     reload();
+}
+
+void c_commit_view::update_action_states()
+{
+    const bool ready = m_git->is_repository() && !m_git->is_commit_running();
+    m_commit->setEnabled(ready);
+    m_commit_push->setEnabled(ready);
+    m_amend->setEnabled(ready);
+    m_rollback->setEnabled(m_git->has_tracked_changes());
+    QTreeWidgetItem* current = m_tree->currentItem();
+    m_diff->setEnabled(current && !current->data(0, k_rel_role).toString().isEmpty());
+    const bool has_rows = m_tree->topLevelItemCount() > 0;
+    m_expand->setEnabled(has_rows);
+    m_collapse->setEnabled(has_rows);
 }
 
 void c_commit_view::reload()
 {
     m_stack->setCurrentIndex(m_git->is_repository() ? 1 : 0);
+    update_action_states();
     if (!m_git->is_repository())
     {
         return;
     }
 
-    // Preserve the inclusion (check state) and expansion across refreshes.
     QStringList unchecked;
     QStringList checked_unversioned;
     QStringList collapsed;
@@ -645,7 +651,6 @@ void c_commit_view::reload()
     QFont bold = m_tree->font();
     bold.setWeight(QFont::Bold);
 
-    // The default changelist ("Changes") is always shown, in bold; the other nodes only when not empty.
     auto* changes = new QTreeWidgetItem(m_tree);
     changes->setText(0, tr("Changes"));
     changes->setFont(0, bold);
@@ -688,7 +693,6 @@ void c_commit_view::reload()
         item->setData(0, k_rel_role, change.path);
         item->setIcon(0, c_icon_painter::file_icon(name));
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-        // Unversioned files are not included by default (the reference inclusion model).
         const bool include = untracked ? checked_unversioned.contains(change.path) : !unchecked.contains(change.path);
         item->setCheckState(0, include ? Qt::Checked : Qt::Unchecked);
         QColor palette_t::* color = &palette_t::vcs_modified;
@@ -765,11 +769,11 @@ void c_commit_view::reload()
         ignored->setExpanded(false);
     }
     set_status({});
+    update_action_states();
 }
 
 void c_commit_view::show_view_options()
 {
-    // "ChangesView.ViewOptions": Group By (Directory / Module / Repository), separator "Show", Ignored Files.
     QMenu menu(this);
     menu.addSection(tr("Group By"));
     QAction* directory = menu.addAction(tr("Directory"));
@@ -812,9 +816,9 @@ void c_commit_view::show_commit_options()
                              QStringLiteral("QFrame#commit_options { background: %1; border: 1px solid %2; }")
                                  .arg(pal.menu_bg.name(), pal.menu_border.name()));
                      });
-    popup->setMinimumWidth(300); // COMMIT_OPTIONS_POPUP_MINIMUM_SIZE.
+    popup->setMinimumWidth(300);
     auto* layout = new QVBoxLayout(popup);
-    layout->setContentsMargins(14, 10, 14, 10); // contentBorder = JBUI.Borders.empty(10, 14).
+    layout->setContentsMargins(14, 10, 14, 10);
     layout->setSpacing(4);
     auto add_title = [&](const QString& text)
     {
@@ -836,7 +840,6 @@ void c_commit_view::show_commit_options()
         return box;
     };
 
-    // Git section (git4idea GitCheckinOptions).
     add_title(tr("Git"));
     auto* author_row = new QHBoxLayout();
     author_row->addWidget(new QLabel(tr("Author:"), popup));
@@ -847,7 +850,6 @@ void c_commit_view::show_commit_options()
     QCheckBox* sign_off = add_check(tr("Sign-off commit"), m_sign_off);
     QCheckBox* hooks = add_check(tr("Run Git hooks"), m_run_hooks);
 
-    // Commit checks (VcsBundle: commit.checks.group = "{0} Checks").
     QSettings settings = commit_store();
     add_title(tr("Commit Checks"));
     QCheckBox* reformat =
@@ -857,7 +859,6 @@ void c_commit_view::show_commit_options()
     QCheckBox* analyze = add_check(tr("Analyze code"), false);
     QCheckBox* todo = add_check(tr("Check TODO"), commit_prefs::check_todo());
     QCheckBox* cleanup = add_check(tr("Cleanup"), false);
-    // Not implemented by this IDE: shown disabled so the popup keeps the reference layout.
     for (QCheckBox* box : { rearrange, optimize, analyze, cleanup })
     {
         box->setEnabled(false);
@@ -882,7 +883,6 @@ void c_commit_view::show_commit_options()
             [](bool on) { commit_store().setValue(QStringLiteral("commit/check_todo"), on); });
 
     popup->adjustSize();
-    // VcsUIUtil.showPopupAbove: the popup opens above the gear button, right-aligned.
     const QPoint anchor = m_options->mapToGlobal(QPoint(m_options->width(), 0));
     popup->move(anchor.x() - popup->width(), anchor.y() - popup->height() - 2);
     popup->show();
@@ -890,7 +890,6 @@ void c_commit_view::show_commit_options()
 
 void c_commit_view::show_message_history()
 {
-    // "Vcs.ShowMessageHistory": recent messages of this session first, then the latest commit subjects.
     m_git->run(
         { QStringLiteral("log"), QStringLiteral("-20"), QStringLiteral("--pretty=%s") },
         [this](int code, const QString& output)
@@ -928,6 +927,112 @@ void c_commit_view::set_status(const QString& text)
     m_status->setVisible(!text.isEmpty());
 }
 
+void c_commit_view::set_commit_message(const QString& message)
+{
+    m_message->setPlainText(message);
+    m_message->setFocus();
+    m_message->moveCursor(QTextCursor::End);
+}
+
+void c_commit_view::show_tree_menu(const QPoint& pos)
+{
+    if (QTreeWidgetItem* item = m_tree->itemAt(pos); item && !item->isSelected())
+    {
+        m_tree->setCurrentItem(item);
+    }
+    const QStringList files = selected_files();
+    QStringList untracked;
+    for (const git_change_t& change : m_git->changes())
+    {
+        if (change.kind == e_change_kind::untracked && files.contains(change.path))
+        {
+            untracked << change.path;
+        }
+    }
+    const QDir root(m_git->root());
+    bool any_exists = false;
+    for (const QString& file : files)
+    {
+        any_exists = any_exists || QFileInfo::exists(root.filePath(file));
+    }
+    QMenu menu(this);
+    QAction* commit =
+        menu.addAction(c_icon_painter::svg_icon(QStringLiteral("commit")), tr("Commit File…"), this,
+                       [this, files]()
+                       {
+                           for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+                           {
+                               const QString rel = (*it)->data(0, k_rel_role).toString();
+                               if ((*it)->childCount() == 0 && !rel.isEmpty())
+                               {
+                                   (*it)->setCheckState(0, files.contains(rel) ? Qt::Checked : Qt::Unchecked);
+                               }
+                           }
+                           m_message->setFocus();
+                       });
+    commit->setEnabled(!files.isEmpty());
+    QAction* rollback = menu.addAction(c_icon_painter::svg_icon(QStringLiteral("revert")), tr("Rollback…"), this,
+                                       &c_commit_view::rollback_checked);
+    rollback->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+Z")));
+    rollback->setEnabled(m_git->has_tracked_changes());
+    menu.addSeparator();
+    QAction* diff = menu.addAction(c_icon_painter::svg_icon(QStringLiteral("diff")), tr("Show Diff"), this,
+                                   &c_commit_view::show_selected_diff);
+    diff->setShortcut(QKeySequence(QStringLiteral("Ctrl+D")));
+    QTreeWidgetItem* current = m_tree->currentItem();
+    diff->setEnabled(current && !current->data(0, k_rel_role).toString().isEmpty());
+    QAction* jump = menu.addAction(tr("Jump to Source"), this, &c_commit_view::jump_to_source);
+    jump->setShortcut(QKeySequence(Qt::Key_F4));
+    jump->setEnabled(any_exists);
+    menu.addSeparator();
+    QAction* add =
+        menu.addAction(c_icon_painter::svg_icon(QStringLiteral("add")), tr("Add to VCS"), this,
+                       [this, untracked]()
+                       {
+                           m_git->run(QStringList { QStringLiteral("add"), QStringLiteral("--") } + untracked,
+                                      [this](int, const QString&) { m_git->refresh(); });
+                       });
+    add->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+A")));
+    add->setVisible(!untracked.isEmpty());
+    QAction* ignore = menu.addAction(tr("Add to .gitignore"), this,
+                                     [this, untracked]()
+                                     {
+                                         QFile file(QDir(m_git->root()).filePath(QStringLiteral(".gitignore")));
+                                         if (file.open(QIODevice::Append | QIODevice::Text))
+                                         {
+                                             for (const QString& path : untracked)
+                                             {
+                                                 file.write((QLatin1Char('/') + path + QLatin1Char('\n')).toUtf8());
+                                             }
+                                         }
+                                         m_git->refresh();
+                                     });
+    ignore->setVisible(!untracked.isEmpty());
+    QAction* remove =
+        menu.addAction(tr("Delete…"), this,
+                       [this, files]()
+                       {
+                           if (QMessageBox::question(this, tr("Delete"),
+                                                     tr("Delete %n file(s)?", nullptr,
+                                                        static_cast<int>(files.size()))) != QMessageBox::Yes)
+                           {
+                               return;
+                           }
+                           for (const QString& file : files)
+                           {
+                               QFile::remove(QDir(m_git->root()).filePath(file));
+                           }
+                           m_git->refresh();
+                       });
+    remove->setShortcut(QKeySequence(QKeySequence::Delete));
+    remove->setEnabled(any_exists);
+    menu.addSeparator();
+    QAction* refresh = menu.addAction(c_icon_painter::svg_icon(QStringLiteral("refresh")), tr("Refresh"), m_git,
+                                      &c_git_service::refresh);
+    refresh->setShortcut(QKeySequence(QStringLiteral("Ctrl+F5")));
+    menu.exec(m_tree->viewport()->mapToGlobal(pos));
+}
+
 void c_commit_view::jump_to_source()
 {
     const QStringList files = selected_files();
@@ -950,7 +1055,6 @@ void c_commit_view::show_selected_diff()
 
 void c_commit_view::rollback_checked()
 {
-    // The reference RollbackAction works on the selection; fall back to the included files.
     QStringList files = selected_files();
     if (files.isEmpty())
     {
@@ -1010,7 +1114,6 @@ void c_commit_view::do_commit(bool push)
 {
     const QStringList files = checked_files();
     const QString message = m_message->toPlainText().trimmed();
-    // VcsBundle: error.no.changes.to.commit / error.no.commit.message / error.no.changes.no.commit.message.
     if (files.isEmpty() || message.isEmpty())
     {
         set_status(files.isEmpty() && message.isEmpty() ? tr("Select files to commit and specify commit message")
@@ -1022,7 +1125,6 @@ void c_commit_view::do_commit(bool push)
         }
         return;
     }
-    // Commit options › Commit Checks › Check TODO.
     if (commit_prefs::check_todo())
     {
         QProcess diff;
@@ -1080,7 +1182,6 @@ void c_commit_view::do_commit(bool push)
 void c_commit_view::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
-    // Commit button, push button, gear and the CommitActionsPanel insets must all fit at their preferred widths.
     const int needed =
         9 + m_commit->sizeHint().width() + 6 + m_commit_push->sizeHint().width() + 6 + m_options->width() + 12;
     m_commit_push->setVisible(width() >= needed);

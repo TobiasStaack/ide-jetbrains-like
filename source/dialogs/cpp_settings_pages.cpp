@@ -94,7 +94,6 @@ QToolButton* tool(QWidget* parent, const QString& text, const QString& tip)
 /** @brief First line of "<program> --version", or empty. */
 QString version_of(const QString& program)
 {
-    // Spawning the tool on every dialog construction is noticeable; the version is read once per session.
     static QHash<QString, QString> cache;
     if (const auto it = cache.constFind(program); it != cache.constEnd())
     {
@@ -171,7 +170,6 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
     QSettings s = store();
     const QString cpp_path = tr("Languages & Frameworks") + QStringLiteral("|") + tr("C/C++") + QStringLiteral("|");
 
-    // --- Languages & Frameworks › C/C++ (reference: only the list of child links, no description) ---
     {
         QVBoxLayout* v = nullptr;
         m_cpp = make_page(v);
@@ -185,7 +183,6 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
         v->addStretch(1);
     }
 
-    // --- C/C++ › Clangd ---
     {
         QVBoxLayout* v = nullptr;
         m_clangd = make_page(v);
@@ -240,7 +237,6 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
                                                        : tr("Built-in clangd version: %1").arg(version)));
     }
 
-    // --- C/C++ › Clang-Tidy ---
     {
         QVBoxLayout* v = nullptr;
         m_clang_tidy = make_page(v);
@@ -265,7 +261,6 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
                                                            : tr("Built-in Clang-Tidy version: %1").arg(version)));
     }
 
-    // --- Build › Compilation Database / Makefile (empty states like the reference) ---
     const bool has_compdb = project_has(project_root, { QStringLiteral("compile_commands.json") }) &&
                             !QFileInfo::exists(QDir(project_root).filePath(QStringLiteral("CMakeLists.txt")));
     m_compdb = has_compdb ? empty_state_page(tr("Compilation Database project detected"),
@@ -279,7 +274,6 @@ c_cpp_settings_pages::c_cpp_settings_pages(const QString& project_root, QObject*
                                                  tr("Targets are built with make from the project directory."))
                               : empty_state_page(tr("No Makefile project detected"), {});
 
-    // --- Build › Custom Build Targets ---
     {
         m_targets = custom_targets();
         auto* page = new QWidget();

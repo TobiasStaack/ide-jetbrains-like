@@ -6,6 +6,7 @@
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "run/run_service.h"
+#include "widgets/action_state.h"
 #include "widgets/flat_button.h"
 #include "widgets/tool_window.h"
 
@@ -95,7 +96,6 @@ QString strip_parameters(const QString& name)
 
 } // namespace
 
-// --- NuGet ---------------------------------------------------------------------------------------------------
 
 c_nuget_view::c_nuget_view(c_tool_window* window) : QWidget(window)
 {
@@ -104,7 +104,6 @@ c_nuget_view::c_nuget_view(c_tool_window* window) : QWidget(window)
     v->setSpacing(0);
     m_pages = new QStackedWidget(this);
     v->addWidget(m_pages);
-    // Tabs of the reference NuGet tool window.
     window->add_tab(tr("Packages"));
     window->add_tab(tr("Sources"));
     window->add_tab(tr("Log"));
@@ -125,7 +124,6 @@ c_nuget_view::c_nuget_view(c_tool_window* window) : QWidget(window)
                 check_updates();
             });
 
-    // Packages: search row, package list on the left, details on the right.
     auto* packages = new QWidget(m_pages);
     auto* pv = new QVBoxLayout(packages);
     pv->setContentsMargins(8, 6, 8, 6);
@@ -517,7 +515,6 @@ void c_nuget_view::load_sources()
             item->setForeground(get_palette().text_disabled);
         }
     };
-    // The user configuration lists the feeds without the SDK; the SDK adds nuget.org when nothing is configured.
     QFile file(QDir::homePath() + QStringLiteral("/.nuget/NuGet/NuGet.Config"));
     if (file.open(QIODevice::ReadOnly))
     {
@@ -547,7 +544,6 @@ void c_nuget_view::load_sources()
     }
 }
 
-// --- Unit Tests ----------------------------------------------------------------------------------------------
 
 c_unit_tests_view::c_unit_tests_view(c_tool_window* window, c_run_service* runner) : QWidget(window), m_runner(runner)
 {
@@ -567,7 +563,6 @@ c_unit_tests_view::c_unit_tests_view(c_tool_window* window, c_run_service* runne
     m_tree->setFrameShape(QFrame::NoFrame);
     v->addWidget(m_tree, 1);
 
-    // Session toolbar of the reference Unit Tests tool window (left column of the session tab).
     c_flat_button* run_all = window->add_left_action(e_icon::run, tr("Run All Tests from Solution"));
     c_flat_button* run_selected = window->add_left_action(e_icon::rerun, tr("Run Selected Tests"));
     c_flat_button* stop = window->add_left_action(e_icon::stop, tr("Stop Execution"));
@@ -587,6 +582,15 @@ c_unit_tests_view::c_unit_tests_view(c_tool_window* window, c_run_service* runne
     connect(refresh, &QAbstractButton::clicked, this, &c_unit_tests_view::discover);
     connect(expand, &QAbstractButton::clicked, m_tree, &QTreeWidget::expandAll);
     connect(collapse, &QAbstractButton::clicked, m_tree, &QTreeWidget::collapseAll);
+    m_update_actions = [this, run_all, run_selected, stop]()
+    {
+        const bool running = m_session && m_session->is_running();
+        run_all->setEnabled(!running && !m_tests.isEmpty());
+        run_selected->setEnabled(!running && !m_tree->selectedItems().isEmpty());
+        stop->setEnabled(running);
+    };
+    bind_view_state(m_tree, m_update_actions);
+    bind_tree_expander(m_tree, expand, collapse);
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this,
             [this](QTreeWidgetItem* item)
             {
@@ -596,6 +600,11 @@ c_unit_tests_view::c_unit_tests_view(c_tool_window* window, c_run_service* runne
                     emit open_requested(file, item->data(0, k_line_role).toInt());
                 }
             });
+}
+
+c_unit_tests_view::~c_unit_tests_view()
+{
+    release_view_states(this);
 }
 
 void c_unit_tests_view::set_solution(const dotnet_solution_t& solution)
@@ -630,8 +639,6 @@ void c_unit_tests_view::discover()
         node->setIcon(0, c_icon_painter::svg_icon(QStringLiteral("ft_csharp")));
         node->setData(0, k_project_role, project.path);
         node->setFont(0, bold);
-        // The sources give the tree and the locations at once; "dotnet test --list-tests" then adds the
-        // data-driven and generated tests that only the test adapter knows.
         scan_sources(node, project);
         node->setExpanded(true);
         if (dotnet.isEmpty())
@@ -799,8 +806,7 @@ void c_unit_tests_view::run(const QList<QTreeWidgetItem*>& items)
                           true);
         return;
     }
-    // Selected nodes become a "FullyQualifiedName~" filter; projects without selection are skipped.
-    QHash<QString, QStringList> filters; // Project file → filter terms.
+    QHash<QString, QStringList> filters;
     QList<QTreeWidgetItem*> affected;
     for (QTreeWidgetItem* item : items.isEmpty() ? QList<QTreeWidgetItem*>() : items)
     {
@@ -875,7 +881,6 @@ void c_unit_tests_view::run(const QList<QTreeWidgetItem*>& items)
             [this]()
             {
                 parse_output(QStringLiteral("\n"));
-                // Tests the run did not report (filtered out or crashed host) fall back to "not run".
                 for (QTreeWidgetItem* test : std::as_const(m_tests))
                 {
                     if (static_cast<e_test_state>(test->data(0, k_state_role).toInt()) == e_test_state::running)
@@ -884,7 +889,9 @@ void c_unit_tests_view::run(const QList<QTreeWidgetItem*>& items)
                     }
                 }
                 update_summary();
+                m_update_actions();
             });
+    m_update_actions();
 }
 
 void c_unit_tests_view::run_project(const QString& project_file)
@@ -947,7 +954,6 @@ void c_unit_tests_view::set_state(QTreeWidgetItem* item, e_test_state state, con
 void c_unit_tests_view::update_summary()
 {
     int counts[5] = {};
-    // Group nodes take the "worst" state of their children, like the reference session tree.
     std::function<e_test_state(QTreeWidgetItem*)> fold = [&](QTreeWidgetItem* node) -> e_test_state
     {
         if (node->data(0, k_leaf_role).toBool())

@@ -64,7 +64,6 @@ void open_expanded(QLineEdit* edit, const QString& title)
     dialog.resize(560, 260);
     auto* v = new QVBoxLayout(&dialog);
     auto* text = new QPlainTextEdit(&dialog);
-    // One argument per line, like the reference' expanded editor.
     text->setPlainText(edit->text());
     v->addWidget(text);
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -112,47 +111,43 @@ QWidget* attach_macro_buttons(QLineEdit* edit, const QString& title)
     QToolButton* insert = small_button(row, QStringLiteral("+"), QObject::tr("Insert Macros"));
     QToolButton* expand = small_button(row, QStringLiteral("⤢"), QObject::tr("Expand (Shift+Enter)"));
     QObject::connect(expand, &QToolButton::clicked, edit, [edit, title]() { open_expanded(edit, title); });
-    QObject::connect(insert, &QToolButton::clicked, edit,
-                     [edit]()
-                     {
-                         QDialog dialog(edit->window());
-                         dialog.setWindowTitle(QObject::tr("Macros"));
-                         dialog.resize(560, 420);
-                         auto* v = new QVBoxLayout(&dialog);
-                         auto* list = new QListWidget(&dialog);
-                         const std::vector<macro_t> macros = provider() ? provider()() : std::vector<macro_t>();
-                         for (const macro_t& m : macros)
-                         {
-                             auto* item = new QListWidgetItem(m.name + QStringLiteral(" - ") + m.description, list);
-                             item->setData(Qt::UserRole, m.name);
-                             item->setData(Qt::UserRole + 1, m.value);
-                         }
-                         v->addWidget(list, 1);
-                         v->addWidget(new QLabel(QObject::tr("Macro preview:"), &dialog));
-                         auto* preview = new QPlainTextEdit(&dialog);
-                         preview->setReadOnly(true);
-                         preview->setMaximumHeight(70);
-                         v->addWidget(preview);
-                         QObject::connect(list, &QListWidget::currentItemChanged, preview,
-                                          [preview](QListWidgetItem* item)
-                                          {
-                                              preview->setPlainText(item ? item->data(Qt::UserRole + 1).toString()
-                                                                         : QString());
-                                          });
-                         auto* box = new QDialogButtonBox(&dialog);
-                         box->addButton(QObject::tr("Insert"), QDialogButtonBox::AcceptRole);
-                         box->addButton(QDialogButtonBox::Cancel);
-                         QObject::connect(box, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-                         QObject::connect(box, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-                         QObject::connect(list, &QListWidget::itemDoubleClicked, &dialog, &QDialog::accept);
-                         v->addWidget(box);
-                         list->setCurrentRow(0);
-                         if (dialog.exec() == QDialog::Accepted && list->currentItem())
-                         {
-                             edit->insert(QLatin1Char('$') + list->currentItem()->data(Qt::UserRole).toString() +
-                                          QLatin1Char('$'));
-                         }
-                     });
+    QObject::connect(
+        insert, &QToolButton::clicked, edit,
+        [edit]()
+        {
+            QDialog dialog(edit->window());
+            dialog.setWindowTitle(QObject::tr("Macros"));
+            dialog.resize(560, 420);
+            auto* v = new QVBoxLayout(&dialog);
+            auto* list = new QListWidget(&dialog);
+            const std::vector<macro_t> macros = provider() ? provider()() : std::vector<macro_t>();
+            for (const macro_t& m : macros)
+            {
+                auto* item = new QListWidgetItem(m.name + QStringLiteral(" - ") + m.description, list);
+                item->setData(Qt::UserRole, m.name);
+                item->setData(Qt::UserRole + 1, m.value);
+            }
+            v->addWidget(list, 1);
+            v->addWidget(new QLabel(QObject::tr("Macro preview:"), &dialog));
+            auto* preview = new QPlainTextEdit(&dialog);
+            preview->setReadOnly(true);
+            preview->setMaximumHeight(70);
+            v->addWidget(preview);
+            QObject::connect(list, &QListWidget::currentItemChanged, preview, [preview](QListWidgetItem* item)
+                             { preview->setPlainText(item ? item->data(Qt::UserRole + 1).toString() : QString()); });
+            auto* box = new QDialogButtonBox(&dialog);
+            box->addButton(QObject::tr("Insert"), QDialogButtonBox::AcceptRole);
+            box->addButton(QDialogButtonBox::Cancel);
+            QObject::connect(box, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+            QObject::connect(box, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            QObject::connect(list, &QListWidget::itemDoubleClicked, &dialog, &QDialog::accept);
+            v->addWidget(box);
+            list->setCurrentRow(0);
+            if (dialog.exec() == QDialog::Accepted && list->currentItem())
+            {
+                edit->insert(QLatin1Char('$') + list->currentItem()->data(Qt::UserRole).toString() + QLatin1Char('$'));
+            }
+        });
     return row_with(edit, { insert, expand }, row);
 }
 
@@ -172,7 +167,6 @@ QWidget* attach_environment_button(QLineEdit* edit)
     return row_with(edit, { open }, row);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 
 c_environment_dialog::c_environment_dialog(const QString& text, QWidget* parent) : QDialog(parent)
 {

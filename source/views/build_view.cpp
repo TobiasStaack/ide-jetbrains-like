@@ -132,12 +132,10 @@ public:
 
 bool parse_build_diagnostic(const QString& line, build_message_t& message)
 {
-    // gcc / clang: "file:line:col: error: text" (column optional), MSVC: "file(line[,col]): error C1234: text".
     static const QRegularExpression gcc(
         QStringLiteral(R"(^(.+?):(\d+):(?:(\d+):)?\s*(fatal error|error|warning)\s*:\s*(.*)$)"));
     static const QRegularExpression msvc(
         QStringLiteral(R"(^\s*(.+?)\((\d+)(?:,(\d+))?\)\s*:\s*(fatal error|error|warning)\s+([A-Z]+\d+)\s*:\s*(.*)$)"));
-    // Linker and driver messages without a source location.
     static const QRegularExpression tool(QStringLiteral(
         R"(^(?:\S*(?:ld|ld\.lld|ld\.gold|collect2|clang|gcc|g\+\+|c\+\+|cc|LINK)(?:\.exe)?):\s*(fatal error|error|warning)\s*:?\s*(.*)$)"));
     static const QRegularExpression undefined(
@@ -188,7 +186,6 @@ c_build_view::c_build_view(bool sync, QWidget* parent) : QWidget(parent), m_sync
     m_stack = new QStackedWidget(this);
     layout->addWidget(m_stack);
 
-    // The reference empty state of the Build tool window content.
     m_empty = new QLabel(sync ? tr("Nothing to show") : tr("Nothing to show"), m_stack);
     m_empty->setAlignment(Qt::AlignCenter);
     m_stack->addWidget(m_empty);
@@ -259,7 +256,6 @@ void c_build_view::attach(c_run_session* session)
     connect(session, &c_run_session::started, this,
             [this, session]()
             {
-                // A rerun of the same session starts over.
                 if (!m_running)
                 {
                     start(session->title());
@@ -329,7 +325,6 @@ void c_build_view::finish(bool success)
         }
     }
     update_root();
-    // The reference selects the first error after a failed build.
     if (!m_success)
     {
         m_tree->expandAll();
@@ -416,7 +411,6 @@ void c_build_view::apply_filters()
             (*it)->setHidden(!m_show_successful);
         }
     }
-    // File nodes that only hold warnings disappear with them.
     for (QTreeWidgetItem* file : std::as_const(m_files))
     {
         bool visible = false;
@@ -440,7 +434,6 @@ QIcon c_build_view::status_icon() const
 
 void c_build_view::handle_line(const QString& line)
 {
-    // The build directory resolves relative paths of make / ninja output.
     static const QRegularExpression build_dir(QStringLiteral(R"((?:--build|-B)\s+(\S+))"));
     static const QRegularExpression make_dir(QStringLiteral(R"(make(?:\[\d+\])?: Entering directory '(.+)')"));
     if (const QRegularExpressionMatch m = build_dir.match(line); m.hasMatch() && m_build_dir.isEmpty())
@@ -458,7 +451,6 @@ void c_build_view::handle_line(const QString& line)
         add_message(message);
         return;
     }
-    // Notes, source excerpts and caret lines belong to the previous diagnostic.
     static const QRegularExpression note(QStringLiteral(R"(^(.+?):(\d+):(?:(\d+):)?\s*note:)"));
     if (m_last_message &&
         (note.match(line).hasMatch() || line.startsWith(QLatin1Char(' ')) || line.startsWith(QLatin1Char('\t'))))
@@ -469,7 +461,6 @@ void c_build_view::handle_line(const QString& line)
     }
     m_last_message = nullptr;
 
-    // Compile and link steps of make and ninja, grouped by target ("CMakeFiles/<target>.dir/...").
     static const QRegularExpression step(
         QStringLiteral(R"(^\[\s*(\d+)(?:%|/\d+)\]\s+((?:Building|Linking|Generating|Automatic|Running)\b.*)$)"));
     static const QRegularExpression target_dir(QStringLiteral(R"(CMakeFiles/([^/\s]+)\.dir/)"));
@@ -495,7 +486,6 @@ void c_build_view::handle_line(const QString& line)
         QTreeWidgetItem* parent = target.isEmpty() ? m_root : target_node(target);
         auto* item = new QTreeWidgetItem(parent);
         QString shown = text;
-        // "Building CXX object CMakeFiles/app.dir/src/main.cpp.o" reads as "Building CXX object src/main.cpp.o".
         shown.replace(target_dir, QString());
         item->setText(0, shown);
         item->setIcon(0, c_icon_painter::svg_icon(QStringLiteral("success")));
@@ -590,7 +580,6 @@ void c_build_view::update_root()
     }
     else
     {
-        // The reference build.event.message.0.at.1 / build.event.message.with texts.
         text = m_success ? tr("%1: finished At %2").arg(m_title, time) : tr("%1: failed At %2").arg(m_title, time);
         QStringList counts;
         if (m_errors > 0)
@@ -629,7 +618,6 @@ void c_build_view::show_node(QTreeWidgetItem* item)
     QString text = item->data(0, k_detail_role).toString();
     if (text.isEmpty())
     {
-        // File and target nodes show the output of their children.
         QStringList parts;
         for (int i = 0; i < item->childCount(); ++i)
         {
@@ -703,7 +691,6 @@ void c_build_history::set_base_directory(const QString& directory)
 
 c_build_view* c_build_history::new_run()
 {
-    // The reference replaces the finished, unpinned content; running and pinned runs stay.
     for (int i = static_cast<int>(m_runs.size()) - 1; i >= 0; --i)
     {
         c_build_view* view = m_runs[i];
@@ -763,7 +750,6 @@ void c_build_history::clear()
     }
     m_runs.clear();
     m_pinned.clear();
-    // One empty view shows the empty state.
     auto* view = new c_build_view(m_sync, m_pages);
     view->set_base_directory(m_base);
     m_pages->addWidget(view);
@@ -787,7 +773,6 @@ void c_build_history::set_filters(bool warnings, bool successful)
 
 void c_build_history::update_list()
 {
-    // Drop the placeholder view of the empty state once a real run exists.
     if (m_runs.size() > 1 && m_runs.first()->summary().isEmpty() && !m_runs.first()->is_running())
     {
         m_runs.takeFirst()->deleteLater();

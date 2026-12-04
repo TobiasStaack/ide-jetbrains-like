@@ -40,7 +40,6 @@ QString npm_script_at(const QTextDocument* document, int block_number)
     {
         return {};
     }
-    // Walks the document up to the line, tracking the JSON nesting and whether the "scripts" object is open.
     int depth = 0;
     int scripts_depth = -1;
     QString pending_key;
@@ -174,7 +173,6 @@ QString web_tooling::package_directory(const QString& path)
 
 QString web_tooling::package_manager(const QString& directory)
 {
-    // Lock files may sit in a workspace root above the package.
     QDir dir(directory);
     do
     {
@@ -243,7 +241,6 @@ QString web_tooling::test_arguments(const QString& runner, const QString& file, 
     args += shell_quote(file);
     if (!test_name.isEmpty())
     {
-        // Both runners treat -t as a regular expression over the full test name.
         static const QRegularExpression special(QStringLiteral(R"(([.*+?^${}()|[\]\\]))"));
         QString pattern = test_name;
         pattern.replace(special, QStringLiteral("\\\\1"));
@@ -268,7 +265,6 @@ run_configuration_t web_tooling::configuration_for(const QString& path, const we
     run_configuration_t c;
     if (marker.kind == e_web_marker::npm_script)
     {
-        // The reference names npm script configurations after the script.
         c = run_configuration_t::create(e_config_type::npm, marker.name);
         c.extra = marker.name;
     }
@@ -286,8 +282,6 @@ run_configuration_t web_tooling::configuration_for(const QString& path, const we
                                             : QFileInfo(path).fileName());
         c.mode = QStringLiteral("exec");
         c.arguments = test_arguments(runner, file, marker.name);
-        // An installed runner is started directly with Node.js, like the reference does, so that no package
-        // manager lookup (which may contact the registry) is involved.
         const QString local = QDir(directory).filePath(QStringLiteral("node_modules/.bin/") + runner);
         if (QFileInfo::exists(local))
         {

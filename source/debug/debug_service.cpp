@@ -41,9 +41,6 @@ debug_variable_t to_variable(const QJsonObject& object, const QString& name = QS
 
 } // namespace
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_debug_session
-// ---------------------------------------------------------------------------------------------------------------
 
 c_debug_session::c_debug_session(const debug_launch_t& launch, const debug_adapter_t& adapter, QObject* parent)
     : QObject(parent), m_launch(launch), m_adapter(adapter)
@@ -127,7 +124,20 @@ void c_debug_session::start()
                     args.insert(QStringLiteral("env"), env);
                 }
             }
-            m_client->request(QStringLiteral("launch"), args,
+            const bool attach = m_launch.pid > 0 || !m_launch.core_file.isEmpty();
+            if (attach)
+            {
+                args = QJsonObject { { QStringLiteral("program"), m_launch.program } };
+                if (m_launch.pid > 0)
+                {
+                    args.insert(QStringLiteral("pid"), m_launch.pid);
+                }
+                else
+                {
+                    args.insert(QStringLiteral("coreFile"), m_launch.core_file);
+                }
+            }
+            m_client->request(attach ? QStringLiteral("attach") : QStringLiteral("launch"), args,
                               [this](bool launched, const QJsonObject& result)
                               {
                                   if (!launched)
@@ -167,8 +177,6 @@ void c_debug_session::on_event(const QString& event, const QJsonObject& body)
     {
         const QString category = body.value(QStringLiteral("category")).toString();
         const QString text = body.value(QStringLiteral("output")).toString();
-        // gdb reports its own messages as "stdout" too, but marks them with a leading symbol; program output is
-        // everything else on stdout / stderr.
         if (category == QLatin1String("console") || category == QLatin1String("important") ||
             category == QLatin1String("telemetry"))
         {
@@ -265,7 +273,7 @@ void c_debug_session::stop()
         return;
     }
     QPointer<c_dap_client> client = m_client;
-    m_client->request(QStringLiteral("disconnect"), { { QStringLiteral("terminateDebuggee"), true } },
+    m_client->request(QStringLiteral("disconnect"), { { QStringLiteral("terminateDebuggee"), m_launch.pid <= 0 } },
                       [client](bool, const QJsonObject&)
                       {
                           if (client)
@@ -273,7 +281,6 @@ void c_debug_session::stop()
                               client->kill();
                           }
                       });
-    // Some adapters never answer once the debuggee is gone.
     QTimer::singleShot(1500, this,
                        [this, client]()
                        {
@@ -325,7 +332,6 @@ void c_debug_session::step_into()
 
 void c_debug_session::force_step_into()
 {
-    // The adapters have no "force" flavour; instruction granularity enters functions without line information.
     step(QStringLiteral("stepIn"), { { QStringLiteral("granularity"), QStringLiteral("instruction") } });
 }
 
@@ -376,7 +382,6 @@ void c_debug_session::select_thread(int id)
                               }
                           }
                           emit frames_changed();
-                          // The reference selects the topmost frame that has sources.
                           int index = 0;
                           for (int i = 0; i < m_frames.size(); ++i)
                           {
@@ -529,9 +534,6 @@ const QList<QPair<QString, int>>& c_debug_session::scopes() const
     return m_scopes;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_debug_service
-// ---------------------------------------------------------------------------------------------------------------
 
 c_debug_service::c_debug_service(QObject* parent) : QObject(parent) {}
 
@@ -673,7 +675,6 @@ bool c_debug_service::find_adapter(const QString& language, debug_adapter_t& ada
         return false;
     }
 
-    // Native code: GDB 14+ speaks DAP itself, otherwise LLDB's DAP server.
     static int gdb_major = -1;
     const QString gdb = QStandardPaths::findExecutable(QStringLiteral("gdb"));
     if (!gdb.isEmpty() && gdb_major < 0)
@@ -708,7 +709,6 @@ bool c_debug_service::find_adapter(const QString& language, debug_adapter_t& ada
 
 c_debug_session* c_debug_service::start_session(const debug_launch_t& launch, const debug_adapter_t& adapter)
 {
-    // Like the run sessions, a session with the same title is reused (Rerun).
     for (c_debug_session* existing : std::as_const(m_sessions))
     {
         if (existing->launch().name == launch.name && existing->state() == e_debug_state::terminated)
@@ -820,7 +820,6 @@ void c_debug_service::update_inline_values()
     emit execution_point_changed();
     QPointer<c_debug_session> session = m_current;
     const int frame = session->current_frame();
-    // Arguments and locals (not registers or globals) are collected one scope after another.
     QList<int> references;
     for (const QPair<QString, int>& scope : session->scopes())
     {
@@ -844,9 +843,6 @@ void c_debug_service::update_inline_values()
             return;
         }
         const QStringList lines = QTextStream(&source).readAll().split(QLatin1Char('\n'));
-        // Walk up from the execution line to the start of the function (a line starting in column 0
-        // with something that is not a brace or a preprocessor line), like the reference limits
-        // values to the visible scope.
         int first = line;
         while (first > 1)
         {
@@ -889,7 +885,7 @@ void c_debug_service::update_inline_values()
         if (index >= references.size())
         {
             apply(*collected);
-            *fetch = nullptr; // Breaks the self-reference.
+            *fetch = nullptr;
             return;
         }
         session->variables(references[index],

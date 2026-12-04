@@ -403,7 +403,6 @@ void c_project_structure_dialog::refill_sdk_combo()
                        jdk.home);
     }
     const int index = m_sdk->findData(current);
-    // Without a stored choice the first detected JDK is the project SDK, as in the reference.
     m_sdk->setCurrentIndex(current.isEmpty() ? qMin(1, m_sdk->count() - 1) : qMax(0, index));
 }
 
@@ -613,7 +612,6 @@ QWidget* c_project_structure_dialog::create_sdks_page()
                 home->setText(item->data(Qt::UserRole).toString());
                 version->setText(item->data(Qt::UserRole + 1).toString());
                 vendor->setText(item->data(Qt::UserRole + 2).toString());
-                // A modular JDK exposes its platform modules as jmods (or in lib/modules).
                 const QDir jmods(item->data(Qt::UserRole).toString() + QStringLiteral("/jmods"));
                 for (const QFileInfo& module : jmods.entryInfoList({ QStringLiteral("*.jmod") }, QDir::Files))
                 {

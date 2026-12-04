@@ -76,7 +76,6 @@ QString identifier(const QString& name)
  */
 QString default_location()
 {
-    // Settings › System Settings › Default project directory.
     const QString configured = ide_option(QStringLiteral("system/default_project_dir")).toString();
     if (!configured.isEmpty() && QFileInfo(configured).isDir())
     {
@@ -173,7 +172,6 @@ bool c_new_project_dialog::create_project(const QString& directory, const QStrin
     switch (kind)
     {
     case e_project_template::cpp_cmake:
-        // Same files the reference "C++ Executable" template writes.
         ok &= write_file(directory, QStringLiteral("CMakeLists.txt"),
                          QStringLiteral("cmake_minimum_required(VERSION 3.20)\nproject(%1)\n\n"
                                         "set(CMAKE_CXX_STANDARD %2)\n\nadd_executable(%1 main.cpp)\n")
@@ -335,7 +333,6 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
                      });
 
     auto* root = new QHBoxLayout(this);
-    // Left: template list with group headers, as in the reference.
     m_templates = new QListWidget(this);
     m_templates->setFixedWidth(240);
     m_templates->setFrameShape(QFrame::NoFrame);
@@ -377,7 +374,6 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
     m_templates->setCurrentRow(1);
     root->addWidget(m_templates);
 
-    // Right: Location / Language standard / Library type / onboarding tips.
     auto* right = new QVBoxLayout();
     auto* grid = new QGridLayout();
     grid->setVerticalSpacing(12);
@@ -385,7 +381,6 @@ c_new_project_dialog::c_new_project_dialog(QWidget* parent) : QDialog(parent)
     m_name = new QLineEdit(this);
     m_name->hide();
     m_location = new QLineEdit(unique_project_path(default_location()), this);
-    // The reference browse extension: a folder icon button instead of an emoji push button.
     auto* browse = new c_flat_button(e_icon::folder, {}, e_button_style::ghost, this);
     browse->setFixedSize(28, 28);
     auto* location_row = new QHBoxLayout();
@@ -488,7 +483,6 @@ void c_new_project_dialog::update_options()
     m_standard_row->setVisible(cpp || c);
     m_library_row->setVisible(library);
     m_tips->setVisible(executable);
-    // The labels sit in the grid next to the rows; hide them together.
     for (QLabel* label : findChildren<QLabel*>())
     {
         if (label->text() == tr("Language standard:"))
@@ -581,7 +575,6 @@ c_clone_dialog::c_clone_dialog(QWidget* parent) : QDialog(parent)
     buttons->addWidget(cancel);
     root->addLayout(buttons);
 
-    // Typing a URL suggests "<location>/<repo name>".
     connect(m_url, &QLineEdit::textEdited, this,
             [this](const QString& url)
             {

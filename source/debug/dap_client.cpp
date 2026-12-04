@@ -92,7 +92,6 @@ void c_dap_client::parse()
         }
         if (length < 0)
         {
-            // Not a header: drop it to resynchronise.
             m_buffer.remove(0, header_end + 4);
             continue;
         }

@@ -299,7 +299,6 @@ std::vector<symbol_rule_t> rules_for(e_language language)
 QString compact_parameters(const QString& text)
 {
     QString result = text.simplified();
-    // Unbalanced captures (multi-line declarations) are closed like the reference "(...)" presentation.
     if (result.count(QLatin1Char('(')) > result.count(QLatin1Char(')')))
     {
         result += QLatin1Char(')');
@@ -383,18 +382,16 @@ public:
                 const int width = fm.horizontalAdvance(name.mid(at, search.size()));
                 painter->setRenderHint(QPainter::Antialiasing);
                 painter->setPen(Qt::NoPen);
-                painter->setBrush(get_palette().search_match_bg); // SearchMatch.startBackground.
+                painter->setBrush(get_palette().search_match_bg);
                 painter->drawRoundedRect(QRectF(left, r.top() + 3, width, r.height() - 6), 3, 3);
             }
         }
-        // drawRow() paints the selection bar itself and clears State_Selected, so ask the view.
         const auto* tree = qobject_cast<const QTreeView*>(option.widget);
         const bool selected =
             tree ? tree->selectionModel()->isSelected(index) : (option.state & QStyle::State_Selected) != 0;
         const bool focused = tree ? tree->hasFocus() : view_has_focus(option.widget);
         painter->setPen(row_text_color(get_palette().text, selected, focused));
         const QRect text_rect(x, r.top(), r.right() - x, r.height());
-        // A name wider than the row is elided like the detail instead of being cut mid-glyph.
         const QString shown_name = fm.elidedText(name, Qt::ElideRight, qMax(0, text_rect.width()));
         painter->drawText(text_rect, Qt::AlignVCenter | Qt::AlignLeft, shown_name);
         if (!search.isEmpty())
@@ -402,7 +399,6 @@ public:
             const int at = name.indexOf(search, 0, Qt::CaseInsensitive);
             if (at >= 0)
             {
-                // Matched fragments are drawn in black on the match background, as in the reference.
                 painter->setPen(Qt::black);
                 painter->drawText(QRect(x + fm.horizontalAdvance(name.left(at)), r.top(), r.width(), r.height()),
                                   Qt::AlignVCenter | Qt::AlignLeft, name.mid(at, search.size()));
@@ -411,7 +407,6 @@ public:
         const QString detail = index.data(k_detail_role).toString();
         if (!detail.isEmpty() && shown_name == name)
         {
-            // The detail follows the name directly when it is a parameter list or a ": type" suffix.
             const bool attached = detail.startsWith(QLatin1Char('(')) || detail.startsWith(QLatin1Char(':'));
             const int detail_x =
                 x + fm.horizontalAdvance(name) + (attached ? 0 : fm.horizontalAdvance(QLatin1Char(' ')));
@@ -448,13 +443,12 @@ private:
 c_structure_view::c_structure_view(QWidget* parent) : QTreeWidget(parent)
 {
     setHeaderHidden(true);
-    setRootIsDecorated(true); // The reference tree shows root handles.
+    setRootIsDecorated(true);
     setFrameShape(QFrame::NoFrame);
     setIndentation(19);
     setUniformRowHeights(true);
     setMouseTracking(true);
     setExpandsOnDoubleClick(false);
-    // Tree.border insets of the Islands theme; the selection is painted by drawRow() as one rounded bar.
     setStyleSheet(QStringLiteral("QTreeView { padding: 4px 0px 0px 12px; }"
                                  "QTreeView::item:selected, QTreeView::item:hover, QTreeView::branch:selected,"
                                  " QTreeView::branch:hover { background: transparent; }"));
@@ -478,9 +472,7 @@ c_structure_view::c_structure_view(QWidget* parent) : QTreeWidget(parent)
     m_caret_timer->setInterval(150);
     connect(m_caret_timer, &QTimer::timeout, this, &c_structure_view::select_caret_element);
 
-    // Double click and Enter open the element and focus the editor (EditSource).
     connect(this, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) { navigate(item, true); });
-    // "Navigate with Single Click" scrolls the editor to a selected element without taking the focus.
     connect(this, &QTreeWidget::currentItemChanged, this,
             [this](QTreeWidgetItem* current)
             {
@@ -540,7 +532,6 @@ void c_structure_view::set_editor(c_code_editor* editor)
                     m_editor = nullptr;
                     set_symbols({});
                 });
-        // Show the parsed outline at once; the language server answer replaces it.
         set_symbols(parse_fallback());
     }
     else
@@ -596,7 +587,6 @@ std::vector<structure_symbol_t> c_structure_view::parse_lsp(const QJsonArray& re
         symbol.name = object.value(QLatin1String("name")).toString();
         symbol.detail = object.value(QLatin1String("detail")).toString().simplified();
         symbol.kind = object.value(QLatin1String("kind")).toInt();
-        // DocumentSymbol carries range + selectionRange, SymbolInformation a location.
         const QJsonObject range =
             object.contains(QLatin1String("range"))
                 ? object.value(QLatin1String("range")).toObject()
@@ -622,7 +612,6 @@ std::vector<structure_symbol_t> c_structure_view::parse_lsp(const QJsonArray& re
     {
         return symbols;
     }
-    // SymbolInformation[] is flat: nest every symbol into the innermost earlier symbol whose range contains it.
     std::sort(symbols.begin(), symbols.end(), [](const structure_symbol_t& a, const structure_symbol_t& b)
               { return a.start_line != b.start_line ? a.start_line < b.start_line : a.end_line > b.end_line; });
     std::vector<structure_symbol_t> roots;
@@ -660,7 +649,6 @@ std::vector<structure_symbol_t> c_structure_view::parse_fallback() const
     const e_language language = c_syntax_highlighter::detect_language(m_editor->file_path());
     if (m_editor->file_path().endsWith(QLatin1String(".java")))
     {
-        // Java has a syntax-only outline with fields, constructors, signatures and visibility.
         return java_outline(m_editor->toPlainText());
     }
     const std::vector<symbol_rule_t> rules = rules_for(language);
@@ -669,7 +657,6 @@ std::vector<structure_symbol_t> c_structure_view::parse_fallback() const
                                       QStringLiteral("switch"), QStringLiteral("return"), QStringLiteral("catch"),
                                       QStringLiteral("sizeof"), QStringLiteral("new"),    QStringLiteral("else") };
 
-    // Nesting follows the indentation; a stack holds the open parents with their indentation.
     struct open_t
     {
         std::vector<structure_symbol_t>* level; ///< Children list of the parent.
@@ -686,8 +673,6 @@ std::vector<structure_symbol_t> c_structure_view::parse_fallback() const
         }
     };
 
-    // Brace depth outside string literals; statements inside a function body are never elements, so the parser
-    // skips lines while the depth is above the depth at which the last function was declared.
     static const QRegularExpression literal(QStringLiteral(R"("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')"));
     const bool braces = language == e_language::cpp || language == e_language::java || language == e_language::csharp ||
                         language == e_language::javascript || language == e_language::go ||
@@ -735,21 +720,19 @@ std::vector<structure_symbol_t> c_structure_view::parse_fallback() const
         {
             if (depth_before > function_depth)
             {
-                // Inside the body of the last function; it ends when the depth drops back.
                 if (depth <= function_depth)
                 {
                     function_depth = -1;
                 }
                 continue;
             }
-            // Still in the signature (initializer list, trailing return) or at the "{" that opens the body.
             if (depth == function_depth && trimmed.endsWith(QLatin1Char(';')))
             {
-                function_depth = -1; // A declaration without a body.
+                function_depth = -1;
             }
             else if (depth == function_depth && trimmed.contains(QLatin1Char('{')))
             {
-                function_depth = -1; // A body opened and closed on this line.
+                function_depth = -1;
             }
             continue;
         }
@@ -772,7 +755,7 @@ std::vector<structure_symbol_t> c_structure_view::parse_fallback() const
             }
             if (language == e_language::markdown)
             {
-                indent = match.captured(0).indexOf(QLatin1Char(' ')); // Heading level.
+                indent = match.captured(0).indexOf(QLatin1Char(' '));
             }
             close_until(indent, i);
             structure_symbol_t symbol;
@@ -786,7 +769,6 @@ std::vector<structure_symbol_t> c_structure_view::parse_fallback() const
             {
                 symbol.detail = compact_parameters(match.captured(2));
             }
-            // Members of a class are methods; free functions stay functions.
             if (!stack.empty() && symbol.kind == k_kind_function)
             {
                 const structure_symbol_t& parent = (*stack.back().level)[stack.back().index];
@@ -809,7 +791,6 @@ std::vector<structure_symbol_t> c_structure_view::parse_fallback() const
             const int kind = level->back().kind;
             if ((kind == k_kind_function || kind == k_kind_method || kind == k_kind_constructor) && braces)
             {
-                // A body opened (and maybe closed) on the signature line is tracked like one on the next line.
                 const bool closed = trimmed.endsWith(QLatin1Char(';')) || trimmed.contains(QLatin1Char('{'));
                 function_depth = depth > depth_before ? depth_before : (closed ? -1 : depth_before);
             }
@@ -821,7 +802,6 @@ std::vector<structure_symbol_t> c_structure_view::parse_fallback() const
             break;
         }
     }
-    // A parsed element ends before the next element of its level (the caret lookup needs closed ranges).
     std::function<void(std::vector<structure_symbol_t>&, int)> close_ranges =
         [&close_ranges](std::vector<structure_symbol_t>& level, int parent_end)
     {
@@ -875,7 +855,6 @@ void c_structure_view::resolve_visibility(std::vector<structure_symbol_t>& symbo
                 const QString declaration = lines.at(symbol.line).left(symbol.column);
                 if (language == e_language::cpp)
                 {
-                    // Members of a class get the visibility of the nearest access label above them.
                     if (parent && is_class_like(parent->kind) && parent->kind != k_kind_enum)
                     {
                         const QString head = parent->line < lines.size() ? lines.at(parent->line) : QString();
@@ -906,7 +885,6 @@ void c_structure_view::resolve_visibility(std::vector<structure_symbol_t>& symbo
                     }
                     else if (symbol.kind != k_kind_enum_member)
                     {
-                        // Java defaults to package-private; C# members to private, C# types to internal.
                         symbol.visibility = language == e_language::java ? e_member_visibility::package_access
                                             : is_class_like(symbol.kind) ? e_member_visibility::package_access
                                                                          : e_member_visibility::private_access;
@@ -951,7 +929,6 @@ void c_structure_view::populate()
         std::vector<const structure_symbol_t*> shown;
         for (const structure_symbol_t& symbol : level)
         {
-            // Show › Fields (the reference FieldsFilter hides fields and enum constants; variables only in types).
             const bool field = symbol.kind == k_kind_field || symbol.kind == k_kind_enum_member ||
                                ((symbol.kind == k_kind_variable || symbol.kind == k_kind_constant) && parent &&
                                 is_class_like(parent->kind));
@@ -959,7 +936,6 @@ void c_structure_view::populate()
             {
                 continue;
             }
-            // Show › Non-public (PublicElementsFilter).
             if (!m_show_non_public && symbol.visibility != e_member_visibility::unknown &&
                 symbol.visibility != e_member_visibility::public_access)
             {
@@ -967,7 +943,6 @@ void c_structure_view::populate()
             }
             shown.push_back(&symbol);
         }
-        // The reference chains the active sorters in their declaration order: kind, visibility, alphabetical.
         std::stable_sort(shown.begin(), shown.end(),
                          [this](const structure_symbol_t* a, const structure_symbol_t* b)
                          {
@@ -1045,7 +1020,6 @@ void c_structure_view::select_caret_element()
     int line = 0;
     int column = 0;
     m_editor->caret_position(line, column);
-    // The innermost element whose range contains the caret line.
     QTreeWidgetItem* best = nullptr;
     std::function<void(QTreeWidgetItem*)> visit = [&](QTreeWidgetItem* item)
     {
@@ -1091,8 +1065,6 @@ void c_structure_view::store(const QString& key, bool value)
 
 void c_structure_view::fill_view_options(QMenu* menu)
 {
-    // The reference getViewActions(): "Sort", "Show" and "Group" sections, each sorted by name. Java-only actions
-    // (By Visibility, Non-public) are offered for languages with visibility.
     auto add_toggle = [menu](const QString& text, bool checked)
     {
         QAction* action = menu->addAction(text);
@@ -1142,11 +1114,12 @@ void c_structure_view::fill_view_options(QMenu* menu)
 
 void c_structure_view::fill_options(QMenu* menu)
 {
-    // The reference getDotsActions(): Expand All, Collapse All, then the two autoscroll toggles.
-    connect(menu->addAction(tr("Expand All") + QStringLiteral("\tCtrl+NumPad +")), &QAction::triggered, this,
-            &c_structure_view::expand_all_nodes);
-    connect(menu->addAction(tr("Collapse All") + QStringLiteral("\tCtrl+NumPad -")), &QAction::triggered, this,
-            &c_structure_view::collapse_all_nodes);
+    QAction* expand = menu->addAction(tr("Expand All") + QStringLiteral("\tCtrl+NumPad +"));
+    QAction* collapse = menu->addAction(tr("Collapse All") + QStringLiteral("\tCtrl+NumPad -"));
+    expand->setEnabled(m_editor != nullptr);
+    collapse->setEnabled(m_editor != nullptr);
+    connect(expand, &QAction::triggered, this, &c_structure_view::expand_all_nodes);
+    connect(collapse, &QAction::triggered, this, &c_structure_view::collapse_all_nodes);
     menu->addSeparator();
     QAction* to_source = menu->addAction(tr("Navigate with Single Click"));
     to_source->setCheckable(true);
@@ -1180,8 +1153,6 @@ void c_structure_view::paintEvent(QPaintEvent* event)
     QPainter painter(viewport());
     if (topLevelItemCount() == 0)
     {
-        // "No structure" without a structure-capable editor (StructureViewWrapperImpl), otherwise the tree's own
-        // status text "Structure is empty".
         const bool supported =
             m_editor && !rules_for(c_syntax_highlighter::detect_language(m_editor->file_path())).empty();
         painter.setPen(get_palette().text_muted);
@@ -1192,7 +1163,6 @@ void c_structure_view::paintEvent(QPaintEvent* event)
     {
         return;
     }
-    // Speed search field at the top of the tree: search icon, the typed text, red when nothing matches.
     bool found = false;
     for (QTreeWidgetItemIterator it(this); *it && !found; ++it)
     {
@@ -1215,8 +1185,6 @@ void c_structure_view::drawRow(QPainter* painter, const QStyleOptionViewItem& op
     const bool selected = selectionModel()->isSelected(index);
     if (selected || index == m_hover)
     {
-        // selection-bg-active (#2A4371) with focus, selection-bg-inactive (#33353B) without, Tree.hoverBackground on
-        // hover; one rounded bar ending before the overlay scrollbar column like the Project tree.
         const QColor color = selected ? (hasFocus() ? get_palette().selection : get_palette().selection_idle)
                                       : (hasFocus() ? get_palette().row_hover : get_palette().row_hover_idle);
         const QRect bar(viewport()->rect().left() + 2, option.rect.top(), viewport()->width() - 13,
@@ -1276,7 +1244,7 @@ void c_structure_view::keyPressEvent(QKeyEvent* event)
 {
     if (event->key() == Qt::Key_F4 && event->modifiers() == Qt::NoModifier)
     {
-        navigate(currentItem(), true); // EditSource.
+        navigate(currentItem(), true);
         return;
     }
     if (!m_speed_search.isEmpty())
@@ -1359,8 +1327,6 @@ void c_structure_view::contextMenuEvent(QContextMenuEvent* event)
         return;
     }
     setCurrentItem(item);
-    // The reference "StructureViewPopupMenu": EditSource, FindUsages, RenameElement, Refactor, CutCopyPaste, ...
-    // Entries without an implementation here (Refactor submenu, Cut, Paste, VCS, Compare) are left out.
     QMenu menu(this);
     connect(menu.addAction(tr("Jump to Source") + QStringLiteral("\tF4")), &QAction::triggered, this,
             [this, item]() { navigate(item, true); });

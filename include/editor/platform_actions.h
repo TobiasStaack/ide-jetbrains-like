@@ -79,6 +79,30 @@ public:
     bool handle(const QString& id);
 
     /**
+     * @brief Tells whether Back has a place to go to, like the reference IdeDocumentHistory.isBackAvailable().
+     * @return True if the back stack is not empty.
+     */
+    bool can_go_back() const { return !m_back.isEmpty(); }
+
+    /**
+     * @brief Tells whether Forward has a place to go to, like the reference IdeDocumentHistory.isForwardAvailable().
+     * @return True if the forward stack is not empty.
+     */
+    bool can_go_forward() const { return !m_forward.isEmpty(); }
+
+    /**
+     * @brief Tells whether Last Edit Location has an earlier place, like isNavigatePreviousChangeAvailable().
+     * @return True if an earlier edit location exists.
+     */
+    bool can_go_last_edit() const { return !m_edits.isEmpty() && m_edit_index != 0; }
+
+    /**
+     * @brief Tells whether Next Edit Location has a later place, like isNavigateNextChangeAvailable().
+     * @return True if a later edit location exists.
+     */
+    bool can_go_next_edit() const { return m_edit_index >= 0 && m_edit_index < m_edits.size() - 1; }
+
+    /**
      * @brief Returns the global clipboard history, newest first.
      * @return Copied texts.
      */

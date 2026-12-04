@@ -44,10 +44,6 @@ struct advanced_option_t
     const char* suffix;  ///< Text after a number field, or the default combo item.
 };
 
-// Captured from reference 2026.3 (scratchpad settings_ref/349_*.png). Only sections "Angular" .. "Editor" were
-// captured.
-// TODO: the sections after "Editor" (alphabetical) were not captured; add them once known - never guess.
-// TODO: combo boxes show only their captured current value; the other items were not captured.
 const advanced_option_t k_options[] = {
     { "Angular", "angular.navigation_popup", "Show navigation popup in editor",
       "Switch quickly between files or sections within an Angular component", e_adv_kind::check, 0, "" },
@@ -208,7 +204,7 @@ void register_advanced_page(c_settings_dialog* dialog)
         }
         if (option.kind == e_adv_kind::note)
         {
-            continue; // Section header without captured options.
+            continue;
         }
         const QString key = QStringLiteral("advanced/") + QString::fromLatin1(option.key);
         advanced_row_t row;

@@ -62,10 +62,9 @@ c_help_tooltip::c_help_tooltip() : QWidget(nullptr, Qt::ToolTip | Qt::FramelessW
                      {
                          const palette_t& pal = get_palette();
                          QPalette title_palette = m_title->palette();
-                         title_palette.setColor(QPalette::WindowText, pal.text); // ToolTip.foreground (#D1D3D9).
+                         title_palette.setColor(QPalette::WindowText, pal.text);
                          m_title->setPalette(title_palette);
                          QPalette description_palette = m_description->palette();
-                         // ToolTip.infoForeground (#9FA2A8).
                          description_palette.setColor(QPalette::WindowText, pal.text_muted);
                          m_description->setPalette(description_palette);
                      });
@@ -124,7 +123,6 @@ bool c_help_tooltip::eventFilter(QObject* watched, QEvent* event)
     switch (event->type())
     {
     case QEvent::ToolTip:
-        // The plain Qt tooltip is replaced by this popup.
         return true;
     case QEvent::Enter:
     case QEvent::HoverEnter:
@@ -184,7 +182,6 @@ void c_help_tooltip::show_for_owner()
         return;
     }
 
-    // Title followed by two non-breaking spaces and the shortcut in ToolTip.shortcutForeground.
     QString html = title.toHtmlEscaped();
     if (!shortcut.isEmpty())
     {
@@ -205,7 +202,6 @@ void c_help_tooltip::show_for_owner()
         m_title->setMaximumWidth(QWIDGETSIZE_MAX);
     }
 
-    // The description is one point smaller than the title on Linux ("HelpTooltip.descriptionSizeDelta").
     QFont description_font = font();
     description_font.setPointSizeF(description_font.pointSizeF() - 1.0);
     m_description->setFont(description_font);
@@ -216,13 +212,10 @@ void c_help_tooltip::show_for_owner()
 
     m_multiline = !description.isEmpty() && !title.isEmpty();
     m_multiline = m_multiline || m_title->wordWrap() || description_width > k_max_width;
-    // Text insets: "HelpTooltip.defaultTextBorderInsets" (multi-line) or "smallTextBorderInsets" (single line).
     layout()->setContentsMargins(m_multiline ? QMargins(16, 12, 16, 16) : QMargins(12, 8, 12, 9));
     layout()->activate();
     adjustSize();
 
-    // Placement like the reference "CURSOR" alignment: below the cursor, moved to fit the screen, and above the
-    // cursor if the popup would cover it.
     const QPoint cursor = QCursor::pos();
     QRect bounds(QPoint(cursor.x(), cursor.y() + k_cursor_offset), size());
     if (const QScreen* screen = QApplication::screenAt(cursor))
@@ -245,13 +238,11 @@ void c_help_tooltip::show_for_owner()
     m_hide_timer.start(m_multiline ? k_full_dismiss_delay : k_dismiss_delay);
 }
 
-void c_help_tooltip::paintEvent(QPaintEvent* /*event*/)
+void c_help_tooltip::paintEvent(QPaintEvent* )
 {
     const palette_t& pal = get_palette();
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
-    // ToolTip.background and ToolTip.borderColor are both #33353B in Islands Dark; the 1 px border is painted
-    // ("ToolTip.paintBorder" on Linux) but invisible against the fill.
     const qreal radius = m_multiline ? k_multiline_radius : k_radius;
     painter.setPen(QPen(pal.tooltip_bg, 1.0));
     painter.setBrush(pal.tooltip_bg);

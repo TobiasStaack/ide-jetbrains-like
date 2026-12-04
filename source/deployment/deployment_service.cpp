@@ -121,7 +121,6 @@ void c_deployment_service::set_project(const QString& root)
     {
         return;
     }
-    // Deployment configuration is project-level, like the reference .idea/deployment.xml.
     m_root = root;
     m_servers.clear();
     m_excluded.clear();
@@ -295,7 +294,6 @@ void c_deployment_service::remote_op(const deploy_server_t& s, e_remote_op op, c
     }
     if (s.type == e_deploy_type::ftp)
     {
-        // Raw FTP commands through curl -Q.
         QStringList quote;
         const QString parent = path.section(QLatin1Char('/'), 0, -2) + QLatin1Char('/');
         switch (op)
@@ -331,7 +329,6 @@ void c_deployment_service::remote_op(const deploy_server_t& s, e_remote_op op, c
         run(QStringLiteral("curl"), args, {}, done);
         return;
     }
-    // SFTP: shell commands over ssh (sftp has no recursive delete or copy).
     const auto q = [](const QString& p)
     {
         QString quoted = p;
@@ -540,7 +537,6 @@ void c_deployment_service::run(const QString& program, const QStringList& args, 
 
 std::vector<remote_entry_t> c_deployment_service::parse_listing(const QString& output)
 {
-    // "drwxr-xr-x    2 user  group      4096 Dec  4 10:00 name" (the name may contain spaces).
     static const QRegularExpression line_re(QStringLiteral(
         "^([\\-dlcbps])([rwxsStT\\-]{9})\\S*\\s+\\d+\\s+\\S+\\s+\\S+\\s+(\\d+)\\s+(\\S+\\s+\\S+\\s+\\S+)\\s(.+)$"));
     std::vector<remote_entry_t> entries;
@@ -710,7 +706,6 @@ void c_deployment_service::transfer(const deploy_server_t& s, bool upload, const
                      << (QStringList { QStringLiteral("ssh") } + ssh_options(s, QStringLiteral("-p")))
                             .join(QLatin1Char(' '));
             }
-            // A trailing slash copies the folder contents into the target folder.
             const auto with_slash = [](const QString& p)
             { return p.endsWith(QLatin1Char('/')) ? p : p + QLatin1Char('/'); };
             if (upload)
@@ -728,7 +723,6 @@ void c_deployment_service::transfer(const deploy_server_t& s, bool upload, const
         }
         if (s.type == e_deploy_type::local)
         {
-            // Without rsync: plain file copy (folders are copied recursively).
             const QString from = upload ? local : remote;
             const QString to = upload ? remote : local;
             int n = 0;
@@ -769,7 +763,6 @@ void c_deployment_service::transfer(const deploy_server_t& s, bool upload, const
             { handler(code == 0 ? 1 : 0, code == 0 ? QString() : err); });
         return;
     }
-    // FTP through curl, one file per request.
     if (upload)
     {
         QStringList files;
@@ -828,7 +821,6 @@ void c_deployment_service::transfer(const deploy_server_t& s, bool upload, const
 void c_deployment_service::transfer_all(const deploy_server_t& s, bool upload,
                                         std::vector<std::pair<QString, QString>> pairs)
 {
-    // WDBundle "upload.to" / "download.from", "operation.finished.in", "transfer.details.transferred".
     const QString operation = (upload ? tr("Upload to %1") : tr("Download from %1")).arg(s.name);
     auto timer = std::make_shared<QElapsedTimer>();
     timer->start();
@@ -863,7 +855,6 @@ void c_deployment_service::transfer_all(const deploy_server_t& s, bool upload,
         queue->erase(queue->begin());
         if (self->is_excluded(name, remote))
         {
-            // WDBundle "excluded.message".
             self->add_log(tr("Excluded path '%1'").arg(remote));
             (*step)();
             return;
@@ -928,7 +919,6 @@ void c_deployment_service::download(const deploy_server_t& s, const QStringList&
         }
         if (QFileInfo(p).isDir())
         {
-            // rsync copies the remote folder contents into the local folder.
             remote += QLatin1Char('/');
         }
         pairs.emplace_back(p, remote);
@@ -988,7 +978,6 @@ void c_deployment_service::compare(const deploy_server_t& s, const QString& path
             QStringList lines;
             for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
             {
-                // Skip unchanged directory attribute lines (".d..t......").
                 if (!line.startsWith(QLatin1String(".d")))
                 {
                     lines << line;

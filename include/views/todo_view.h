@@ -10,6 +10,8 @@
 #include <memory>
 #include <vector>
 
+class QPlainTextEdit;
+
 namespace ts_ide
 {
 
@@ -65,6 +67,12 @@ public:
     void refresh();
 
     /**
+     * @brief Rescans one saved file and updates its items in the "Project" scope.
+     * @param path Absolute file path.
+     */
+    void file_saved(const QString& path);
+
+    /**
      * @brief Scans one file for the reference default patterns "\btodo\b.*" and "\bfixme\b.*" in comments.
      * @param path Absolute file path.
      * @return TODO items in line order.
@@ -90,6 +98,28 @@ private:
      */
     void select_adjacent(int step);
 
+    /**
+     * @brief Shows the reference SetTodoFilterAction popup ("Show All" and one filter per pattern).
+     * @param anchor Button below which the popup opens.
+     */
+    void show_filter_menu(QWidget* anchor);
+
+    /**
+     * @brief Shows the reference "TodoViewGroupByGroup" popup (Packages, Flatten Packages).
+     * @param anchor Button below which the popup opens.
+     */
+    void show_group_menu(QWidget* anchor);
+
+    /** @brief Shows the selected item in the preview pane while Preview is on. */
+    void update_preview();
+
+    /**
+     * @brief Returns whether an item passes the current filter.
+     * @param item TODO item.
+     * @return True if shown.
+     */
+    bool accepts(const todo_item_t& item) const;
+
     QTreeWidget* m_tree = nullptr;              ///< Result tree.
     QString m_root;                             ///< Project root.
     QString m_current_file;                     ///< File of the "Current File" scope.
@@ -98,6 +128,12 @@ private:
     std::vector<todo_item_t> m_project;         ///< Items of the last project scan.
     std::vector<todo_item_t> m_file_items;      ///< Items of the current file.
     std::shared_ptr<std::atomic_bool> m_cancel; ///< Cancels the running scan.
+    QString m_filter;                           ///< Pattern filter ("TODO", "FIXME"), empty = Show All.
+    bool m_show_packages = false;               ///< Group By › Packages.
+    bool m_flatten_packages = false;            ///< Group By › Flatten Packages.
+    bool m_autoscroll = false;                  ///< Navigate with Single Click.
+    bool m_preview = false;                     ///< Show Preview.
+    QPlainTextEdit* m_preview_text = nullptr;   ///< Preview pane.
 };
 
 } // namespace ts_ide

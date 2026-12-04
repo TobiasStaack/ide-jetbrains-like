@@ -29,6 +29,7 @@
 #include <QPixmap>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocumentFragment>
@@ -98,16 +99,6 @@ menu_entry_t sep()
 menu_entry_t sub(const QString& text, std::vector<menu_entry_t> children, e_icon icon = e_icon::none)
 {
     return { QString(), text, QString(), st::always, icon, std::move(children), {} };
-}
-
-/**
- * @brief Returns the state for an entry that only works with a selection.
- * @param context Editor context.
- * @return Enabled with a selection, disabled otherwise.
- */
-st with_selection(const editor_menu_context_t& context)
-{
-    return context.has_selection ? st::always : st::never;
 }
 
 /**
@@ -218,7 +209,6 @@ void run_local_action(const QString& id, c_code_editor* editor, const editor_men
     const QTextCursor cursor = editor->textCursor();
     if (id == c_copy_reference)
     {
-        // The reference copies "path:line" for elements without a qualified name.
         QApplication::clipboard()->setText(
             QStringLiteral("%1:%2").arg(project_relative_path(context)).arg(cursor.blockNumber() + 1));
     }
@@ -228,7 +218,6 @@ void run_local_action(const QString& id, c_code_editor* editor, const editor_men
     }
     else if (id == c_copy_rich)
     {
-        // Rich text keeps the editor font and colours of the selected fragment.
         auto* mime = new QMimeData();
         const QTextDocumentFragment fragment = cursor.selection();
         mime->setText(fragment.toPlainText());
@@ -272,9 +261,9 @@ editor_menu_context_t editor_menu_context(const c_code_editor* editor, const QSt
     }
     context.file_path = editor->file_path();
     context.has_selection = editor->textCursor().hasSelection();
+    context.rich_copy = QSettings().value(QStringLiteral("editor_stored/rich_copy"), true).toBool();
     context.git_root = context.file_path.isEmpty() ? QString() : find_git_root(context.file_path);
     context.github_url = find_github_url(context.git_root);
-    // The reference offers "Run" when a run configuration can be created from the context: a file with main().
     static const QRegularExpression c_main(QStringLiteral(R"(\bint\s+main\s*\()"));
     context.runnable = !context.file_path.isEmpty() && editor->toPlainText().contains(c_main);
     return context;
@@ -286,35 +275,42 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
     std::vector<menu_entry_t> entries;
     const auto add = [&entries](menu_entry_t entry) { entries.push_back(std::move(entry)); };
 
-    // ShowIntentionsGroup (LangActions.xml, anchor "first").
     add(item(QStringLiteral("code.quick_fix"), QObject::tr("Show Context Actions"), "Alt+Enter"));
     add(sep());
 
-    // $Cut, $Copy and CopyAsRichText are hidden in the popup without a selection.
     if (selection)
     {
         add(item(QStringLiteral("edit.cut"), QObject::tr("Cu&t"), "Ctrl+X", st::always, e_icon::cut));
         add(item(QStringLiteral("edit.copy"), QObject::tr("&Copy"), "Ctrl+C", st::always, e_icon::copy));
-        add(item(c_copy_rich, QObject::tr("Copy as Rich Text")));
+        if (!context.rich_copy)
+        {
+            add(item(c_copy_rich, QObject::tr("Copy as Rich Text")));
+        }
     }
     add(item(QStringLiteral("edit.paste"), QObject::tr("&Paste"), "Ctrl+V", st::always, e_icon::paste));
-    add(sub(QObject::tr("Copy / Paste Special"),
-            {
-                item(c_copy_reference, QObject::tr("Cop&y Reference"), "Ctrl+Alt+Shift+C"),
-                item(c_copy_plain, QObject::tr("Copy as Plain Text"), "", with_selection(context)),
-                item(QStringLiteral("edit.paste_plain"), QObject::tr("Paste as P&lain Text"), "Ctrl+Alt+Shift+V"),
-                off(QObject::tr("Past&e from History..."), "Ctrl+Shift+V"),
-            }));
-    // QPlainTextEdit has no block selection, so the toggle cannot be offered.
+    std::vector<menu_entry_t> special = { item(c_copy_reference, QObject::tr("Cop&y Reference"), "Ctrl+Alt+Shift+C") };
+    if (selection)
+    {
+        special.push_back(item(c_copy_plain, QObject::tr("Copy as Plain Text")));
+    }
+    special.push_back(
+        item(QStringLiteral("edit.paste_plain"), QObject::tr("Paste as P&lain Text"), "Ctrl+Alt+Shift+V"));
+    menu_entry_t history = item(QStringLiteral("edit.paste_history"), QObject::tr("Past&e from History..."),
+                                "Ctrl+Shift+V", st::needs_clipboard_history);
+    history.visible_when = st::needs_clipboard_history;
+    special.push_back(history);
+    add(sub(QObject::tr("Copy / Paste Special"), std::move(special)));
     add(item(QStringLiteral("edit.column_mode"), QObject::tr("Column Selection &Mode"), "Alt+Shift+Insert"));
     add(sep());
 
-    // EditorPopupMenu1: FindSelectionInPath, then the compact EditorPopupMenu1.FindRefactor group.
     if (selection)
     {
         add(item(QStringLiteral("find.in_files"), QObject::tr("Find in Files")));
     }
-    add(item(QStringLiteral("edit.find_usages"), QObject::tr("Find &Usages"), "Alt+F7"));
+    menu_entry_t find_usages =
+        item(QStringLiteral("edit.find_usages"), QObject::tr("Find &Usages"), "Alt+F7", st::needs_identifier);
+    find_usages.visible_when = st::needs_identifier;
+    add(find_usages);
     add(sub(QObject::tr("Go To"),
             {
                 item(QStringLiteral("navigate.declaration"), QObject::tr("&Declaration or Usages"), "Ctrl+B"),
@@ -322,7 +318,6 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
                 item(QStringLiteral("navigate.type_declaration"), QObject::tr("&Type Declaration"), "Ctrl+Shift+B"),
                 item(QStringLiteral("navigate.super_method"), QObject::tr("S&uper Method"), "Ctrl+U"),
                 item(QStringLiteral("navigate.related"), QObject::tr("&Related Symbol..."), "Ctrl+Alt+Home"),
-                off(QObject::tr("T&est"), "Ctrl+Shift+T"),
             }));
     add(sep());
     add(sub(
@@ -353,7 +348,6 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
             item(QStringLiteral("code.fold.expand_doc"), QObject::tr("Expand &Doc Comments")),
             item(QStringLiteral("code.fold.collapse_doc"), QObject::tr("Collapse D&oc Comments")),
         }));
-    // EditorPopupMenuAnalyze is an EditorPopupNoSelectionGroup; its anchor misses, so it lands last in the group.
     if (!selection)
     {
         add(sub(QObject::tr("Analy&ze"), {
@@ -368,14 +362,12 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
     }
     add(sep());
 
-    // $SearchWeb is visible only with a selection.
     if (selection)
     {
         add(item(c_search_web, QObject::tr("&Search with Google")));
         add(sep());
     }
 
-    // EditorLangPopupMenu: RenameElement hides itself in popups, then "Refactor" and Generate.
     add(sub(QObject::tr("&Refactor"),
             {
                 item(QStringLiteral("refactor.this"), QObject::tr("Refactor This..."), "Ctrl+Alt+Shift+T"),
@@ -389,7 +381,8 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
                         item(QStringLiteral("refactor.introduce_constant"), QObject::tr("Introduce &Constant..."),
                              "Ctrl+Alt+C"),
                         off(QObject::tr("Introduce &Field..."), "Ctrl+Alt+F"),
-                        item(QStringLiteral("refactor.extract_parameter"), QObject::tr("Introduce &Parameter..."), "Ctrl+Alt+P"),
+                        item(QStringLiteral("refactor.extract_parameter"), QObject::tr("Introduce &Parameter..."),
+                             "Ctrl+Alt+P"),
                         sep(),
                         item(QStringLiteral("refactor.extract_function"), QObject::tr("&Method..."), "Ctrl+Alt+M"),
                     }),
@@ -402,7 +395,6 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
     add(item(QStringLiteral("code.generate_popup"), QObject::tr("Generate..."), "Alt+Insert"));
     add(sep());
 
-    // EditorPopupMenu.Run: RunContextGroup with the executor actions and "More Run/Debug".
     if (context.runnable)
     {
         const QString name = QFileInfo(context.file_path).fileName();
@@ -419,13 +411,14 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
         add(sep());
     }
 
-    // SplitRevealGroup: OpenInRightSplit needs a project-view selection, the RevealGroup popup follows.
-    std::vector<menu_entry_t> open_in = {
-        item(QStringLiteral("editor.open_in_files"), QObject::tr("Files")),
-        item(QStringLiteral("navigate.file_path"), QObject::tr("File &Path"), "Ctrl+Alt+Shift+2"),
-        item(QStringLiteral("view.terminal"), QObject::tr("Terminal")),
-        item(c_open_associated, QObject::tr("Associated Application")),
-    };
+    std::vector<menu_entry_t> open_in;
+    if (!selection)
+    {
+        open_in.push_back(item(QStringLiteral("editor.open_in_files"), QObject::tr("Files")));
+    }
+    open_in.push_back(item(QStringLiteral("navigate.file_path"), QObject::tr("File &Path"), "Ctrl+Alt+Shift+2"));
+    open_in.push_back(item(QStringLiteral("view.terminal"), QObject::tr("Terminal")));
+    open_in.push_back(item(c_open_associated, QObject::tr("Associated Application")));
     if (!context.github_url.isEmpty())
     {
         open_in.push_back(item(c_open_github, QObject::tr("GitHub")));
@@ -433,7 +426,6 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
     add(sub(QObject::tr("Open In"), std::move(open_in)));
     add(sep());
 
-    // VersionControlsGroup: "Local History" first, then the VCS group of the file's repository.
     add(sub(QObject::tr("Local &History"),
             {
                 item(QStringLiteral("localhistory.show"), QObject::tr("Show &History...")),
@@ -483,7 +475,6 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
     }
     add(sep());
 
-    // CompareClipboardWithSelection, then the GitHub plugin's Create Gist (appended to the group).
     add(item(QStringLiteral("view.compare_clipboard"), QObject::tr("Compare with Clip&board")));
     add(off(QObject::tr("Create Gist...")));
     return entries;
@@ -491,7 +482,6 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
 
 const std::vector<menu_entry_t>& editor_context_menu()
 {
-    // Every entry the popup can show, for the keymap settings page.
     static const std::vector<menu_entry_t> entries = []()
     {
         editor_menu_context_t context;
@@ -500,6 +490,7 @@ const std::vector<menu_entry_t>& editor_context_menu()
         context.github_url = QStringLiteral("https://github.com/");
         context.has_selection = true;
         context.runnable = true;
+        context.rich_copy = false;
         return editor_context_menu_entries(context);
     }();
     return entries;
@@ -512,7 +503,6 @@ QMenu* create_editor_context_menu(c_menu_factory& factory, c_code_editor* editor
     QMenu* menu = factory.create_menu(editor_context_menu_entries(context), parent);
     menu->setAttribute(Qt::WA_DeleteOnClose);
 
-    // Icons the shared e_icon set does not have, from the reference's icon set.
     static const QHash<QString, QString> c_svg_icons = {
         { QStringLiteral("code.quick_fix"), QStringLiteral("intention_bulb") },
         { QStringLiteral("view.compare_clipboard"), QStringLiteral("diff_with_clipboard") },
@@ -535,7 +525,6 @@ QMenu* create_editor_context_menu(c_menu_factory& factory, c_code_editor* editor
                         {
                             return;
                         }
-                        // Local actions bypass the shared dispatcher, which does not know their ids.
                         QObject::disconnect(action, &QAction::triggered, &factory, nullptr);
                         QObject::connect(action, &QAction::triggered, editor,
                                          [id, editor, context]() { run_local_action(id, editor, context); });

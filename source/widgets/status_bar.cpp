@@ -10,6 +10,7 @@
 #include "widgets/flat_button.h"
 #include "widgets/list_popup.h"
 #include "widgets/nav_bar.h"
+#include "widgets/progress_bar.h"
 
 #include <QDir>
 #include <QFile>
@@ -20,13 +21,14 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
-#include <QStyle>
 #include <QStringConverter>
 #include <QStringDecoder>
+#include <QStyle>
 
 #include <QMouseEvent>
 #include <QPainter>
 #include <QTimer>
+#include <QToolButton>
 #include <algorithm>
 
 namespace ts_ide
@@ -233,6 +235,37 @@ c_status_bar::c_status_bar(QWidget* parent) : QWidget(parent)
     layout->addWidget(m_message);
     layout->addStretch(1);
 
+    m_progress = new QWidget(this);
+    auto* progress_layout = new QHBoxLayout(m_progress);
+    progress_layout->setContentsMargins(0, 0, 0, 0);
+    progress_layout->setSpacing(0);
+    m_progress_text = new QLabel(m_progress);
+    m_progress_text->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    progress_layout->addWidget(m_progress_text);
+    progress_layout->addSpacing(8);
+    m_progress_bar = new c_progress_bar(m_progress);
+    m_progress_bar->setFixedWidth(104);
+    progress_layout->addWidget(m_progress_bar);
+    progress_layout->addSpacing(4);
+    m_progress_stop = new QToolButton(m_progress);
+    m_progress_stop->setAutoRaise(true);
+    m_progress_stop->setFixedSize(16, 16);
+    m_progress_stop->setIconSize(QSize(16, 16));
+    m_progress_stop->setStyleSheet(QStringLiteral("QToolButton { border: none; background: transparent; }"));
+    m_progress_stop->installEventFilter(this);
+    progress_layout->addWidget(m_progress_stop);
+    connect(m_progress_stop, &QToolButton::clicked, this, &c_status_bar::progress_cancel_requested);
+    on_theme_changed(m_progress,
+                     [this]()
+                     {
+                         m_progress_text->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text.name()));
+                         m_progress_stop->setIcon(c_icon_painter::svg_icon(m_progress_stop->underMouse()
+                                                                               ? QStringLiteral("progress_stop_hovered")
+                                                                               : QStringLiteral("progress_stop")));
+                     });
+    m_progress->hide();
+    layout->addWidget(m_progress);
+
     m_branch = new c_click_label(QString(), [this]() { emit branch_clicked(); }, this);
     m_caret = new c_click_label(QStringLiteral("1:1"), [this]() { emit caret_clicked(); }, this);
     m_line_sep = new c_click_label(QStringLiteral("LF"), [this]() { show_line_separator_popup(); }, this);
@@ -241,11 +274,9 @@ c_status_bar::c_status_bar(QWidget* parent) : QWidget(parent)
     m_language = new QLabel(this);
     m_tidy = new c_click_label(QStringLiteral(".clang-tidy"), [this]() { show_tidy_menu(); }, this);
     m_tidy->setToolTip(tr("Clang-Tidy"));
-    // The reference order: Position, LanguageService, LineSeparator, Encoding, CodeStyle (indent), ReadOnlyAttribute.
     m_service = new c_click_label(QString(), [this]() { show_service_menu(); }, this);
     m_lock = new c_click_label(QString(), [this]() { toggle_read_only(); }, this);
     m_caret->setToolTip(tr("Go to Line:Column"));
-    // Widgets sit edge to edge; spacing comes from their own 8 px horizontal insets.
     auto* widgets = new QHBoxLayout();
     widgets->setSpacing(0);
     layout->addLayout(widgets);
@@ -255,7 +286,6 @@ c_status_bar::c_status_bar(QWidget* parent) : QWidget(parent)
         label->setFixedHeight(24);
         widgets->addWidget(label);
     }
-    // The lock and language service icons are pixmaps in palette colours.
     connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, this,
             [this]()
             {
@@ -274,7 +304,6 @@ void c_status_bar::set_location(const QString& project_root, const QString& file
 {
     m_root = project_root;
     m_file = file_path;
-    // Line separator of the file, as the reference status bar widget shows it.
     {
         QFile file(file_path);
         if (!file_path.isEmpty() && file.open(QIODevice::ReadOnly))
@@ -308,7 +337,6 @@ void c_status_bar::set_file_info_visible(bool visible, const QString& language)
     }
     update_lock();
     update_service();
-    // IntelliJ's new UI shows neither the language nor the branch in the status bar.
     m_language->setText(language);
     m_language->hide();
     m_language_name = language;
@@ -339,7 +367,6 @@ void c_status_bar::update_format()
     {
         return;
     }
-    // LineSeparatorPanel: "LF" with the tooltip "Line Separator: \n" (StringUtil.escapeLineBreak).
     const QString separator = m_editor->line_separator();
     m_line_sep->setText(separator == QLatin1String("\r\n") ? QStringLiteral("CRLF")
                         : separator == QLatin1String("\r") ? QStringLiteral("CR")
@@ -348,11 +375,9 @@ void c_status_bar::update_format()
     escaped.replace(QLatin1Char('\r'), QLatin1String("\\r")).replace(QLatin1Char('\n'), QLatin1String("\\n"));
     m_line_sep->setToolTip(tr("Line Separator: %1").arg(escaped));
 
-    // EncodingPanel: the charset display name, tooltip "File Encoding: UTF-8".
     m_encoding->setText(m_editor->encoding());
     m_encoding->setToolTip(tr("File Encoding: %1").arg(m_editor->encoding()));
 
-    // CodeStyleStatusBarWidget: "4 spaces" with the tooltip "Indent: 4 spaces" plus a grey "Detected" hint.
     const QString info = indent_info(m_editor->indent_uses_tabs(), m_editor->indent_size());
     m_indent->setText(info);
     QString tooltip = QStringLiteral("<html>%1 %2").arg(tr("Indent:"), info.toHtmlEscaped());
@@ -362,7 +387,6 @@ void c_status_bar::update_format()
                        .arg(get_palette().text_muted.name(), tr("Detected"));
     }
     m_indent->setToolTip(tooltip + QStringLiteral("</html>"));
-    // The reference widget requires a writable file (EditorBasedStatusBarPopup isWriteableFileRequired).
     m_indent->setEnabled(QFileInfo(m_editor->file_path()).isWritable());
 }
 
@@ -372,8 +396,6 @@ void c_status_bar::show_line_separator_popup()
     {
         return;
     }
-    // The ChangeLineSeparators group: "<separator> - <ApplicationBundle combobox.crlf.*>"; the current one is
-    // disabled (AbstractConvertLineSeparatorsAction.update).
     struct separator_t
     {
         QString value;
@@ -413,7 +435,6 @@ void c_status_bar::show_encoding_popup()
     }
     QPointer<c_code_editor> editor = m_editor;
     std::vector<list_popup_item_t> items;
-    // EncodingPanelActions: Remove BOM / Add BOM, each visible only when it applies, then a separator.
     const bool utf8 = m_editor->encoding().compare(QLatin1String("UTF-8"), Qt::CaseInsensitive) == 0;
     if (m_editor->has_bom() || utf8)
     {
@@ -430,8 +451,6 @@ void c_status_bar::show_encoding_popup()
         items.push_back(std::move(bom));
         items.push_back(list_popup_item_t::make_separator());
     }
-    // ChooseFileEncodingAction.createCharsetsActionGroup: the favourites without the current encoding, then "More"
-    // with every available encoding.
     const auto make_item = [this](const QString& name)
     {
         list_popup_item_t item;
@@ -473,11 +492,9 @@ void c_status_bar::choose_encoding(const QString& encoding)
     const QString file = QFileInfo(m_editor->file_path()).fileName();
     if (convert == safety_t::absolutely && reload == safety_t::absolutely)
     {
-        // Nothing changes on disk or in the text; the reference only records the new encoding.
         m_editor->reload_in_encoding(encoding);
         return;
     }
-    // IncompatibleEncodingDialog.
     QMessageBox box(
         QMessageBox::Question, tr("%1: Reload or Convert to %2").arg(file, encoding),
         tr("<html>The encoding you've chosen ('%1') may change the contents of '%2'.<br>Do you want to<br>"
@@ -558,7 +575,6 @@ void c_status_bar::show_indent_popup()
     }
     QPointer<c_code_editor> editor = m_editor;
     const editor_options_t& options = editor_options_t::current();
-    // StringUtil.capitalizeWords of the code style indent: "4 Spaces" / "Tab".
     QStringList words = indent_info(options.use_tabs, options.indent_size).split(QLatin1Char(' '));
     for (QString& word : words)
     {
@@ -568,8 +584,6 @@ void c_status_bar::show_indent_popup()
     const QString language = m_language_name.isEmpty() ? tr("Plain text") : m_language_name;
     const bool detection = indent_detection_enabled();
     std::vector<list_popup_item_t> items;
-    // DetectableIndentOptionsProvider.MyUIContributor actions; it is the active contributor while indents are
-    // detected or a detected indent was rejected for the file.
     const bool contributor = detection && (m_editor->indent_detected() || m_editor->indent_discarded());
     if (contributor && m_editor->indent_detected())
     {
@@ -610,7 +624,6 @@ void c_status_bar::show_indent_popup()
         items.push_back(std::move(apply));
         items.push_back(list_popup_item_t::make_separator());
     }
-    // CodeStyleStatusBarWidgetFactory.createDefaultIndentConfigureAction.
     list_popup_item_t configure;
     configure.text = tr("Configure Indents for %1…").arg(language);
     configure.on_triggered = [this, language]()
@@ -623,7 +636,6 @@ void c_status_bar::show_indent_popup()
     }
     else if (!detection)
     {
-        // DetectableIndentOptionsProvider.getActivatingIndentDetectionAction.
         toggle.text = tr("Enable Indents Detection");
     }
     if (!toggle.text.isEmpty())
@@ -638,6 +650,37 @@ void c_status_bar::show_indent_popup()
     }
     const QString title = contributor ? tr("Indents Detection") : tr("%1 Code Style").arg(language);
     (new c_list_popup(title, std::move(items), false, this))->show_above(m_indent);
+}
+
+void c_status_bar::show_progress(const QString& title, const QString& text, double fraction)
+{
+    m_progress_text->setText(text.isEmpty() ? title : text);
+    m_progress_stop->setToolTip(tr("Cancel"));
+    if (fraction < 0)
+    {
+        m_progress_bar->set_indeterminate(true);
+    }
+    else
+    {
+        m_progress_bar->set_fraction(fraction);
+    }
+    m_progress->show();
+}
+
+void c_status_bar::hide_progress()
+{
+    m_progress->hide();
+}
+
+bool c_status_bar::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_progress_stop && (event->type() == QEvent::Enter || event->type() == QEvent::Leave))
+    {
+        m_progress_stop->setIcon(c_icon_painter::svg_icon(event->type() == QEvent::Enter
+                                                              ? QStringLiteral("progress_stop_hovered")
+                                                              : QStringLiteral("progress_stop")));
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void c_status_bar::show_message(const QString& text, int timeout)
@@ -656,12 +699,11 @@ void c_status_bar::show_message(const QString& text, int timeout)
 void c_status_bar::set_branch(const QString& branch)
 {
     m_branch->setText(branch.isEmpty() ? QString() : QStringLiteral("⎇ ") + branch);
-    m_branch->hide(); // branch lives in the main toolbar (VCS widget), as in IntelliJ's new UI
+    m_branch->hide();
 }
 
 void c_status_bar::show_tidy_menu()
 {
-    // the reference Clang-Tidy status bar popup.
     QMenu* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addSection(tr("Clang-Tidy"));
@@ -676,7 +718,6 @@ void c_status_bar::show_tidy_menu()
                                 QFile file(config);
                                 if (file.open(QIODevice::WriteOnly | QIODevice::Text))
                                 {
-                                    // Same defaults reference writes for a new .clang-tidy file.
                                     file.write("---\n"
                                                "Checks: '-*,bugprone-*,clang-analyzer-*,cppcoreguidelines-*,"
                                                "modernize-*,performance-*,readability-*,"
@@ -700,7 +741,6 @@ void c_status_bar::update_lock()
 {
     const QFileInfo info(m_file);
     const bool writable = m_file.isEmpty() || !info.exists() || info.isWritable();
-    // The reference maps AllIcons.Ide.Readwrite / Readonly to the expui unlocked / locked icons.
     m_lock->setPixmap(status_icon(writable ? QStringLiteral("unlocked") : QStringLiteral("locked")));
     m_lock->setToolTip(writable ? tr("Make file read-only") : tr("Make file writable"));
     m_lock->setVisible(m_file_visible && !m_file.isEmpty());
@@ -716,7 +756,6 @@ void c_status_bar::toggle_read_only()
     constexpr QFileDevice::Permissions write_bits =
         QFileDevice::WriteOwner | QFileDevice::WriteUser | QFileDevice::WriteGroup | QFileDevice::WriteOther;
     QFileDevice::Permissions permissions = QFile::permissions(m_file);
-    // Like the reference ReadOnlyAttributeUtil: clearing removes every write bit, setting restores the owner's.
     permissions =
         writable ? (permissions & ~write_bits) : (permissions | QFileDevice::WriteOwner | QFileDevice::WriteUser);
     if (!QFile::setPermissions(m_file, permissions))
@@ -730,8 +769,6 @@ void c_status_bar::toggle_read_only()
 
 void c_status_bar::update_service()
 {
-    // The reference language service widget lists the language servers of the file ("{}" icon, red error mark
-    // when a server failed); it is hidden when no server handles the file.
     const QString suffix = QFileInfo(m_file).suffix().toLower();
     const lsp_server_t* server = nullptr;
     if (!suffix.isEmpty())
@@ -768,7 +805,6 @@ void c_status_bar::show_service_menu()
     const QString name = m_service->property("server").toString();
     const bool installed = m_service->property("installed").toBool();
     menu->addAction(installed ? name : tr("%1 (not installed)").arg(name))->setEnabled(false);
-    // TODO: the reference popup also offers restart / stop / open settings per server.
     const QSize hint = menu->sizeHint();
     menu->popup(m_service->mapToGlobal(QPoint(0, -hint.height() - 4)));
 }

@@ -63,7 +63,6 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     setMouseTracking(true);
     setAcceptDrops(true);
     resize(1400, 1000);
-    // The project gradient is blended into the frame colour of the theme; rebuild it when the theme changes.
     connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, this,
             [this]()
             {
@@ -83,7 +82,6 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     root->setSpacing(0);
 
     {
-        // The title bar is the reference's main toolbar, which has its own colours in the "Light" theme.
         const c_header_palette_scope header;
         m_title = new c_title_bar(this);
     }
@@ -95,7 +93,6 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     root->addWidget(m_pages, 1);
     root->addWidget(m_status);
 
-    // --- Welcome page ---
     auto* welcome = new QWidget(m_pages);
     auto* body = new QHBoxLayout(welcome);
     body->setContentsMargins(4, 0, 4, 0);
@@ -130,15 +127,12 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     body->addLayout(right_strip);
     m_pages->addWidget(welcome);
 
-    // --- IDE page ---
     m_ide = new c_ide_view(m_status, m_pages);
     m_pages->addWidget(m_ide);
 
-    // --- Menus ---
     m_menus = new c_menu_factory(
         [this](const QString& id) { dispatch(id); }, [this](e_menu_state state)
         { return m_pages->currentWidget() == m_ide ? m_ide->is_enabled(state) : state == e_menu_state::always; }, this);
-    // Dynamic main menu groups: the reference RunnerActions ("Run '<configuration>'") and $LRU (recent projects).
     m_menus->set_dynamic_provider(
         [this](const QString& id)
         {
@@ -175,6 +169,14 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
             }
             return entries;
         });
+    m_menus->set_action_query(
+        [this](const QString& id, bool& enabled, bool& visible)
+        {
+            if (m_pages->currentWidget() == m_ide)
+            {
+                m_ide->update_action_state(id, enabled, visible);
+            }
+        });
     m_menus->populate_menu_bar(m_title->menu_bar());
     m_menus->bind_shortcuts(this);
     m_ide->set_menu_factory(m_menus);
@@ -190,10 +192,11 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
                 m_ide->open_file(path, line);
             });
     connect(m_search, &c_search_everywhere::action_chosen, this, &c_main_window::dispatch);
+    m_search->set_action_state_provider([this](int state)
+                                        { return m_ide->is_enabled(static_cast<e_menu_state>(state)); });
     m_search->set_symbol_provider([this](const QString& query, std::function<void(const QJsonArray&)> done)
                                   { m_ide->query_workspace_symbols(query, std::move(done)); });
 
-    // --- Title bar ---
     connect(m_title, &c_title_bar::minimize_requested, this, &QWidget::showMinimized);
     connect(m_title, &c_title_bar::maximize_requested, this,
             [this]() { isMaximized() ? showNormal() : showMaximized(); });
@@ -218,7 +221,6 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     connect(m_title, &c_title_bar::more_requested, m_ide, &c_ide_view::show_run_more_menu);
     connect(m_title, &c_title_bar::profile_menu_requested, m_ide, &c_ide_view::show_profile_menu);
 
-    // --- Workspace ---
     connect(m_ide, &c_ide_view::branch_changed, m_title, &c_title_bar::set_branch);
     connect(m_ide, &c_ide_view::run_configuration_changed, m_title, &c_title_bar::set_run_configuration);
     connect(m_ide, &c_ide_view::settings_page_requested, this, [this](const QString& page) { open_settings(page); });
@@ -226,6 +228,8 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     connect(m_ide, &c_ide_view::run_profile_changed, m_title, &c_title_bar::set_profile);
     connect(m_ide, &c_ide_view::run_build_visible_changed, m_title, &c_title_bar::set_build_visible);
     connect(m_ide, &c_ide_view::running_changed, m_title, &c_title_bar::set_running);
+    connect(m_ide, &c_ide_view::run_actions_changed, m_title,
+            [this]() { m_title->set_run_actions(m_ide->can_run_selected(), m_ide->has_stoppable()); });
     connect(m_ide, &c_ide_view::search_requested, this,
             [this](int scope)
             {
@@ -249,7 +253,6 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
             [this]() { m_ide->show_vcs_menu(m_status->mapToGlobal(QPoint(m_status->width() - 300, -10))); });
     connect(m_status, &c_status_bar::caret_clicked, this, [this]() { dispatch(QStringLiteral("navigate.line")); });
 
-    // --- Welcome screen ---
     connect(m_projects, &c_projects_panel::open_requested, this, [this]() { dispatch(QStringLiteral("file.open")); });
     connect(m_projects, &c_projects_panel::new_requested, this,
             [this](const QPoint& pos)
@@ -283,7 +286,6 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     connect(welcome_panel, &c_welcome_panel::theme_requested, this,
             [this](const QPoint& pos)
             {
-                // The popup opens above the welcome screen's theme button.
                 show_theme_switcher(this, pos - QPoint(0, 30 + 26 * static_cast<int>(themes().size())));
             });
     connect(welcome_panel, &c_welcome_panel::keymap_requested, this,
@@ -369,7 +371,6 @@ void c_main_window::dropEvent(QDropEvent* event)
         return;
     }
     event->acceptProposedAction();
-    // Like the reference, a dropped folder opens as a project first and dropped files then open in its editor.
     const auto folder = std::find_if(paths.begin(), paths.end(), [](const QString& p) { return QFileInfo(p).isDir(); });
     if (folder != paths.end())
     {
@@ -394,7 +395,6 @@ void c_main_window::show_ide(const QString& root)
     m_ide->open_project(root);
     m_search->set_root(root);
     m_title->set_project(root.isEmpty() ? tr("Light Edit") : QFileInfo(root).fileName());
-    // The reference's frame title is "<project> – <file>" without the product name; ide_view adds the file part.
     setWindowTitle(root.isEmpty() ? QStringLiteral("TS IDE") : QFileInfo(root).fileName());
     if (!root.isEmpty())
     {
@@ -416,7 +416,7 @@ void c_main_window::show_welcome()
     m_status->show_message(QString());
     m_status->setVisible(true);
     m_projects->set_recent_projects(m_recent_projects);
-    setWindowTitle(QStringLiteral("Welcome to TS IDE")); // The reference's welcome frame title.
+    setWindowTitle(QStringLiteral("Welcome to TS IDE"));
 }
 
 void c_main_window::remember_project(const QString& root)
@@ -531,7 +531,7 @@ public:
     }
 
 protected:
-    void paintEvent(QPaintEvent* /*event*/) override
+    void paintEvent(QPaintEvent* ) override
     {
         const palette_t& p = get_palette();
         QPainter painter(this);
@@ -573,8 +573,8 @@ protected:
         }
     }
 
-    void enterEvent(QEnterEvent* /*event*/) override { update(); }
-    void leaveEvent(QEvent* /*event*/) override { update(); }
+    void enterEvent(QEnterEvent* ) override { update(); }
+    void leaveEvent(QEvent* ) override { update(); }
 
 private:
     QString m_path;   ///< Project directory.
@@ -586,7 +586,6 @@ private:
 
 void c_main_window::show_project_menu(const QPoint& global_pos)
 {
-    // Same structure as IntelliJ/the reference project widget popup.
     QMenu* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addAction(c_icon_painter::make_icon(e_icon::plus), tr("New Project..."), this,
@@ -601,7 +600,6 @@ void c_main_window::show_project_menu(const QPoint& global_pos)
         auto* row = new c_project_row(path, branch, current, menu);
         action->setDefaultWidget(row);
         menu->addAction(action);
-        // Clicking a row opens the project (the rows are plain widgets inside the menu).
         row->setCursor(Qt::PointingHandCursor);
         row->installEventFilter(new c_click_filter(row,
                                                    [this, menu, path, current]()
@@ -704,7 +702,6 @@ void c_main_window::dispatch(const QString& id)
     }
     else if (id == QLatin1String("view.quick_switch_scheme"))
     {
-        // The reference centres the Quick Switch popup on the frame.
         show_theme_switcher(this, mapToGlobal(rect().center() - QPoint(100, 120)));
     }
     else if (id == QLatin1String("file.plugins"))
@@ -768,9 +765,6 @@ void c_main_window::dispatch(const QString& id)
 
 QImage c_main_window::gradient_texture(int center, int right, int height) const
 {
-    // RecentProject.Color2.MainToolbarGradientStart (the orange project badge), blended into the frame background
-    // at 85 % like the reference.
-    // Without islands the gradient only covers the main toolbar.
     const QColor main = get_palette().islands ? get_palette().window_bg : get_palette().header_bg;
     const QColor project(0x5e, 0x47, 0x24);
     const auto blend = [](const QColor& a, const QColor& b, double t)
@@ -796,7 +790,7 @@ QImage c_main_window::gradient_texture(int center, int right, int height) const
     return image;
 }
 
-void c_main_window::paintEvent(QPaintEvent* /*event*/)
+void c_main_window::paintEvent(QPaintEvent* )
 {
     QPainter painter(this);
     const palette_t& pal = get_palette();
@@ -805,11 +799,8 @@ void c_main_window::paintEvent(QPaintEvent* /*event*/)
     painter.fillRect(header, pal.header_bg);
     if (!pal.islands)
     {
-        // Without islands a divider line separates the main toolbar from the tool windows.
         painter.fillRect(QRect(header.left(), header.bottom(), header.width(), 1), pal.divider);
     }
-    // The reference paints the project gradient behind every frame component (toolbar, stripes, status bar and the
-    // gaps between the islands), 600 x 300 px in Islands, centred on the project widget.
     const int badge = m_title ? m_title->gradient_center_x() : -1;
     if (badge < 0 || m_pages->currentWidget() != m_ide)
     {
@@ -822,7 +813,6 @@ void c_main_window::paintEvent(QPaintEvent* /*event*/)
         m_gradient = gradient_texture(center, 600, 300);
         m_gradient_center = center;
     }
-    // An inactive frame shows the gradient at Island.inactiveAlpha over the plain background.
     painter.setOpacity(isActiveWindow() ? 1.0 : 0.5);
     if (!pal.islands)
     {
@@ -851,7 +841,6 @@ void c_main_window::paint_frame_border(QPainter& painter) const
 
 bool c_main_window::has_frame_border() const
 {
-    // The reference drops the undecorated border while the frame is maximized or in full screen.
     return !(windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen));
 }
 
@@ -863,7 +852,6 @@ void c_main_window::update_frame_margins()
 
 void c_main_window::closeEvent(QCloseEvent* event)
 {
-    // Settings › System Settings › Confirm before exiting the IDE.
     if (ide_option(QStringLiteral("system/confirm_exit"), true).toBool())
     {
         QMessageBox box(QMessageBox::Question, tr("Confirm Exit"), tr("Are you sure you want to exit TS IDE?"),
@@ -902,7 +890,7 @@ void c_main_window::changeEvent(QEvent* event)
     }
     if (event->type() == QEvent::ActivationChange)
     {
-        update(); // The project gradient is dimmed while the window is inactive.
+        update();
     }
     if (event->type() == QEvent::ActivationChange && !isActiveWindow() && m_pages->currentWidget() == m_ide &&
         m_ide->settings().autosave && !QApplication::activeModalWidget() && !QApplication::activePopupWidget())
@@ -977,11 +965,9 @@ void c_main_window::mouseMoveEvent(QMouseEvent* event)
 
 bool c_main_window::eventFilter(QObject* watched, QEvent* event)
 {
-    // Double Shift: two Shift presses within 400 ms with no other key in between.
     if (event->type() == QEvent::KeyPress)
     {
         auto* key = static_cast<QKeyEvent*>(event);
-        // The same key event is delivered to several widgets while it propagates; count it once.
         static quint64 last_timestamp = 0;
         if (key->isAutoRepeat() || key->timestamp() == last_timestamp)
         {
@@ -1007,7 +993,6 @@ bool c_main_window::eventFilter(QObject* watched, QEvent* event)
     else if (event->type() == QEvent::MouseButtonPress)
     {
         m_shift_clean = false;
-        // The resize grip extends over the children along the edges, as the frame border is only 1 px wide.
         auto* mouse = static_cast<QMouseEvent*>(event);
         auto* widget = qobject_cast<QWidget*>(watched);
         if (mouse->button() == Qt::LeftButton && widget && widget != this && widget->window() == this && windowHandle())

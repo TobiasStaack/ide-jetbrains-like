@@ -5,8 +5,10 @@
 #include "views/todo_view.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
+#include "widgets/action_state.h"
 #include "widgets/flat_button.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
@@ -14,10 +16,15 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QMenu>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QSettings>
+#include <QSplitter>
 #include <QStyledItemDelegate>
+#include <QTextBlock>
 #include <QThread>
 #include <QVBoxLayout>
 
@@ -55,8 +62,6 @@ public:
         QStyleOptionViewItem opt = option;
         initStyleOption(&opt, index);
         opt.text.clear();
-        // The style paints only the background and selection; passing an invalid index to the base class would
-        // let it re-read the display text and paint it a second time under the segments below.
         const QWidget* widget = opt.widget;
         QStyle* style = widget ? widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
@@ -107,7 +112,6 @@ c_todo_view::c_todo_view(QWidget* parent) : QWidget(parent), m_cancel(std::make_
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // The reference TodoPanel has a vertical toolbar on the left of the tree.
     auto* toolbar = new QWidget(this);
     auto* tools = new QVBoxLayout(toolbar);
     tools->setContentsMargins(4, 2, 4, 2);
@@ -120,22 +124,44 @@ c_todo_view::c_todo_view(QWidget* parent) : QWidget(parent), m_cancel(std::make_
         tools->addWidget(button);
         return button;
     };
-    c_flat_button* refresh_button = add_tool(e_icon::refresh, tr("Refresh"));
-    c_flat_button* expand = add_tool(e_icon::expand_all, tr("Expand All (Ctrl+NumPad +)"));
-    c_flat_button* collapse = add_tool(e_icon::collapse_all, tr("Collapse All (Ctrl+NumPad -)"));
     c_flat_button* previous = add_tool(e_icon::chevron_up, tr("Previous TODO (Ctrl+Alt+Up)"));
     c_flat_button* next = add_tool(e_icon::chevron_down, tr("Next TODO (Ctrl+Alt+Down)"));
+    c_flat_button* filter = add_tool(e_icon::none, tr("Filter TODO Items"));
+    filter->set_svg(QStringLiteral("filter"));
+    c_flat_button* autoscroll = add_tool(e_icon::none, tr("Navigate with Single Click"));
+    autoscroll->set_svg(QStringLiteral("autoscroll_to_source"));
+    autoscroll->setCheckable(true);
+    c_flat_button* expand = add_tool(e_icon::expand_all, tr("Expand All (Ctrl+NumPad +)"));
+    c_flat_button* collapse = add_tool(e_icon::collapse_all, tr("Collapse All (Ctrl+NumPad -)"));
+    c_flat_button* group = add_tool(e_icon::none, tr("Group By"));
+    group->set_svg(QStringLiteral("group_by"));
+    c_flat_button* preview = add_tool(e_icon::none, tr("Show Preview"));
+    preview->set_svg(QStringLiteral("preview_details"));
+    preview->setCheckable(true);
     tools->addStretch(1);
     layout->addWidget(toolbar);
 
-    m_tree = new QTreeWidget(this);
+    QSettings settings;
+    m_show_packages = settings.value(QStringLiteral("todo/show_packages"), false).toBool();
+    m_flatten_packages = settings.value(QStringLiteral("todo/flatten_packages"), false).toBool();
+    m_autoscroll = settings.value(QStringLiteral("todo/autoscroll"), false).toBool();
+    m_preview = settings.value(QStringLiteral("todo/preview"), false).toBool();
+    autoscroll->setChecked(m_autoscroll);
+    preview->setChecked(m_preview);
+
+    auto* splitter = new QSplitter(Qt::Horizontal, this);
+    m_tree = new QTreeWidget(splitter);
     m_tree->setHeaderHidden(true);
     m_tree->setFrameShape(QFrame::NoFrame);
     m_tree->setIndentation(16);
     m_tree->setItemDelegate(new c_todo_delegate(m_tree));
-    layout->addWidget(m_tree, 1);
+    m_preview_text = new QPlainTextEdit(splitter);
+    m_preview_text->setReadOnly(true);
+    m_preview_text->setFrameShape(QFrame::NoFrame);
+    m_preview_text->setLineWrapMode(QPlainTextEdit::NoWrap);
+    m_preview_text->setVisible(m_preview);
+    layout->addWidget(splitter, 1);
 
-    connect(refresh_button, &QAbstractButton::clicked, this, &c_todo_view::refresh);
     connect(expand, &QAbstractButton::clicked, m_tree, &QTreeWidget::expandAll);
     connect(collapse, &QAbstractButton::clicked, m_tree,
             [this]()
@@ -148,6 +174,35 @@ c_todo_view::c_todo_view(QWidget* parent) : QWidget(parent), m_cancel(std::make_
             });
     connect(previous, &QAbstractButton::clicked, this, [this]() { select_adjacent(-1); });
     connect(next, &QAbstractButton::clicked, this, [this]() { select_adjacent(1); });
+    connect(filter, &QAbstractButton::clicked, this, [this, filter]() { show_filter_menu(filter); });
+    connect(group, &QAbstractButton::clicked, this, [this, group]() { show_group_menu(group); });
+    connect(autoscroll, &QAbstractButton::toggled, this,
+            [this](bool on)
+            {
+                m_autoscroll = on;
+                QSettings().setValue(QStringLiteral("todo/autoscroll"), on);
+            });
+    connect(preview, &QAbstractButton::toggled, this,
+            [this](bool on)
+            {
+                m_preview = on;
+                QSettings().setValue(QStringLiteral("todo/preview"), on);
+                m_preview_text->setVisible(on);
+                update_preview();
+            });
+    connect(m_tree, &QTreeWidget::currentItemChanged, this,
+            [this](QTreeWidgetItem* item)
+            {
+                update_preview();
+                if (m_autoscroll && item && item->data(0, k_todo_role).toBool())
+                {
+                    emit location_activated(item->data(0, k_file_role).toString(), item->data(0, k_line_role).toInt(),
+                                            item->data(0, k_column_role).toInt());
+                }
+            });
+    bind_tree_expander(m_tree, expand, collapse);
+    bind_occurrences(m_tree, previous, next,
+                     [](const QTreeWidgetItem* item) { return item->data(0, k_todo_role).toBool(); });
     connect(m_tree, &QTreeWidget::itemActivated, this,
             [this](QTreeWidgetItem* item)
             {
@@ -161,6 +216,7 @@ c_todo_view::c_todo_view(QWidget* parent) : QWidget(parent), m_cancel(std::make_
 
 c_todo_view::~c_todo_view()
 {
+    release_view_states(this);
     *m_cancel = true;
 }
 
@@ -265,9 +321,8 @@ std::vector<todo_item_t> c_todo_view::scan_file(const QString& path)
     const QByteArray data = file.read(k_max_file_size);
     if (data.left(8000).contains('\0'))
     {
-        return items; // Binary file.
+        return items;
     }
-    // The reference default patterns, case-insensitive, matched inside comments only.
     static const QRegularExpression pattern(QStringLiteral("\\b(todo|fixme)\\b.*"),
                                             QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression comment(QStringLiteral("(//|/\\*|^\\s*\\*|#|<!--|^\\s*--)"));
@@ -327,27 +382,58 @@ void c_todo_view::rebuild()
     }
     std::vector<QString> order;
     QHash<QString, std::vector<const todo_item_t*>> by_file;
+    size_t shown = 0;
     for (const todo_item_t& item : items)
     {
+        if (!accepts(item))
+        {
+            continue;
+        }
+        ++shown;
         if (!by_file.contains(item.file))
         {
             order.push_back(item.file);
         }
         by_file[item.file].push_back(&item);
     }
-    // IdeBundle "node.todo.summary".
     root->setText(0, tr("Found %1 TODO %2 in %3 %4")
-                         .arg(items.size())
-                         .arg(items.size() == 1 ? tr("item") : tr("items"))
+                         .arg(shown)
+                         .arg(shown == 1 ? tr("item") : tr("items"))
                          .arg(order.size())
                          .arg(order.size() == 1 ? tr("file") : tr("files")));
+    QHash<QString, QTreeWidgetItem*> directories;
     for (const QString& path : order)
     {
         const QFileInfo info(path);
-        auto* file_node = new QTreeWidgetItem(root, { info.fileName() });
+        QTreeWidgetItem* parent = root;
+        if (m_show_packages && !m_root.isEmpty())
+        {
+            const QString directory = QDir(m_root).relativeFilePath(info.absolutePath());
+            const QStringList parts = m_flatten_packages || directory == QLatin1String(".")
+                                          ? QStringList { directory }
+                                          : directory.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+            QString key;
+            for (const QString& part : parts)
+            {
+                if (part == QLatin1String("."))
+                {
+                    break;
+                }
+                key += QLatin1Char('/') + part;
+                QTreeWidgetItem* node = directories.value(key);
+                if (!node)
+                {
+                    node = new QTreeWidgetItem(parent, { part });
+                    node->setIcon(0, c_icon_painter::svg_icon(QStringLiteral("folder")));
+                    node->setExpanded(true);
+                    directories.insert(key, node);
+                }
+                parent = node;
+            }
+        }
+        auto* file_node = new QTreeWidgetItem(parent, { info.fileName() });
         file_node->setIcon(0, c_icon_painter::file_icon(info.fileName()));
         const size_t count = by_file[path].size();
-        // IdeBundle "node.todo.items".
         file_node->setData(0, k_suffix_role,
                            QStringLiteral("  %1 %2").arg(count).arg(count == 1 ? tr("item") : tr("items")));
         file_node->setToolTip(0, QDir::toNativeSeparators(path));
@@ -365,25 +451,126 @@ void c_todo_view::rebuild()
     root->setExpanded(true);
 }
 
-void c_todo_view::select_adjacent(int step)
+void c_todo_view::file_saved(const QString& path)
 {
-    std::vector<QTreeWidgetItem*> items;
-    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-    {
-        if ((*it)->data(0, k_todo_role).toBool())
-        {
-            items.push_back(*it);
-        }
-    }
-    if (items.empty())
+    if (m_root.isEmpty() || !path.startsWith(m_root + QLatin1Char('/')))
     {
         return;
     }
-    const auto found = std::find(items.begin(), items.end(), m_tree->currentItem());
-    int index = found == items.end() ? (step > 0 ? -1 : int(items.size())) : int(found - items.begin());
-    index = std::clamp(index + step, 0, int(items.size()) - 1);
-    m_tree->setCurrentItem(items[size_t(index)]);
-    emit m_tree->itemActivated(items[size_t(index)], 0);
+    m_project.erase(std::remove_if(m_project.begin(), m_project.end(),
+                                   [&path](const todo_item_t& item) { return item.file == path; }),
+                    m_project.end());
+    const std::vector<todo_item_t> found = scan_file(path);
+    m_project.insert(m_project.end(), found.begin(), found.end());
+    if (path == m_current_file)
+    {
+        m_file_items = found;
+    }
+    rebuild();
+}
+
+bool c_todo_view::accepts(const todo_item_t& item) const
+{
+    return m_filter.isEmpty() || item.text.startsWith(m_filter, Qt::CaseInsensitive);
+}
+
+void c_todo_view::show_filter_menu(QWidget* anchor)
+{
+    QMenu menu(this);
+    auto* group = new QActionGroup(&menu);
+    const auto add = [this, &menu, group](const QString& text, const QString& filter)
+    {
+        QAction* action = menu.addAction(text);
+        action->setCheckable(true);
+        action->setChecked(m_filter == filter);
+        group->addAction(action);
+        connect(action, &QAction::triggered, this,
+                [this, filter]()
+                {
+                    m_filter = filter;
+                    rebuild();
+                });
+    };
+    add(tr("Show All"), QString());
+    add(QStringLiteral("TODO"), QStringLiteral("TODO"));
+    add(QStringLiteral("FIXME"), QStringLiteral("FIXME"));
+    menu.exec(anchor->mapToGlobal(QPoint(anchor->width(), 0)));
+}
+
+void c_todo_view::show_group_menu(QWidget* anchor)
+{
+    QMenu menu(this);
+    QAction* packages = menu.addAction(tr("Packages"));
+    packages->setCheckable(true);
+    packages->setChecked(m_show_packages);
+    QAction* flatten = menu.addAction(tr("Flatten Packages"));
+    flatten->setCheckable(true);
+    flatten->setChecked(m_flatten_packages);
+    flatten->setEnabled(m_show_packages);
+    connect(packages, &QAction::toggled, this,
+            [this](bool on)
+            {
+                m_show_packages = on;
+                QSettings().setValue(QStringLiteral("todo/show_packages"), on);
+                rebuild();
+            });
+    connect(flatten, &QAction::toggled, this,
+            [this](bool on)
+            {
+                m_flatten_packages = on;
+                QSettings().setValue(QStringLiteral("todo/flatten_packages"), on);
+                rebuild();
+            });
+    menu.exec(anchor->mapToGlobal(QPoint(anchor->width(), 0)));
+}
+
+void c_todo_view::update_preview()
+{
+    if (!m_preview)
+    {
+        return;
+    }
+    QTreeWidgetItem* item = m_tree->currentItem();
+    if (!item || !item->data(0, k_todo_role).toBool())
+    {
+        m_preview_text->clear();
+        return;
+    }
+    QFile file(item->data(0, k_file_role).toString());
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    {
+        m_preview_text->clear();
+        return;
+    }
+    m_preview_text->setPlainText(QString::fromUtf8(file.readAll()));
+    QTextCursor cursor(m_preview_text->document()->findBlockByNumber(item->data(0, k_line_role).toInt() - 1));
+    m_preview_text->setTextCursor(cursor);
+    m_preview_text->centerCursor();
+}
+
+void c_todo_view::select_adjacent(int step)
+{
+    std::vector<QTreeWidgetItem*> nodes;
+    for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+    {
+        nodes.push_back(*it);
+    }
+    QTreeWidgetItem* current = m_tree->currentItem();
+    const auto found = current && current->isSelected() ? std::find(nodes.begin(), nodes.end(), current) : nodes.end();
+    int index = found == nodes.end() ? (step > 0 ? -1 : -2) : int(found - nodes.begin());
+    if (index == -2)
+    {
+        return;
+    }
+    for (index += step; index >= 0 && index < int(nodes.size()); index += step)
+    {
+        if (nodes[size_t(index)]->data(0, k_todo_role).toBool())
+        {
+            m_tree->setCurrentItem(nodes[size_t(index)]);
+            emit m_tree->itemActivated(nodes[size_t(index)], 0);
+            return;
+        }
+    }
 }
 
 } // namespace ts_ide

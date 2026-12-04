@@ -7,7 +7,9 @@
 #include "core/user_prefs.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QHash>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPointer>
@@ -23,13 +25,14 @@ static const char* const k_id_property = "ts_menu_id";
 static const char* const k_dynamic_property = "ts_menu_dynamic";
 /// Property name storing the e_menu_state visibility rule of an action.
 static const char* const k_visible_property = "ts_menu_visible";
+/// Property holding the e_capability an action needs.
+static const char* const k_capability_property = "ts_menu_capability";
 static const char* const k_text_property = "ts_menu_text";
 static const char* const k_default_property = "ts_menu_default_shortcut";
 
 /** @brief Menu label with the effective (keymap) shortcut after a tab. */
 static QString menu_label(const QString& id, const QString& text, const QString& default_shortcut)
 {
-    // Only the primary shortcut is shown; an empty primary keeps alternative bindings hidden from the menu.
     const QStringList shortcuts = keymap::shortcuts(id, default_shortcut);
     return shortcuts.isEmpty() || shortcuts.first().isEmpty() ? text : text + QLatin1Char('\t') + shortcuts.first();
 }
@@ -41,7 +44,6 @@ static QString menu_label(const QString& id, const QString& text, const QString&
  */
 static QKeySequence key_sequence(QString shortcut)
 {
-    // The reference writes keypad keys as "NumPad +"; Qt uses the "Num+" modifier prefix.
     shortcut.replace(QLatin1String("NumPad "), QLatin1String("Num+"));
     return QKeySequence(shortcut);
 }
@@ -65,11 +67,10 @@ void c_menu_factory::populate(QMenu* menu, const std::vector<menu_entry_t>& entr
         QAction* action = nullptr;
         if (entry.id.startsWith(QLatin1String("dynamic:")))
         {
-            // Invisible anchor; the provider's entries are inserted before it whenever the menu opens.
             QAction* anchor = menu->addAction(QString());
             anchor->setVisible(false);
             const QString id = entry.id;
-            const std::vector<menu_entry_t> fallback = entry.children; // Static entries; also carry the shortcuts.
+            const std::vector<menu_entry_t> fallback = entry.children;
             connect(menu, &QMenu::aboutToShow, this,
                     [this, menu, anchor, id, fallback]()
                     {
@@ -98,13 +99,21 @@ void c_menu_factory::populate(QMenu* menu, const std::vector<menu_entry_t>& entr
                             {
                                 fresh->setEnabled(m_query(static_cast<e_menu_state>(state.toInt())));
                             }
+                            const QString fresh_id = fresh->property(k_id_property).toString();
+                            if (m_action_query && state.isValid() && !fresh_id.isEmpty())
+                            {
+                                bool enabled = fresh->isEnabled();
+                                bool shown = true;
+                                m_action_query(fresh_id, enabled, shown);
+                                fresh->setEnabled(enabled);
+                                fresh->setVisible(shown);
+                            }
                         }
                     });
             continue;
         }
         if (entry.id == QLatin1String("tools.external_tools"))
         {
-            // Tools > External Tools: filled from Settings > Tools > External Tools every time it opens.
             QMenu* child = menu->addMenu(entry.text);
             connect(child, &QMenu::aboutToShow, this,
                     [this, child]()
@@ -164,7 +173,6 @@ void c_menu_factory::populate(QMenu* menu, const std::vector<menu_entry_t>& entr
         }
         else
         {
-            // Text after '\t' is rendered right-aligned as shortcut hint by QMenu.
             action = menu->addAction(menu_label(entry.id, entry.text, entry.shortcut));
             action->setProperty(k_id_property, entry.id);
             action->setProperty(k_text_property, entry.text);
@@ -193,9 +201,12 @@ void c_menu_factory::populate(QMenu* menu, const std::vector<menu_entry_t>& entr
         {
             action->setProperty(k_visible_property, static_cast<int>(entry.visible_when));
         }
+        if (entry.capability != e_capability::none)
+        {
+            action->setProperty(k_capability_property, static_cast<int>(entry.capability));
+        }
     }
 
-    // Re-evaluate enablement every time the menu opens.
     connect(menu, &QMenu::aboutToShow, this,
             [this, menu]()
             {
@@ -212,11 +223,27 @@ void c_menu_factory::populate(QMenu* menu, const std::vector<menu_entry_t>& entr
                     {
                         action->setEnabled(m_query(static_cast<e_menu_state>(state.toInt())));
                     }
-                    // Context-dependent reference entries are hidden instead of disabled.
                     const QVariant visible = action->property(k_visible_property);
                     if (visible.isValid() && m_query)
                     {
                         action->setVisible(m_query(static_cast<e_menu_state>(visible.toInt())));
+                    }
+                    const QVariant capability = action->property(k_capability_property);
+                    if (capability.isValid())
+                    {
+                        const bool base =
+                            !visible.isValid() || !m_query || m_query(static_cast<e_menu_state>(visible.toInt()));
+                        action->setVisible(base && c_project_capabilities::instance()->has(
+                                                       static_cast<e_capability>(capability.toInt())));
+                    }
+                    const QString id = action->property(k_id_property).toString();
+                    if (m_action_query && !id.isEmpty() && state.isValid())
+                    {
+                        bool enabled = action->isEnabled();
+                        bool shown = (visible.isValid() || capability.isValid()) ? action->isVisible() : true;
+                        m_action_query(id, enabled, shown);
+                        action->setEnabled(enabled);
+                        action->setVisible(shown);
                     }
                 }
             });
@@ -243,6 +270,22 @@ void c_menu_factory::set_dynamic_provider(dynamic_provider_t provider)
     m_dynamic = std::move(provider);
 }
 
+void c_menu_factory::set_action_query(action_query_t query)
+{
+    m_action_query = std::move(query);
+}
+
+void c_menu_factory::action_state(const QString& id, e_menu_state state, e_menu_state visible, bool& enabled,
+                                  bool& shown) const
+{
+    enabled = !m_query || m_query(state);
+    shown = !m_query || m_query(visible);
+    if (m_action_query && !id.isEmpty())
+    {
+        m_action_query(id, enabled, shown);
+    }
+}
+
 void c_menu_factory::bind_shortcuts(QWidget* window)
 {
     for (const QPointer<QAction>& action : std::as_const(m_bound))
@@ -254,6 +297,12 @@ void c_menu_factory::bind_shortcuts(QWidget* window)
         }
     }
     m_bound.clear();
+    m_bound_rules.clear();
+    if (!m_key_filter_installed)
+    {
+        m_key_filter_installed = true;
+        qApp->installEventFilter(this);
+    }
     QSet<QString> used = { QStringLiteral("Ctrl+Z"),      QStringLiteral("Ctrl+Shift+Z"), QStringLiteral("Ctrl+X"),
                            QStringLiteral("Ctrl+C"),      QStringLiteral("Ctrl+V"),       QStringLiteral("Ctrl+A"),
                            QStringLiteral("Delete"),      QStringLiteral("Tab"),          QStringLiteral("Shift+Tab"),
@@ -263,7 +312,6 @@ void c_menu_factory::bind_shortcuts(QWidget* window)
     {
         bind_entries(window, top.entries, used);
     }
-    // External tools with a shortcut assigned in the keymap.
     for (const external_tool_t& tool : external_tools::load())
     {
         const QString id = QStringLiteral("external_tool:") + tool.name;
@@ -305,6 +353,22 @@ void c_menu_factory::bind_shortcuts(QWidget* window)
     }
 }
 
+bool c_menu_factory::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::ShortcutOverride && !m_bound_rules.isEmpty())
+    {
+        const QKeySequence pressed(static_cast<QKeyEvent*>(event)->keyCombination());
+        for (auto it = m_bound_rules.constBegin(); it != m_bound_rules.constEnd(); ++it)
+        {
+            if (it.key() && it.key()->shortcut() == pressed)
+            {
+                it.key()->setEnabled(it.value()());
+            }
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
 void c_menu_factory::bind_entries(QWidget* window, const std::vector<menu_entry_t>& entries, QSet<QString>& used)
 {
     for (const menu_entry_t& entry : entries)
@@ -331,16 +395,25 @@ void c_menu_factory::bind_entries(QWidget* window, const std::vector<menu_entry_
             const QString id = entry.id;
             const e_menu_state state = entry.state;
             const e_menu_state visible = entry.visible_when;
+            const e_capability capability = entry.capability;
+            const auto applies = [this, id, state, visible, capability]()
+            {
+                bool enabled = true;
+                bool shown = true;
+                action_state(id, state, visible, enabled, shown);
+                return c_project_capabilities::instance()->has(capability) && enabled && shown;
+            };
             connect(action, &QAction::triggered, this,
-                    [this, id, state, visible]()
+                    [this, id, applies]()
                     {
-                        if (m_handler && (!m_query || (m_query(state) && m_query(visible))))
+                        if (m_handler && applies())
                         {
                             m_handler(id);
                         }
                     });
             window->addAction(action);
             m_bound.append(action);
+            m_bound_rules.insert(action, applies);
         }
     }
 }

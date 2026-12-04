@@ -8,6 +8,7 @@
 #include "editor/code_editor.h"
 #include "lsp/lsp_client.h"
 #include "lsp/lsp_manager.h"
+#include "widgets/action_state.h"
 #include "widgets/flat_button.h"
 
 #include <QApplication>
@@ -102,10 +103,10 @@ QIcon kind_icon(int kind)
 {
     switch (kind)
     {
-    case 6: // Method.
-    case 9: // Constructor.
+    case 6:
+    case 9:
         return c_icon_painter::svg_icon(QStringLiteral("method"));
-    case 12: // Function.
+    case 12:
         return c_icon_painter::svg_icon(QStringLiteral("function"));
     default:
         return c_icon_painter::svg_icon(QStringLiteral("class"));
@@ -154,7 +155,6 @@ c_hierarchy_view::c_hierarchy_view(QWidget* parent) : QWidget(parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // The reference SimpleToolWindowPanel(vertical = true): a horizontal toolbar above the tree.
     auto* toolbar = new QWidget(this);
     auto* tools = new QHBoxLayout(toolbar);
     tools->setContentsMargins(6, 2, 6, 2);
@@ -185,15 +185,14 @@ c_hierarchy_view::c_hierarchy_view(QWidget* parent) : QWidget(parent)
     m_scope_button->set_chevron(true);
     m_scope_button->setFixedHeight(26);
     tools->addWidget(m_scope_button);
-    c_flat_button* refresh_button = add_tool(QString(), tr("Refresh"), false);
+    m_refresh_button = add_tool(QString(), tr("Refresh"), false);
     m_autoscroll_button = add_tool(QStringLiteral("autoscroll_to_source"), tr("Navigate with Single Click"), true);
     c_flat_button* expand = add_tool(QString(), tr("Expand All"), false);
     expand->set_icon(e_icon::expand_all);
     c_flat_button* collapse = add_tool(QString(), tr("Collapse All"), false);
     collapse->set_icon(e_icon::collapse_all);
-    // The reference HierarchyBrowserBase.appendActions tail: Pin tab, Export to Text File, Close.
     m_pin_button = add_tool(QStringLiteral("pin"), tr("Pin Active Tool Window Tab"), true);
-    c_flat_button* export_button = add_tool(QStringLiteral("export"), tr("Export to Text File"), false);
+    m_export_button = add_tool(QStringLiteral("export"), tr("Export to Text File"), false);
     c_flat_button* close_button = add_tool(QString(), tr("Close"), false);
     close_button->set_icon(e_icon::close);
     tools->addStretch(1);
@@ -267,7 +266,7 @@ c_hierarchy_view::c_hierarchy_view(QWidget* parent) : QWidget(parent)
                 save_state();
             });
     connect(m_scope_button, &QAbstractButton::clicked, this, &c_hierarchy_view::choose_scope);
-    connect(refresh_button, &QAbstractButton::clicked, this, &c_hierarchy_view::refresh);
+    connect(m_refresh_button, &QAbstractButton::clicked, this, &c_hierarchy_view::refresh);
     connect(expand, &QAbstractButton::clicked, this, &c_hierarchy_view::expand_all);
     connect(collapse, &QAbstractButton::clicked, this, &c_hierarchy_view::collapse_all);
     connect(m_pin_button, &QAbstractButton::toggled, this,
@@ -276,9 +275,10 @@ c_hierarchy_view::c_hierarchy_view(QWidget* parent) : QWidget(parent)
                 m_pin_button->set_svg(on ? QStringLiteral("pin_selected") : QStringLiteral("pin"));
                 emit pin_changed(on);
             });
-    connect(export_button, &QAbstractButton::clicked, this, &c_hierarchy_view::export_to_file);
+    connect(m_export_button, &QAbstractButton::clicked, this, &c_hierarchy_view::export_to_file);
     connect(close_button, &QAbstractButton::clicked, this, &c_hierarchy_view::close_requested);
     connect(m_tree, &QTreeWidget::itemExpanded, this, &c_hierarchy_view::load_children);
+    bind_tree_expander(m_tree, expand, collapse);
     auto open = [this](QTreeWidgetItem* node, bool focus)
     {
         if (!node || node->data(0, k_placeholder_role).toBool())
@@ -372,7 +372,6 @@ bool c_hierarchy_view::show_hierarchy(e_hierarchy_kind kind, c_code_editor* edit
                               const QJsonArray roots = result.toArray();
                               if (!error.isEmpty() || roots.isEmpty())
                               {
-                                  // The reference label.hierarchy.is.not.supported.for.0 text.
                                   show_empty(error.isEmpty() ? tr("Hierarchy is not supported for '%1'").arg(word)
                                                              : error);
                                   return;
@@ -388,8 +387,6 @@ bool c_hierarchy_view::show_hierarchy(e_hierarchy_kind kind, c_code_editor* edit
         prepare(position);
         return true;
     }
-    // Method hierarchy: the type hierarchy of the class that encloses the method at the caret, with every class
-    // marked by whether it defines a method of that name.
     m_method = word;
     client->request(QStringLiteral("textDocument/documentSymbol"),
                     QJsonObject { { "textDocument", QJsonObject { { "uri", uri } } } },
@@ -399,7 +396,6 @@ bool c_hierarchy_view::show_hierarchy(e_hierarchy_kind kind, c_code_editor* edit
                         {
                             return;
                         }
-                        // The innermost class / struct / interface whose range contains the caret line.
                         QJsonObject best;
                         std::function<void(const QJsonArray&)> walk = [&](const QJsonArray& symbols)
                         {
@@ -486,7 +482,6 @@ void c_hierarchy_view::rebuild()
 
     if (m_kind != e_hierarchy_kind::call && m_type_view == e_type_view::class_hierarchy)
     {
-        // Walk the first supertype chain to the top, then show it top-down with the element's subtypes below.
         const int generation = m_generation;
         auto chain = std::make_shared<QList<QJsonObject>>();
         chain->append(m_item);
@@ -619,7 +614,6 @@ void c_hierarchy_view::load_children(QTreeWidgetItem* node)
 
 void c_hierarchy_view::add_children(QTreeWidgetItem* node, const QList<QJsonObject>& items, bool lazy)
 {
-    // Remove the placeholder.
     for (int i = node->childCount() - 1; i >= 0; --i)
     {
         if (node->child(i)->data(0, k_placeholder_role).toBool())
@@ -640,7 +634,6 @@ void c_hierarchy_view::add_children(QTreeWidgetItem* node, const QList<QJsonObje
         std::sort(shown.begin(), shown.end(), [](const QJsonObject& a, const QJsonObject& b)
                   { return a.value("name").toString().compare(b.value("name").toString(), Qt::CaseInsensitive) < 0; });
     }
-    // Recursion guard: a call cycle shows the repeated node without children.
     QSet<QString> ancestors;
     for (QTreeWidgetItem* p = node; p; p = p->parent())
     {
@@ -681,14 +674,12 @@ void c_hierarchy_view::show_empty(const QString& text)
 
 void c_hierarchy_view::mark_method(QTreeWidgetItem* node)
 {
-    // The reference legend: classes that define the method show it, the others are grey.
     const QJsonObject item = QJsonObject::fromVariantMap(node->data(0, k_item_role).toMap());
     QFile file(c_lsp_client::path(item.value("uri").toString()));
     if (m_method.isEmpty() || !file.open(QIODevice::ReadOnly | QIODevice::Text))
     {
         return;
     }
-    // The class body: from the class name to the brace that closes it (servers may report only the name range).
     int first = 0;
     int column = 0;
     read_start(item, "selectionRange", first, column);
@@ -737,7 +728,6 @@ void c_hierarchy_view::mark_method(QTreeWidgetItem* node)
 void c_hierarchy_view::update_toolbar()
 {
     const bool calls = m_kind == e_hierarchy_kind::call;
-    // Call hierarchy: Caller / Callee Methods Hierarchy use the supertypes / subtypes icons like the reference.
     m_class_button->set_svg(calls ? QStringLiteral("supertypes") : QStringLiteral("class_hierarchy"));
     m_class_button->setToolTip(calls ? tr("Caller Methods Hierarchy") : tr("Class Hierarchy"));
     m_super_button->set_svg(calls ? QStringLiteral("subtypes") : QStringLiteral("supertypes"));
@@ -756,6 +746,13 @@ void c_hierarchy_view::update_toolbar()
         m_sub_button->setChecked(m_type_view == e_type_view::subtypes);
     }
     m_scope_button->setText(m_scope);
+    const bool valid = !m_item.isEmpty();
+    for (QAbstractButton* button :
+         std::initializer_list<QAbstractButton*> { m_class_button, m_super_button, m_sub_button, m_sort_button,
+                                                   m_scope_button, m_refresh_button, m_export_button })
+    {
+        button->setEnabled(valid);
+    }
 }
 
 void c_hierarchy_view::choose_scope()

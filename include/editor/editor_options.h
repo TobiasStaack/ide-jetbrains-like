@@ -18,13 +18,11 @@ namespace ts_ide
  */
 struct editor_options_t
 {
-    // Font
     QString font_family = QStringLiteral("JetBrains Mono"); ///< Editor font family.
     double font_size = 13.0;                               ///< Size in points as shown by TS IDE (px here).
     double line_height = 1.2;                              ///< Line height factor.
     bool ligatures = false;                                ///< Enable ligatures.
 
-    // General
     bool ctrl_wheel_zoom = false;                         ///< Change font size with Ctrl+Mouse Wheel.
     bool soft_wrap = true;                                ///< Soft-wrap files matching soft_wrap_patterns.
     QString soft_wrap_patterns = QStringLiteral("*.md; *.txt; *.rst; *.adoc"); ///< Patterns.
@@ -36,7 +34,6 @@ struct editor_options_t
     bool remove_trailing_blank_lines = false;             ///< Remove trailing blank lines at EOF.
     bool ensure_newline_at_eof = false;                   ///< Ensure every saved file ends with a line break.
 
-    // Appearance
     bool caret_blinking = true;     ///< Caret blinking.
     int caret_blink_ms = 500;       ///< Blink period.
     bool block_caret = false;       ///< Use block caret.
@@ -45,14 +42,12 @@ struct editor_options_t
     bool indent_guides = true;      ///< Show indent guides.
     bool hard_wrap_guide = true;    ///< Show hard wrap and visual guides.
 
-    // Editor tabs
     QString tab_placement = QStringLiteral("Top"); ///< Top / Bottom / Left / Right / None.
     bool tab_show_icon = true;                     ///< Show file icon.
     bool tab_show_extension = true;                ///< Show file extension.
     bool tab_mark_modified = false;                ///< Mark modified (*).
     int tab_limit = 30;                            ///< Tab limit.
 
-    // Code Style (General + C/C++ Tabs and Indents)
     QString line_separator = QStringLiteral("System-Dependent"); ///< Line separator for new files.
     int hard_wrap_at = 120;   ///< Right margin.
     bool use_tabs = false;    ///< Indent with tab characters.

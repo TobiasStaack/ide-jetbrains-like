@@ -234,6 +234,12 @@ public:
     c_content_tab(const QString& text, bool closable, QWidget* parent = nullptr);
 
     /**
+     * @brief Tells whether the tab shows a close button.
+     * @return True for a closable tab.
+     */
+    bool is_closable() const { return m_closable; }
+
+    /**
      * @brief Returns the size of text, insets and close button.
      * @return Size hint.
      */
@@ -333,6 +339,29 @@ public:
      * @return Current tab.
      */
     int current_tab() const;
+
+    /**
+     * @brief Returns the number of tabs.
+     * @return Tab count.
+     */
+    int tab_count() const;
+
+    /**
+     * @brief Selects the next or previous tab cyclically and emits tab_changed(), like the reference NextTab action.
+     * @param forward True for the next tab.
+     */
+    void select_adjacent_tab(bool forward);
+
+    /**
+     * @brief Tells whether the selected tab can be closed (the reference ContentManager.canCloseContents()).
+     * @return True if the selected tab is closable.
+     */
+    bool can_close_current_tab() const;
+
+    /**
+     * @brief Asks the owner to close the selected tab by emitting tab_close_requested().
+     */
+    void close_current_tab();
 
     /**
      * @brief Adds an icon button to the left action group (after the tabs).

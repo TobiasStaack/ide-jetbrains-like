@@ -6,7 +6,12 @@
 #include "core/user_prefs.h"
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+
 #include <QProcess>
+#include <algorithm>
 
 namespace ts_ide
 {
@@ -17,9 +22,10 @@ namespace ts_ide
  * @param args      git arguments.
  * @param parent    Owner of the QProcess.
  * @param handler   Completion callback.
+ * @param extra_env Additional environment variables.
  */
 static void start_git(const QString& directory, const QStringList& args, QObject* parent,
-                      const c_git_service::result_handler_t& handler)
+                      const c_git_service::result_handler_t& handler, const QHash<QString, QString>& extra_env = {})
 {
     auto* process = new QProcess(parent);
     process->setWorkingDirectory(directory);
@@ -27,6 +33,10 @@ static void start_git(const QString& directory, const QStringList& args, QObject
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
     env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+    for (auto it = extra_env.begin(); it != extra_env.end(); ++it)
+    {
+        env.insert(it.key(), it.value());
+    }
     process->setProcessEnvironment(env);
     QObject::connect(process, &QProcess::finished, parent,
                      [process, handler](int code, QProcess::ExitStatus)
@@ -62,6 +72,12 @@ void c_git_service::set_root(const QString& root)
     m_repository = false;
     m_branch.clear();
     m_changes.clear();
+    m_git_dir.clear();
+    m_common_dir.clear();
+    m_state = e_repo_state::normal;
+    m_fresh = false;
+    m_remotes.clear();
+    m_upstreams.clear();
     refresh();
 }
 
@@ -83,6 +99,77 @@ const QStringList& c_git_service::ignored() const
 const std::vector<git_change_t>& c_git_service::changes() const
 {
     return m_changes;
+}
+
+bool c_git_service::has_conflicts() const
+{
+    return std::any_of(m_changes.begin(), m_changes.end(),
+                       [](const git_change_t& c) { return c.kind == e_change_kind::conflicted; });
+}
+
+bool c_git_service::has_tracked_changes() const
+{
+    return std::any_of(m_changes.begin(), m_changes.end(),
+                       [](const git_change_t& c) { return c.kind != e_change_kind::untracked; });
+}
+
+void c_git_service::read_git_dir()
+{
+    m_state = e_repo_state::normal;
+    m_remotes.clear();
+    m_upstreams.clear();
+    if (m_git_dir.isEmpty())
+    {
+        return;
+    }
+    const QDir dir(m_git_dir);
+    if (dir.exists(QStringLiteral("rebase-merge")) || dir.exists(QStringLiteral("rebase-apply")))
+    {
+        m_state = e_repo_state::rebasing;
+    }
+    else if (dir.exists(QStringLiteral("MERGE_HEAD")))
+    {
+        m_state = e_repo_state::merging;
+    }
+    else if (dir.exists(QStringLiteral("CHERRY_PICK_HEAD")))
+    {
+        m_state = e_repo_state::cherry_picking;
+    }
+    else if (dir.exists(QStringLiteral("REVERT_HEAD")))
+    {
+        m_state = e_repo_state::reverting;
+    }
+    else if (m_branch == QLatin1String("HEAD"))
+    {
+        m_state = e_repo_state::detached;
+    }
+    QFile config(QDir(m_common_dir.isEmpty() ? m_git_dir : m_common_dir).filePath(QStringLiteral("config")));
+    if (!config.open(QIODevice::ReadOnly | QIODevice::Text))
+    {
+        return;
+    }
+    static const QRegularExpression section(QStringLiteral(R"re(^\s*\[\s*(\w+)\s+"([^"]*)"\s*\])re"));
+    static const QRegularExpression merge_key(QStringLiteral(R"(^\s*merge\s*=)"),
+                                              QRegularExpression::CaseInsensitiveOption);
+    QString kind;
+    QString name;
+    for (const QString& line : QString::fromUtf8(config.readAll()).split(QLatin1Char('\n')))
+    {
+        if (line.trimmed().startsWith(QLatin1Char('[')))
+        {
+            const QRegularExpressionMatch match = section.match(line);
+            kind = match.hasMatch() ? match.captured(1).toLower() : QString();
+            name = match.captured(2);
+            if (kind == QLatin1String("remote") && !m_remotes.contains(name))
+            {
+                m_remotes << name;
+            }
+        }
+        else if (kind == QLatin1String("branch") && merge_key.match(line).hasMatch())
+        {
+            m_upstreams.insert(name);
+        }
+    }
 }
 
 void c_git_service::refresh()
@@ -107,7 +194,8 @@ void c_git_service::refresh()
                     if (line.startsWith(QLatin1String("## ")))
                     {
                         QString head = line.mid(3);
-                        if (head.startsWith(QLatin1String("No commits yet on ")))
+                        m_fresh = head.startsWith(QLatin1String("No commits yet on "));
+                        if (m_fresh)
                         {
                             head = head.mid(18);
                         }
@@ -163,12 +251,48 @@ void c_git_service::refresh()
                     m_changes.push_back(change);
                 }
             }
-            emit state_changed();
+            if (!m_repository)
+            {
+                m_git_dir.clear();
+                m_common_dir.clear();
+                m_fresh = false;
+                read_git_dir();
+                emit state_changed();
+                return;
+            }
+            if (!m_git_dir.isEmpty())
+            {
+                read_git_dir();
+                emit state_changed();
+                return;
+            }
+            run(
+                { QStringLiteral("rev-parse"), QStringLiteral("--absolute-git-dir"),
+                  QStringLiteral("--git-common-dir") },
+                [this](int rev_code, const QString& rev_output)
+                {
+                    const QStringList lines = rev_output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+                    if (rev_code == 0 && lines.size() >= 2)
+                    {
+                        m_git_dir = lines.at(0).trimmed();
+                        const QString common = lines.at(1).trimmed();
+                        m_common_dir = QFileInfo(common).isAbsolute() ? common : QDir(m_root).absoluteFilePath(common);
+                    }
+                    read_git_dir();
+                    emit state_changed();
+                },
+                false);
         },
         false);
 }
 
 void c_git_service::run(const QStringList& args, result_handler_t handler, bool log)
+{
+    run_with_env(args, {}, std::move(handler), log);
+}
+
+void c_git_service::run_with_env(const QStringList& args, const QHash<QString, QString>& env, result_handler_t handler,
+                                 bool log)
 {
     if (m_root.isEmpty())
     {
@@ -178,18 +302,20 @@ void c_git_service::run(const QStringList& args, result_handler_t handler, bool 
     {
         emit console_output(QStringLiteral("$ git ") + args.join(QLatin1Char(' ')) + QLatin1Char('\n'));
     }
-    start_git(m_root, args, this,
-              [this, handler, log](int code, const QString& output)
-              {
-                  if (log && !output.isEmpty())
-                  {
-                      emit console_output(output.endsWith(QLatin1Char('\n')) ? output : output + QLatin1Char('\n'));
-                  }
-                  if (handler)
-                  {
-                      handler(code, output);
-                  }
-              });
+    start_git(
+        m_root, args, this,
+        [this, handler, log](int code, const QString& output)
+        {
+            if (log && !output.isEmpty())
+            {
+                emit console_output(output.endsWith(QLatin1Char('\n')) ? output : output + QLatin1Char('\n'));
+            }
+            if (handler)
+            {
+                handler(code, output);
+            }
+        },
+        env);
 }
 
 void c_git_service::init()
@@ -212,12 +338,16 @@ void c_git_service::commit(const QStringList& files, const QString& message, boo
     }
     QStringList add_args = { QStringLiteral("add"), QStringLiteral("-A"), QStringLiteral("--") };
     add_args += files;
+    m_committing = true;
+    emit state_changed();
     run(add_args,
         [this, files, message, amend, push_after, extra](int code, const QString& output)
         {
             if (code != 0)
             {
+                m_committing = false;
                 emit notification(output.trimmed(), true);
+                refresh();
                 return;
             }
             QStringList args = { QStringLiteral("commit"), QStringLiteral("-m"), message };
@@ -231,6 +361,7 @@ void c_git_service::commit(const QStringList& files, const QString& message, boo
             run(args,
                 [this, files, push_after](int commit_code, const QString& commit_output)
                 {
+                    m_committing = false;
                     if (commit_code != 0)
                     {
                         emit notification(commit_output.trimmed(), true);
@@ -270,9 +401,16 @@ void c_git_service::pull()
 
 void c_git_service::fetch()
 {
+    if (m_fetching)
+    {
+        return;
+    }
+    m_fetching = true;
+    emit state_changed();
     run({ QStringLiteral("fetch"), QStringLiteral("--all"), QStringLiteral("--prune") },
         [this](int code, const QString& output)
         {
+            m_fetching = false;
             emit notification(code == 0 ? tr("Fetched all remotes") : output.trimmed(), code != 0);
             refresh();
         });
@@ -282,7 +420,6 @@ void c_git_service::checkout(const QString& branch)
 {
     QString local = branch;
     QStringList args = { QStringLiteral("checkout") };
-    // "origin/feature" → create a local tracking branch "feature".
     if (branch.contains(QLatin1Char('/')) && !branch.startsWith(QLatin1String("refs/")))
     {
         local = branch.section(QLatin1Char('/'), 1);
@@ -400,7 +537,6 @@ void c_git_service::diff(const QString& file, std::function<void(const QString&)
                 handler(output);
                 return;
             }
-            // Untracked or repository without commits: show the whole file as added.
             run(
                 { QStringLiteral("diff"), QStringLiteral("--no-index"), QStringLiteral("/dev/null"), file },
                 [handler](int, const QString& added) { handler(added); }, false);

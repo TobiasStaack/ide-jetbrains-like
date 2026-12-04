@@ -81,6 +81,13 @@ public:
     void set_running(bool running);
 
     /**
+     * @brief Applies the reference executor and Stop action states to the run widget buttons.
+     * @param can_run  True if Run and Debug can start the selected configuration (ExecutorAction.update()).
+     * @param can_stop True if anything can be stopped; Stop is hidden otherwise (StopAction in NewUiRunToolbar).
+     */
+    void set_run_actions(bool can_run, bool can_stop);
+
+    /**
      * @brief Opens the inline main menu (hamburger behaviour).
      */
     void show_main_menu();

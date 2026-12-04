@@ -41,7 +41,6 @@ c_data_source_dialog::c_data_source_dialog(const QString& project, const QList<d
     auto* body = new QHBoxLayout();
     root->addLayout(body, 1);
 
-    // Left: "+" / "−" toolbar and the data source list.
     auto* left = new QVBoxLayout();
     auto* toolbar = new QHBoxLayout();
     auto* add = new QToolButton(this);
@@ -69,7 +68,6 @@ c_data_source_dialog::c_data_source_dialog(const QString& project, const QList<d
     left->addWidget(m_list, 1);
     body->addLayout(left);
 
-    // Right: the General tab of the reference data source page.
     m_pages = new QStackedWidget(this);
     auto* empty = new QLabel(tr("No data sources"), m_pages);
     empty->setAlignment(Qt::AlignCenter);

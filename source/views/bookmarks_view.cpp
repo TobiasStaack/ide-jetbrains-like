@@ -51,8 +51,6 @@ public:
         initStyleOption(&opt, index);
         const QString secondary = index.data(k_secondary_role).toString();
         opt.text.clear();
-        // The style paints only the background and selection; passing an invalid index to the base class would
-        // let it re-read the display text and paint it a second time under the segments below.
         const QWidget* widget = opt.widget;
         QStyle* style = widget ? widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
@@ -171,7 +169,6 @@ bookmark_list_t& c_bookmarks_view::default_list()
             return list;
         }
     }
-    // The reference names the first default list after the project.
     bookmark_list_t list;
     list.name = m_root.isEmpty() ? tr("Bookmarks") : QFileInfo(m_root).fileName();
     list.is_default = true;
@@ -238,6 +235,31 @@ void c_bookmarks_view::create_list()
     save();
 }
 
+bool c_bookmarks_view::can_edit_selected() const
+{
+    const QList<QTreeWidgetItem*> selected = selectedItems();
+    return selected.size() == 1 && selected.front()->data(0, k_kind_role).toInt() != 2;
+}
+
+bool c_bookmarks_view::contains_file(const QString& file) const
+{
+    if (file.isEmpty())
+    {
+        return false;
+    }
+    for (const bookmark_list_t& list : m_lists)
+    {
+        for (const bookmark_t& bookmark : list.bookmarks)
+        {
+            if (bookmark.file == file || (QFileInfo(bookmark.file).isDir() && file.startsWith(bookmark.file + '/')))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void c_bookmarks_view::edit_selected()
 {
     QTreeWidgetItem* item = currentItem();
@@ -277,7 +299,6 @@ void c_bookmarks_view::edit_selected()
 
 void c_bookmarks_view::delete_selected()
 {
-    // Collect first, then erase from the back so the stored indices stay valid.
     std::vector<std::pair<int, int>> bookmarks;
     std::vector<int> lists;
     for (QTreeWidgetItem* item : selectedItems())
@@ -358,7 +379,6 @@ void c_bookmarks_view::add_options(QMenu* menu)
                 });
     };
     add_toggle(tr("Group Line Bookmarks by File"), &m_group_by_file);
-    // TODO: Mnemonic bookmarks, the preview tab and autoscroll from source are not implemented.
     menu->addAction(tr("Ask Before Rewriting Mnemonic"))->setEnabled(false);
     menu->addAction(tr("Ask Before Deleting Multiple Bookmarks"))->setEnabled(false);
     menu->addSeparator();
@@ -380,7 +400,6 @@ void c_bookmarks_view::paintEvent(QPaintEvent* event)
     {
         return;
     }
-    // The reference StatusText of the empty tree (BookmarkBundle "status.text.*").
     QPainter painter(viewport());
     painter.setPen(get_palette().text_muted);
     const QStringList lines = { tr("No bookmarks added."), tr("Add Bookmark (%1) to code lines,").arg("F11"),

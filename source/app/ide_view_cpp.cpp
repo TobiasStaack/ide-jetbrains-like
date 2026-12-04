@@ -131,7 +131,6 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
     }
     else if (id == QLatin1String("navigate.file_path"))
     {
-        // the reference "File Path" popup: every parent directory; choosing one opens it in the file manager.
         QMenu* menu = new QMenu(this);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         QFileInfo info(editor->file_path());
@@ -176,7 +175,6 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
     }
     else if (id == QLatin1String("view.compare_clipboard"))
     {
-        // Diff of clipboard vs. selection (or whole file), shown in the diff viewer.
         QTemporaryDir dir;
         if (!dir.isValid())
         {
@@ -254,12 +252,10 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
     else if (id == QLatin1String("code.override_members") || id == QLatin1String("code.implement_members") ||
              id == QLatin1String("code.generate_definitions"))
     {
-        // clangd offers these as code actions (Define outline, Override pure virtual methods ...).
         m_insight->handle_action(QStringLiteral("code.generate"));
     }
     else if (id == QLatin1String("code.generate_popup"))
     {
-        // the reference "Generate" popup (Alt+Insert) for C++.
         const bool in_class = !cpp_enclosing_class(editor).isEmpty();
         QMenu* menu = new QMenu(this);
         menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -365,7 +361,6 @@ void c_ide_view::update_target_banner(c_code_editor* editor)
         return;
     }
     const QString path = editor->file_path();
-    // C# files without a language server get the setup notification instead (dotnet/dotnet_integration.h).
     if (const QString csharp = m_dotnet ? m_dotnet->banner_for(path) : QString(); !csharp.isEmpty())
     {
         editor->set_banner(csharp, c_dotnet_integration::banner_action());
@@ -376,7 +371,6 @@ void c_ide_view::update_target_banner(c_code_editor* editor)
         editor->set_banner(QString());
         return;
     }
-    // Only sources inside the project tree, and only when a compile database exists (as reference after a reload).
     if (QDir(m_root).relativeFilePath(path).startsWith(QLatin1String("..")))
     {
         editor->set_banner(QString());

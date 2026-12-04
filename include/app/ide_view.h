@@ -35,6 +35,7 @@ class c_platform_actions;
 class c_find_bar;
 class c_flat_button;
 class c_git_log_view;
+class c_git_operations;
 class c_git_service;
 class c_menu_factory;
 class c_problems_view;
@@ -101,6 +102,9 @@ public:
      */
     c_ide_view(c_status_bar* status_bar, QWidget* parent = nullptr);
 
+    /** @brief Releases the toolbar state bindings before the tool windows are destroyed. */
+    ~c_ide_view() override;
+
     /**
      * @brief Opens a project directory (empty = "light edit" mode without project).
      * @param root Absolute directory.
@@ -141,6 +145,38 @@ public:
      * @return True if entries with this rule are enabled.
      */
     bool is_enabled(e_menu_state state) const;
+
+    /**
+     * @brief Tells whether the project view has the focus, so edit actions apply to its selection.
+     * @return True if the focus is inside the project view.
+     */
+    bool tree_focused() const;
+
+    /**
+     * @brief Maximizes the focused tool window, or restores the layout if one is maximized.
+     */
+    void toggle_maximized_tool();
+
+    /**
+     * @brief Refines the state of one action like the reference's AnAction.update() (language of the current file,
+     *        build system, selected run configuration, running processes, paused debugger).
+     * @param id      Action id.
+     * @param enabled In: state from the e_menu_state rule; out: narrowed state.
+     * @param visible In: visibility from the rules; out: narrowed visibility.
+     */
+    void update_action_state(const QString& id, bool& enabled, bool& visible) const;
+
+    /**
+     * @brief Returns whether an executor of the run widget can start the selected configuration or the current file.
+     * @return True if Run / Debug are enabled.
+     */
+    bool can_run_selected() const;
+
+    /**
+     * @brief Returns whether anything can be stopped (a running process or a live debug session).
+     * @return True if Stop is enabled.
+     */
+    bool has_stoppable() const;
 
     /**
      * @brief Shows, focuses or hides a tool window.
@@ -300,6 +336,9 @@ signals:
      */
     void running_changed(bool running);
 
+    /** @brief Inputs of the run / debug action states changed (configuration, editor, processes, debugger). */
+    void run_actions_changed();
+
     /**
      * @brief Search Everywhere should open.
      * @param scope Scope index (see e_search_scope).
@@ -336,6 +375,10 @@ private:
      * @brief Updates the checked state of the tool strip buttons.
      */
     void sync_strip_buttons();
+    /**
+     * @brief Shows or hides the capability-dependent tool windows and their stripe buttons for the open project.
+     */
+    void apply_capabilities();
     /**
      * @brief Handles a new active editor.
      * @param editor Editor (nullptr if none).
@@ -387,6 +430,31 @@ private:
 
     /** @brief Shows the running processes popup (Run | Show Running List). */
     void show_running_list();
+
+    /**
+     * @brief Executes the Run, Build and Refactor actions implemented in ide_view_run_tools.cpp (Debug…, Attach to
+     *        Process, Open Core Dump, Show Execution Point, Rename File, Compile, Stop Background Processes).
+     * @param id Action id.
+     * @return True if the id was handled.
+     */
+    bool handle_run_tool_action(const QString& id);
+
+    /**
+     * @brief Finds the compile command of a source file in the CMake compilation database.
+     * @param file      Absolute source path.
+     * @param directory Receives the compile directory.
+     * @return Shell command line, empty if the file has no build rule.
+     */
+    QString compile_command(const QString& file, QString& directory) const;
+
+    /**
+     * @brief Starts a native debug session that attaches to a process or opens a core dump.
+     * @param name      Session title.
+     * @param program   Executable.
+     * @param pid       Process id (0 for a core dump).
+     * @param core_file Core dump (empty when attaching).
+     */
+    void start_native_session(const QString& name, const QString& program, qint64 pid, const QString& core_file);
     /**
      * @brief Shows the project tree context menu.
      * @param global_pos Position.
@@ -425,6 +493,13 @@ private:
      * @return Changed ranges (empty if unchanged; all lines for a file added since the last revision).
      */
     std::vector<line_range_t> vcs_changed_lines(const QString& path, const QString& text, bool* tracked) const;
+    /**
+     * @brief Shows the reference's post-reformat hint (FileInEditorProcessor) with the "Show the Reformat dialog"
+     *        link.
+     * @param editor  Editor that was formatted.
+     * @param message First line of the hint.
+     */
+    void show_reformat_hint(c_code_editor* editor, const QString& message);
 
     /**
      * @brief Executes an editor action.
@@ -534,6 +609,7 @@ private:
     void close_terminal(int index);
 
     c_status_bar* m_status;                   ///< Shared status bar.
+    class c_reformat_runner* m_reformat = nullptr; ///< Running reformat task (null while idle).
     c_menu_factory* m_menus = nullptr;        ///< Menu factory (context menus).
     c_git_service* m_git = nullptr;           ///< Git service.
     c_run_service* m_runner = nullptr;        ///< Build / run service.
@@ -640,6 +716,8 @@ private:
     c_debug_view* m_debug_view = nullptr;           ///< Debug sessions.
     c_tool_window* m_find_window = nullptr;         ///< "Find" (usages, hierarchies).
     c_usages_view* m_usages = nullptr;              ///< Find results.
+    QList<int> m_restore_horizontal;                ///< Horizontal splitter sizes before Maximize Tool Window.
+    QList<int> m_restore_vertical;                  ///< Vertical splitter sizes before Maximize Tool Window.
     c_lsp_manager* m_lsp = nullptr;                 ///< Language servers.
     c_code_insight* m_insight = nullptr;            ///< Language-aware actions.
 
@@ -656,6 +734,7 @@ private:
     QStringList m_inspection_files;                          ///< Files of the last inspection (rerun).
     QString m_inspection_scope;                              ///< Scope title of the last inspection.
     c_git_log_view* m_git_log = nullptr;     ///< Git log / console.
+    c_git_operations* m_git_ops = nullptr;   ///< Pull, Merge, Tag, Reset, Stash dialogs and the VCS Operations popup.
     QListWidget* m_notifications = nullptr;  ///< Notification list.
     c_editor_area* m_editors = nullptr;      ///< Editor area.
     c_find_bar* m_find = nullptr;            ///< Find / replace bar.

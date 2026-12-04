@@ -67,8 +67,6 @@ void collect_cmake_files(const QString& directory, QStringList& out, int depth =
  */
 QString include_guard(const QString& project_root, const QString& file)
 {
-    // Settings > C/C++ > Code Generation > Header guard pattern (reference default
-    // ${PROJECT_NAME}_${FILE_NAME}_${EXT}).
     QString guard = cpp_codegen_t::load().guard_pattern;
     if (guard.trimmed().isEmpty())
     {
@@ -156,7 +154,6 @@ bool cmake_add_sources(const cmake_declared_target_t& target, const QStringList&
     {
         return false;
     }
-    // Find the closing parenthesis of the call (nested generator expressions allowed).
     qsizetype pos = text.indexOf(QLatin1Char('('), m.capturedStart());
     int depth = 0;
     qsizetype close = -1;
@@ -193,7 +190,6 @@ bool cmake_add_sources(const cmake_declared_target_t& target, const QStringList&
     {
         return false;
     }
-    // Keep a trailing newline before ')' on multi-line calls.
     qsizetype at = close;
     while (multiline && at > pos && text[at - 1].isSpace())
     {
@@ -272,14 +268,12 @@ c_new_cpp_dialog::c_new_cpp_dialog(e_new_cpp_kind kind, const QString& directory
     {
         auto* item = new QListWidgetItem(target.name, m_target_list);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-        // reference pre-selects the target whose CMakeLists.txt is closest above the directory.
         const QString dir = QFileInfo(target.cmake_file).absolutePath();
         const bool near = directory == dir || directory.startsWith(dir + QLatin1Char('/'));
         item->setCheckState(near && m_targets.size() == 1 ? Qt::Checked : Qt::Unchecked);
     }
     if (m_targets.size() > 1)
     {
-        // Pre-check the first target declared in the nearest CMakeLists.txt.
         int best = -1;
         qsizetype best_len = -1;
         for (int i = 0; i < static_cast<int>(m_targets.size()); ++i)
@@ -346,7 +340,6 @@ QStringList c_new_cpp_dialog::planned_files() const
     {
         return files;
     }
-    // A typed extension wins over the combo, like in reference.
     const bool has_ext = !QFileInfo(name).suffix().isEmpty();
     files << dir.filePath(has_ext ? name : name + type);
     if (m_kind == e_new_cpp_kind::source_file && m_with_header->isChecked())
@@ -396,7 +389,6 @@ QStringList c_new_cpp_dialog::create_files(QString& error) const
         error = tr("Name is empty");
         return {};
     }
-    // Contents come from Settings › Editor › File and Code Templates.
     if (m_kind == e_new_cpp_kind::cpp_class)
     {
         const QString name = m_name->text().trimmed();

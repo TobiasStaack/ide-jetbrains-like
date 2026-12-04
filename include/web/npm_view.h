@@ -28,6 +28,9 @@ public:
      */
     explicit c_npm_view(QWidget* parent = nullptr);
 
+    /** @brief Releases the toolbar state bindings before the child widgets are destroyed. */
+    ~c_npm_view() override;
+
     /**
      * @brief Tells whether a project has a package.json (the tool window is only offered then).
      * @param root Project root.

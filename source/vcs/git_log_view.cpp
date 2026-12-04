@@ -6,6 +6,7 @@
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "vcs/git_log_filters.h"
+#include "vcs/git_operations.h"
 #include "vcs/git_service.h"
 #include "views/console_view.h"
 #include "widgets/diff_viewer.h"
@@ -104,8 +105,6 @@ QString best_head_ref(const QVector<log_ref_t>& refs, int& rank)
     QString best_name;
     for (const log_ref_t& ref : refs)
     {
-        // GitRefComparator.getType(): the current branch has no type of its own, so it ranks as MASTER or
-        // LOCAL_BRANCH.
         int ref_rank = 7;
         switch (ref.kind)
         {
@@ -142,9 +141,8 @@ QColor graph_color(int color_id)
 {
     if (color_id == 0)
     {
-        return Qt::black; // The reference DefaultColorGenerator.putDefaultColor().
+        return Qt::black;
     }
-    // Java int arithmetic: wraps on overflow (colour ids are string hash codes).
     const auto java_int = [color_id](qint64 factor, qint64 offset)
     { return int(qint32(quint32(qint64(color_id) * factor + offset))); };
     const auto range_fix = [](int n) { return std::abs(n % 100) + 70; };
@@ -354,7 +352,7 @@ QVector<label_group_t> label_groups(const QVector<log_ref_t>& refs, bool compact
         case e_log_ref_kind::local:
             if (!heads.isEmpty() && current.isEmpty())
             {
-                current = ref.name; // The branch after "HEAD -> ".
+                current = ref.name;
             }
             locals.append(ref);
             break;
@@ -366,7 +364,6 @@ QVector<label_group_t> label_groups(const QVector<log_ref_t>& refs, bool compact
             break;
         }
     }
-    // Tracked pairs ("origin & master"), then the current branch when it is not tracked here.
     struct group_t
     {
         QString name;
@@ -655,7 +652,6 @@ private:
                 }
                 continue;
             }
-            // Filtered log: walk the full history through hidden commits to the nearest visible ancestors.
             QSet<QString> seen;
             QSet<int> targets;
             std::vector<std::pair<QString, bool>> stack;
@@ -749,7 +745,6 @@ public:
         painter->fillRect(option.rect, background);
         if (!selected && index.row() == m_model->hovered_row)
         {
-            // The reference getHoveredBackgroundColor: opaque values replace, others mix by their alpha.
             const QColor hover = pal.log_hover;
             QColor fill = hover;
             if (hover.alpha() < 255)
@@ -761,7 +756,6 @@ public:
             }
             painter->fillRect(option.rect, fill);
         }
-        // VcsLogHighlighters: merge commits grey, my commits bold (only the Author column while it is visible).
         QColor text_color = pal.text;
         if (!selected && m_model->highlight_merges && commit.parents.size() >= 2)
         {
@@ -793,7 +787,6 @@ public:
         const int text_left = option.rect.left() + graph_width(commit, option.rect.height());
         const int available = option.rect.right() - text_left;
 
-        // References (the reference LabelPainter): compact labels share one grey band, others get rounded pills.
         const bool compact = m_model->compact_refs;
         const QVector<label_group_t> groups =
             label_groups(commit.refs, compact, m_model->tag_names, m_model->upstreams);
@@ -881,7 +874,6 @@ private:
      */
     static qreal element_width(int height)
     {
-        // PaintUtil.alignToInt(FLOOR, ODD) of the scaled WIDTH_NODE.
         int width = int(std::floor(k_lane_width * height / 22.0));
         if (width % 2 == 0)
         {
@@ -932,7 +924,6 @@ private:
         painter.drawLine(from, to);
         if (arrow)
         {
-            // The reference rotate(): two strokes of 0.3 row heights at arccos(sqrt(0.7)) around the edge direction.
             const qreal cos = std::sqrt(0.7);
             const qreal sin = std::sqrt(0.3);
             const qreal dx = from.x() - arrow->x();
@@ -999,7 +990,6 @@ private:
         painter.setBrush(color);
         if (commit.head)
         {
-            // The reference HeadNodePainter: a larger circle with a ring cut out.
             painter.drawEllipse(center, radius + 1.5, radius + 1.5);
             painter.setBrush(background);
             painter.drawEllipse(center, radius, radius);
@@ -1123,7 +1113,8 @@ QString files_text(int count)
 
 } // namespace
 
-c_git_log_view::c_git_log_view(c_git_service* git, QWidget* parent) : QWidget(parent), m_git(git)
+c_git_log_view::c_git_log_view(c_git_service* git, QWidget* parent)
+    : QWidget(parent), m_git(git), m_operations(new c_git_operations(git, this))
 {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -1135,8 +1126,6 @@ c_git_log_view::c_git_log_view(c_git_service* git, QWidget* parent) : QWidget(pa
     log_layout->setContentsMargins(0, 0, 0, 0);
     log_layout->setSpacing(0);
 
-    // Vertical branches toolbar (the reference BranchesVcsLogUi "Git.Log.Branches" toolbar) and the collapsed
-    // "Branches" stripe (ExpandStripeButton) that replaces it while the panel is hidden.
     m_branches_bar = new c_action_toolbar(Qt::Vertical, log_page);
     m_branches_bar->set_button_gaps(2, 1);
     log_layout->addWidget(m_branches_bar, 0, Qt::AlignTop);
@@ -1157,8 +1146,6 @@ c_git_log_view::c_git_log_view(c_git_service* git, QWidget* parent) : QWidget(pa
                      });
     log_layout->addWidget(m_branches_line);
 
-    // BranchesVcsLogUi: OnePixelSplitter(0.3) of the branches tree and the MainFrame; MainFrame: the changes browser
-    // splitter (0.7) of the table and the details splitter, wrapped by the FrameDiffPreview splitter (0.7).
     m_main_splitter = make_splitter(Qt::Horizontal, log_page);
     m_branches_panel = build_branches_panel();
     m_main_splitter->addWidget(m_branches_panel);
@@ -1188,8 +1175,6 @@ c_git_log_view::c_git_log_view(c_git_service* git, QWidget* parent) : QWidget(pa
 
 QWidget* c_git_log_view::build_console_page()
 {
-    // VcsConsoleTabServiceImpl: the console with ConsoleView.createConsoleActions() in a vertical toolbar on the
-    // left (soft wraps, scroll to the end, clear all).
     auto* page = new QWidget(m_stack);
     auto* row = new QHBoxLayout(page);
     row->setContentsMargins(0, 0, 0, 0);
@@ -1230,7 +1215,6 @@ QWidget* c_git_log_view::build_console_page()
                 }
             });
     connect(clear, &QAbstractButton::clicked, m_console, &QPlainTextEdit::clear);
-    // GitVcsConsoleWriter: "HH:mm:ss.SSS: [root] git …" in the system output colour, then the output.
     connect(m_git, &c_git_service::console_output, this,
             [this](const QString& text)
             {
@@ -1254,7 +1238,6 @@ QWidget* c_git_log_view::build_console_page()
 
 QWidget* c_git_log_view::build_branches_panel()
 {
-    // BranchesVcsLogUi toolbar: Hide, separator, BranchesDashboardTreeComponent.createActionGroup().
     c_action_button* hide = m_branches_bar->add_action(QStringLiteral("chevron_left"), tr("Hide Git Branches"));
     m_branches_bar->add_separator();
     c_action_button* create = m_branches_bar->add_action(QStringLiteral("add"), tr("New Branch…"));
@@ -1277,7 +1260,6 @@ QWidget* c_git_log_view::build_branches_panel()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Inline search field with the height of the log toolbar (SearchLook.Inline).
     auto* search_row = new QWidget(panel);
     search_row->setFixedHeight(k_toolbar_height);
     auto* search_layout = new QHBoxLayout(search_row);
@@ -1312,7 +1294,6 @@ QWidget* c_git_log_view::build_branches_panel()
                     m_git->pull();
                     return;
                 }
-                // Fast-forwards a branch that is not checked out to its upstream (GitBranchesUpdater).
                 run_and_refresh(
                     { QStringLiteral("fetch"), QStringLiteral("."), branch + QStringLiteral("@{upstream}:") + branch });
             });
@@ -1409,7 +1390,6 @@ QWidget* c_git_log_view::build_branches_panel()
     connect(settings, &QAbstractButton::clicked, this,
             [this, settings]()
             {
-                // Git.Log.Branches.Settings: "On Single Click" options, then the grouping options.
                 const auto toggle = [this](const QString& text, bool& value, bool refill)
                 {
                     list_popup_item_t item;
@@ -1462,13 +1442,35 @@ QWidget* c_git_log_view::build_branches_panel()
     connect(m_branches, &QTreeWidget::itemDoubleClicked, this,
             [this](QTreeWidgetItem* item)
             {
-                // BranchesDashboardTreeController: a double click filters the log by the branch.
                 const QString branch = item->data(0, k_branch_role).toString();
                 if (!branch.isEmpty())
                 {
                     set_filter_values(0, QStringList { branch });
                 }
             });
+    auto update_states = [this, create, update, remove, compare, fetch, favorite, locate, expand, collapse]()
+    {
+        const QString branch = selected_branch();
+        const bool has_branch = !branch.isEmpty() && branch != QLatin1String("HEAD");
+        const bool is_local = m_local_branches.contains(branch);
+        const bool is_current = is_local && branch == m_git->current_branch();
+        const bool has_remotes = !m_git->remotes().isEmpty();
+        create->setEnabled(m_git->is_repository() && !m_git->is_fresh());
+        update->setVisible(has_remotes);
+        update->setEnabled(is_local && m_git->has_upstream(branch) && !m_git->is_fetch_running());
+        remove->setEnabled(has_branch && !is_current && !m_tags.contains(branch));
+        compare->setEnabled(has_branch && !is_current);
+        fetch->setEnabled(has_remotes && !m_git->is_fetch_running());
+        favorite->setEnabled(has_branch);
+        locate->setEnabled(has_branch);
+        const bool has_rows = m_branches->topLevelItemCount() > 0;
+        expand->setEnabled(has_rows);
+        collapse->setEnabled(has_rows);
+    };
+    connect(m_branches, &QTreeWidget::itemSelectionChanged, this, update_states);
+    connect(m_branches, &QTreeWidget::currentItemChanged, this, update_states);
+    connect(m_git, &c_git_service::state_changed, this, update_states);
+    update_states();
     return panel;
 }
 
@@ -1479,7 +1481,6 @@ QWidget* c_git_log_view::build_log_panel()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Filter toolbar: text field, filter popups and the right corner actions (VcsLogClassicFilterUi, MainFrame).
     auto* toolbar = new QWidget(panel);
     toolbar->setFixedHeight(k_toolbar_height);
     auto* bar = new QHBoxLayout(toolbar);
@@ -1518,7 +1519,6 @@ QWidget* c_git_log_view::build_log_panel()
         button->set_text_color(&palette_t::text);
         bar->addWidget(button);
         m_filter_buttons[kind] = button;
-        // FilterComponent: the clear button shown while a value is set.
         auto* clear = new c_action_button(QStringLiteral("close_small"), tr("Clear"), QString(), toolbar);
         clear->setFixedSize(16, 16);
         clear->hide();
@@ -1541,7 +1541,6 @@ QWidget* c_git_log_view::build_log_panel()
     }
     bar->addStretch(1);
 
-    // Vcs.Log.Toolbar.RightCorner: Refresh, Vcs.Log.Toolbar (Cherry-Pick), View Options, Go To Hash/Branch/Tag.
     auto* corner = new c_action_toolbar(Qt::Horizontal, toolbar);
     corner->set_button_gaps(2, 1);
     c_action_button* refresh = corner->add_action(QStringLiteral("refresh"), tr("Refresh"), QStringLiteral("Ctrl+F5"));
@@ -1570,7 +1569,6 @@ QWidget* c_git_log_view::build_log_panel()
     m_table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     m_table->verticalHeader()->setDefaultSectionSize(std::max(22, m_table->fontMetrics().height() + 8));
     m_table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    // The reference header is invisible; the column borders stay draggable inside the rows (eventFilter()).
     m_table->horizontalHeader()->setFixedHeight(0);
     m_table->horizontalHeader()->setStretchLastSection(false);
     m_table->horizontalHeader()->setSectionResizeMode(e_subject, QHeaderView::Stretch);
@@ -1605,7 +1603,6 @@ QWidget* c_git_log_view::build_log_panel()
             &c_git_log_view::update_selection_details);
     connect(m_table, &QWidget::customContextMenuRequested, this, &c_git_log_view::show_commit_menu);
 
-    // Text filter: applied after a short pause like the reference text field.
     auto* text_timer = new QTimer(this);
     text_timer->setSingleShot(true);
     text_timer->setInterval(300);
@@ -1628,6 +1625,15 @@ QWidget* c_git_log_view::build_log_panel()
                     run_and_refresh(QStringList { QStringLiteral("cherry-pick") } + hashes);
                 }
             });
+    auto update_cherry_pick = [this, cherry_pick]()
+    {
+        cherry_pick->setEnabled(m_table->selectionModel()->hasSelection() &&
+                                m_git->repo_state() != e_repo_state::cherry_picking);
+    };
+    connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged, this, update_cherry_pick);
+    connect(m_model, &QAbstractItemModel::modelReset, this, update_cherry_pick);
+    connect(m_git, &c_git_service::state_changed, this, update_cherry_pick);
+    update_cherry_pick();
     connect(go_to, &QAbstractButton::clicked, this,
             [this]()
             {
@@ -1652,8 +1658,6 @@ QWidget* c_git_log_view::build_changes_panel()
     auto* layout = new QVBoxLayout(m_changes_panel);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    // Vcs.Log.ChangesBrowser.Toolbar: Show Diff, Vcs.RepositoryChangesBrowserToolbar (Revert Selected Changes, Show
-    // History for Revision), then View Options and the tree expander.
     auto* toolbar = new c_action_toolbar(Qt::Horizontal, m_changes_panel);
     toolbar->set_button_gaps(2, 1);
     toolbar->setFixedHeight(k_toolbar_height);
@@ -1706,6 +1710,20 @@ QWidget* c_git_log_view::build_changes_panel()
             });
     connect(m_changes, &QTreeWidget::itemDoubleClicked, this, &c_git_log_view::open_change_diff);
     connect(m_changes, &QTreeWidget::currentItemChanged, this, &c_git_log_view::update_diff_preview);
+    auto update_states = [this, diff, revert, history, expand, collapse]()
+    {
+        QTreeWidgetItem* item = m_changes->currentItem();
+        const bool has_file = item && !item->data(0, k_path_role).toString().isEmpty();
+        diff->setEnabled(has_file);
+        revert->setEnabled(has_file);
+        history->setEnabled(has_file && m_changes->selectedItems().size() <= 1);
+        const bool has_rows = m_changes->topLevelItemCount() > 0;
+        expand->setEnabled(has_rows);
+        collapse->setEnabled(has_rows);
+    };
+    connect(m_changes, &QTreeWidget::currentItemChanged, this, update_states);
+    connect(m_changes, &QTreeWidget::itemSelectionChanged, this, update_states);
+    update_states();
     connect(diff, &QAbstractButton::clicked, this,
             [this]()
             {
@@ -1720,7 +1738,6 @@ QWidget* c_git_log_view::build_changes_panel()
                 QTreeWidgetItem* item = m_changes->currentItem();
                 if (item && !item->data(0, k_path_role).toString().isEmpty())
                 {
-                    // Applies the reverse of the selected change to the working tree.
                     m_git->run(
                         { QStringLiteral("diff"), item->data(0, k_base_role).toString(),
                           item->data(0, k_hash_role).toString(), QStringLiteral("--"),
@@ -1759,7 +1776,6 @@ QWidget* c_git_log_view::build_changes_panel()
     connect(group, &QAbstractButton::clicked, this,
             [this, group]()
             {
-                // Vcs.Log.ChangesBrowser.PresentationSettings: Group By, then the layout configuration.
                 const auto toggle = [this](const QString& text, bool& value, std::function<void()> apply)
                 {
                     list_popup_item_t item;
@@ -1970,8 +1986,6 @@ bool c_git_log_view::eventFilter(QObject* watched, QEvent* event)
     {
         return QWidget::eventFilter(watched, event);
     }
-    // Column borders of the invisible header (the reference InvisibleResizableHeader): a 3 px zone left of each
-    // visible column after the subject resizes the column before it.
     const auto border_column = [this](int x)
     {
         for (int column = e_author; column < e_column_count; ++column)
@@ -2013,7 +2027,6 @@ bool c_git_log_view::eventFilter(QObject* watched, QEvent* event)
         const int column = mouse->button() == Qt::LeftButton ? border_column(mouse->position().toPoint().x()) : -1;
         if (column >= 0)
         {
-            // Dragging the left border of a metadata column changes its width (the subject column stretches).
             m_resize_column = column;
             m_resize_start_x = mouse->position().toPoint().x();
             m_resize_start_width = m_table->columnWidth(column);
@@ -2095,7 +2108,6 @@ void c_git_log_view::reload()
 
 void c_git_log_view::update_filter_buttons()
 {
-    // FilterComponent: "Name: value"; several values are joined (VcsLogUtil displayableText with 40 characters).
     const auto values_text = [this](QStringList values)
     {
         for (QString& value : values)
@@ -2140,7 +2152,6 @@ void c_git_log_view::set_filter_values(int kind, const QStringList& values)
     filter = values;
     if (!values.isEmpty())
     {
-        // MultipleValueFilterPopupComponent.rememberValuesInSettings(): the five most recent groups.
         m_recent[kind].removeAll(values);
         m_recent[kind].prepend(values);
         while (m_recent[kind].size() > 5)
@@ -2191,7 +2202,6 @@ void c_git_log_view::show_filter_popup(int kind)
     {
     case 0:
     {
-        // BranchFilterPopupComponent: Select…, HEAD, Recent, favorites, then Local / Remote / Tags.
         items.push_back(
             action(tr("Select…"),
                    [this, button]()
@@ -2273,7 +2283,6 @@ void c_git_log_view::show_filter_popup(int kind)
     }
     case 1:
     {
-        // UserFilterPopupComponent: Select…, me, Recent, then the speed search list of all users.
         items.push_back(action(tr("Select…"),
                                [this, button]()
                                {
@@ -2300,7 +2309,6 @@ void c_git_log_view::show_filter_popup(int kind)
     }
     case 2:
     {
-        // DateFilterPopupComponent: Select…, Last 24 hours, Last 7 days.
         items.push_back(action(tr("Select…"),
                                [this]()
                                {
@@ -2325,7 +2333,6 @@ void c_git_log_view::show_filter_popup(int kind)
     }
     default:
     {
-        // StructureFilterPopupComponent: Select… (EditPathsAction), Select in Tree…, Recent.
         items.push_back(action(tr("Select…"),
                                [this, button]()
                                {
@@ -2358,7 +2365,6 @@ void c_git_log_view::show_filter_popup(int kind)
 
 void c_git_log_view::show_view_options()
 {
-    // Vcs.Log.PresentationSettings: "Show" options and columns, then the "Highlight" options.
     const auto toggle = [this](const QString& text, bool& value)
     {
         list_popup_item_t item;
@@ -2484,7 +2490,6 @@ void c_git_log_view::reload_log()
         load_more();
         return;
     }
-    // FilteredController: the parents of the whole history connect the visible commits through hidden ones.
     QStringList args { QStringLiteral("rev-list"), QStringLiteral("--parents") };
     if (m_branch_filter.isEmpty())
     {
@@ -2615,7 +2620,6 @@ void c_git_log_view::append_commits(const QString& output)
     {
         m_table->selectRow(0);
     }
-    // A hash filter scans the history on the client; keep reading until the view is filled.
     if (hash_filter && !m_complete && m_model->rowCount() < 100)
     {
         load_more();
@@ -2664,7 +2668,6 @@ void c_git_log_view::fill_branches()
     const QString search = m_branch_search->text().trimmed();
     const QString my_email = QLatin1Char('<') + m_me_email + QLatin1Char('>');
 
-    // BranchesTreeComponent: HEAD (Current Branch), Local, Remote with one node per remote, Tags.
     auto* head = new QTreeWidgetItem(m_branches);
     head->setText(0, tr("HEAD (Current Branch)"));
     head->setIcon(0, c_icon_painter::svg_icon(QStringLiteral("current_branch_label")));
@@ -2680,7 +2683,6 @@ void c_git_log_view::fill_branches()
     tags->setData(0, Qt::UserRole + 20, QStringLiteral("tags"));
     QHash<QString, QTreeWidgetItem*> folders;
 
-    // Group by Directory: "feature/a" sits in a "feature" folder.
     const auto parent_for = [&](QTreeWidgetItem* group, const QString& key, const QString& path) -> QTreeWidgetItem*
     {
         if (!m_branches_by_directory || !path.contains(QLatin1Char('/')))
@@ -2752,7 +2754,6 @@ void c_git_log_view::fill_branches()
                                                                       : QStringLiteral("current_branch_label"))
                                                       : favorite ? QStringLiteral("star")
                                                                  : QStringLiteral("branch_label")));
-            // The tracking state ("[ahead 1, behind 2]") as the reference incoming / outgoing counters.
             static const QRegularExpression ahead(QStringLiteral("ahead (\\d+)"));
             static const QRegularExpression behind(QStringLiteral("behind (\\d+)"));
             QStringList hint;
@@ -2877,7 +2878,6 @@ void c_git_log_view::show_branch_menu(const QPoint& pos)
     const bool is_tag = m_tags.contains(name);
     const bool is_current = is_local && name == current;
     QMenu menu(this);
-    // GitBranchPopupActions.LocalBranchActions / RemoteBranchActions / TagActions.
     if (!is_current)
     {
         menu.addAction(tr("Checkout"), this,
@@ -2947,19 +2947,21 @@ void c_git_log_view::show_branch_menu(const QPoint& pos)
     if (is_local)
     {
         menu.addSeparator();
-        menu.addAction(tr("Update"), this,
-                       [this, name, is_current]()
-                       {
-                           if (is_current)
-                           {
-                               m_git->pull();
-                           }
-                           else
-                           {
-                               run_and_refresh({ QStringLiteral("fetch"), QStringLiteral("."),
-                                                 name + QStringLiteral("@{upstream}:") + name });
-                           }
-                       });
+        QAction* update = menu.addAction(tr("Update"), this,
+                                         [this, name, is_current]()
+                                         {
+                                             if (is_current)
+                                             {
+                                                 m_git->pull();
+                                             }
+                                             else
+                                             {
+                                                 run_and_refresh({ QStringLiteral("fetch"), QStringLiteral("."),
+                                                                   name + QStringLiteral("@{upstream}:") + name });
+                                             }
+                                         });
+        update->setVisible(!m_git->remotes().isEmpty());
+        update->setEnabled(m_git->has_upstream(name) && !m_git->is_fetch_running());
         menu.addAction(tr("Push…"), this,
                        [this, name]()
                        {
@@ -2980,7 +2982,7 @@ void c_git_log_view::show_branch_menu(const QPoint& pos)
                 }
             });
     }
-    if (is_tag)
+    if (is_tag && !m_git->remotes().isEmpty())
     {
         menu.addSeparator();
         menu.addAction(tr("Push Tag"), this,
@@ -2988,7 +2990,7 @@ void c_git_log_view::show_branch_menu(const QPoint& pos)
     }
     if (!is_current)
     {
-        if (!is_tag)
+        if (!is_tag || m_git->remotes().isEmpty())
         {
             menu.addSeparator();
         }
@@ -3039,13 +3041,15 @@ void c_git_log_view::show_commit_menu(const QPoint& pos)
     const log_commit_t commit = m_model->commit(rows.first());
     const bool single = rows.size() == 1;
     const bool is_head = commit.hash == m_head_hash;
+    const bool any_merge =
+        std::any_of(rows.begin(), rows.end(), [this](int row) { return m_model->commit(row).parents.size() > 1; });
+    const e_repo_state repo_state = m_git->repo_state();
     QStringList hashes;
     for (const int row : rows)
     {
         hashes.append(m_model->commit(row).hash);
     }
     QMenu menu(this);
-    // Vcs.Log.ContextMenu with Git.Log.ContextMenu inserted before Go to Child Commit.
     QAction* copy = menu.addAction(tr("Copy Revision Number"), this,
                                    [hashes]() { QApplication::clipboard()->setText(hashes.join(QLatin1Char(' '))); });
     copy->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+Shift+C")));
@@ -3079,13 +3083,15 @@ void c_git_log_view::show_commit_menu(const QPoint& pos)
                            },
                            false);
                    });
-    menu.addAction(c_icon_painter::svg_icon(QStringLiteral("cherry_pick")), tr("Cherry-Pick"), this,
-                   [this, hashes]()
-                   {
-                       QStringList ordered = hashes;
-                       std::reverse(ordered.begin(), ordered.end());
-                       run_and_refresh(QStringList { QStringLiteral("cherry-pick") } + ordered);
-                   });
+    QAction* cherry_pick =
+        menu.addAction(c_icon_painter::svg_icon(QStringLiteral("cherry_pick")), tr("Cherry-Pick"), this,
+                       [this, hashes]()
+                       {
+                           QStringList ordered = hashes;
+                           std::reverse(ordered.begin(), ordered.end());
+                           run_and_refresh(QStringList { QStringLiteral("cherry-pick") } + ordered);
+                       });
+    cherry_pick->setEnabled(repo_state != e_repo_state::cherry_picking);
     menu.addSeparator();
     QAction* checkout = menu.addAction(tr("Checkout Revision"), this, [this, commit]()
                                        { run_and_refresh({ QStringLiteral("checkout"), commit.hash }); });
@@ -3124,41 +3130,59 @@ void c_git_log_view::show_commit_menu(const QPoint& pos)
             }
         });
     reset->setEnabled(single);
-    menu.addAction(
-        tr("Revert Commit"), this, [this, hashes]()
+    QAction* revert = menu.addAction(
+        single ? tr("Revert Commit") : tr("Revert Commits"), this, [this, hashes]()
         { run_and_refresh(QStringList { QStringLiteral("revert"), QStringLiteral("--no-edit") } + hashes); });
+    revert->setEnabled(!any_merge);
+    bool all_in_head = !m_head_hash.isEmpty();
+    for (const int row : rows)
+    {
+        all_in_head = all_in_head && m_model->commit(row).current_branch;
+    }
+    const bool in_head_branch = commit.current_branch && !m_head_hash.isEmpty();
+    const QString protected_branch =
+        all_in_head ? m_operations->protected_branch_containing(m_model->commit(rows.last()).hash) : QString();
+    const bool editable_range = all_in_head && !any_merge && protected_branch.isEmpty();
+    const bool editable = single && editable_range;
+    const bool rebase_state_ok = repo_state == e_repo_state::normal || repo_state == e_repo_state::detached;
+    const QString edit_hint = !all_in_head ? tr("The commit is not in the current branch")
+                              : any_merge  ? tr("Merge commits can't be edited")
+                              : !protected_branch.isEmpty()
+                                  ? tr("The commit is already pushed to protected branch '%1'").arg(protected_branch)
+                                  : QString();
     QAction* undo = menu.addAction(
         tr("Undo Commit…"), this,
         [this]() { run_and_refresh({ QStringLiteral("reset"), QStringLiteral("--soft"), QStringLiteral("HEAD~1") }); });
-    undo->setEnabled(single && is_head);
+    undo->setVisible(single);
+    undo->setEnabled(editable && is_head);
+    undo->setToolTip(edit_hint);
     menu.addSeparator();
-    QAction* reword = menu.addAction(
-        tr("Edit Commit Message…"), this,
-        [this, commit]()
-        {
-            m_git->run(
-                { QStringLiteral("log"), QStringLiteral("-1"), QStringLiteral("--format=%B"), commit.hash },
-                [this](int, const QString& message)
-                {
-                    bool ok = false;
-                    const QString text = QInputDialog::getMultiLineText(this, tr("Edit Commit Message"), QString(),
-                                                                        message.trimmed(), &ok);
-                    if (ok && !text.trimmed().isEmpty())
-                    {
-                        run_and_refresh({ QStringLiteral("commit"), QStringLiteral("--amend"), QStringLiteral("--only"),
-                                          QStringLiteral("-m"), text });
-                    }
-                },
-                false);
-        });
+    QAction* reword =
+        menu.addAction(tr("Edit Commit Message…"), this, [this, commit]() { m_operations->reword(commit.hash); });
     reword->setShortcut(QKeySequence(Qt::Key_F2));
-    reword->setEnabled(single && is_head);
-    for (const QString& text : { tr("Fixup…"), tr("Squash Into…"), tr("Drop Commits"), tr("Squash Commits…"),
-                                 tr("Interactively Rebase from Here…") })
-    {
-        // These rewrite history through an interactive rebase, which needs the reference's rebase editor.
-        menu.addAction(text)->setEnabled(false);
-    }
+    const bool reword_state_ok = rebase_state_ok || (repo_state == e_repo_state::rebasing && is_head);
+    reword->setVisible(single);
+    reword->setEnabled(single && in_head_branch && (commit.parents.size() <= 1 || is_head) &&
+                       protected_branch.isEmpty() && reword_state_ok);
+    QAction* fixup = menu.addAction(tr("Fixup…"), this, [this, commit]()
+                                    { emit commit_message_requested(QStringLiteral("fixup! ") + commit.subject); });
+    fixup->setVisible(single);
+    fixup->setEnabled(editable);
+    QAction* squash_into =
+        menu.addAction(tr("Squash Into…"), this, [this, commit]()
+                       { emit commit_message_requested(QStringLiteral("squash! ") + commit.subject); });
+    squash_into->setVisible(single);
+    squash_into->setEnabled(editable);
+    QAction* drop = menu.addAction(tr("Drop Commits"), this, [this, hashes]() { m_operations->drop_commits(hashes); });
+    drop->setEnabled(editable_range && rebase_state_ok);
+    QAction* squash =
+        menu.addAction(tr("Squash Commits…"), this, [this, hashes]() { m_operations->squash_commits(hashes); });
+    squash->setVisible(!single);
+    squash->setEnabled(editable_range && rebase_state_ok);
+    QAction* interactive = menu.addAction(tr("Interactively Rebase from Here…"), this,
+                                          [this, commit]() { m_operations->interactive_rebase(commit.hash); });
+    interactive->setVisible(single);
+    interactive->setEnabled(editable && rebase_state_ok);
     QAction* push =
         menu.addAction(tr("Push All up to Here…"), this,
                        [this, commit]()
@@ -3166,9 +3190,8 @@ void c_git_log_view::show_commit_menu(const QPoint& pos)
                            run_and_refresh({ QStringLiteral("push"), QStringLiteral("origin"),
                                              commit.hash + QStringLiteral(":refs/heads/") + m_git->current_branch() });
                        });
-    push->setEnabled(single && commit.current_branch);
+    push->setEnabled(single);
     menu.addSeparator();
-    // Git.BranchOperationGroup: one submenu per branch pointing at the commit.
     for (const log_ref_t& ref : commit.refs)
     {
         if (ref.kind == e_log_ref_kind::local || ref.kind == e_log_ref_kind::remote)
@@ -3196,18 +3219,7 @@ void c_git_log_view::show_commit_menu(const QPoint& pos)
         });
     new_branch->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+N")));
     new_branch->setEnabled(single);
-    QAction* new_tag = menu.addAction(tr("New Tag…"), this,
-                                      [this, commit]()
-                                      {
-                                          bool ok = false;
-                                          const QString name =
-                                              QInputDialog::getText(this, tr("Create New Tag"), tr("New tag name:"),
-                                                                    QLineEdit::Normal, QString(), &ok);
-                                          if (ok && !name.trimmed().isEmpty())
-                                          {
-                                              run_and_refresh({ QStringLiteral("tag"), name.trimmed(), commit.hash });
-                                          }
-                                      });
+    QAction* new_tag = menu.addAction(tr("New Tag…"), this, [this, commit]() { m_operations->new_tag(commit.hash); });
     new_tag->setEnabled(single);
     menu.addSeparator();
     QAction* child = menu.addAction(tr("Go to Child Commit"), this,
@@ -3224,7 +3236,15 @@ void c_git_log_view::show_commit_menu(const QPoint& pos)
                                         }
                                     });
     child->setShortcut(QKeySequence(Qt::Key_Left));
-    child->setEnabled(single);
+    bool has_child = false;
+    if (single)
+    {
+        for (int i = m_model->find(commit.hash) - 1; i >= 0 && !has_child; --i)
+        {
+            has_child = m_model->commit(i).parents.contains(commit.hash);
+        }
+    }
+    child->setEnabled(has_child);
     QAction* parent = menu.addAction(tr("Go to Parent Commit"), this,
                                      [this, commit]()
                                      {
@@ -3379,7 +3399,6 @@ void c_git_log_view::render_details()
         return;
     }
     const QString muted = pal.text_muted.name();
-    // CommitDetailsPanel: message, hash and author, references, containing branches.
     const QString message = parts.mid(6).join(QChar(0x1f)).trimmed();
     const QStringList lines = message.split(QLatin1Char('\n'));
     QString html = QStringLiteral("<div style='margin-bottom:10px'><b>%1</b>").arg(lines.first().toHtmlEscaped());
@@ -3407,7 +3426,6 @@ void c_git_log_view::render_details()
     }
     html += QStringLiteral("</div>");
 
-    // ReferencesPanel: branches, then tags, each with its tag icon.
     const int row = m_model->find(parts[0]);
     if (row >= 0)
     {
@@ -3444,7 +3462,6 @@ void c_git_log_view::render_details()
             }
         }
     }
-    // ContainingBranchesPanel: "In N branches: a, b, … Show all".
     if (!property("branches_loaded").toBool())
     {
         html += QStringLiteral("<div style='color:%1'>%2</div>").arg(muted, tr("In branches: loading…"));
@@ -3533,7 +3550,6 @@ void c_git_log_view::show_changes(const QString& output)
     }
     m_changes->sortItems(0, Qt::AscendingOrder);
     m_changes->expandAll();
-    // The diff preview shows the first change like the reference VcsLogChangeProcessor.
     for (QTreeWidgetItemIterator it(m_changes); *it; ++it)
     {
         if (!(*it)->data(0, k_path_role).toString().isEmpty())

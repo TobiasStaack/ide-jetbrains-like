@@ -158,7 +158,6 @@ bool enclosing_class(const QString& text, const QString& mask, int offset, class
             }
         }
     }
-    // The caret on the class header line.
     const int brace = mask.indexOf(QLatin1Char('{'), offset);
     return brace >= 0 && mask.mid(offset, brace - offset).count(QLatin1Char(';')) == 0 &&
            parse_class(text, mask, brace, out);
@@ -204,7 +203,6 @@ std::vector<member_t> class_members(const QString& text, const QString& mask, co
         int end = i + 1;
         if (c == QLatin1Char('}'))
         {
-            // "} ;" after an inline definition belongs to it.
             int k = end;
             while (k < cls.close && (mask.at(k) == QLatin1Char(' ') || mask.at(k) == QLatin1Char('\t')))
             {
@@ -216,7 +214,6 @@ std::vector<member_t> class_members(const QString& text, const QString& mask, co
                 i = k;
             }
         }
-        // Whole lines: from the first non-space line to the line break after the end.
         int from = start;
         while (from < end && text.at(from).isSpace())
         {
@@ -239,7 +236,6 @@ std::vector<member_t> class_members(const QString& text, const QString& mask, co
         {
             member.label = member.label.left(87) + QStringLiteral("...");
         }
-        // Constructors and destructors belong to their class and are not offered.
         const QRegularExpression special(
             QStringLiteral("^(?:explicit\\s+|virtual\\s+|constexpr\\s+|inline\\s+)*~?%1\\s*\\(").arg(cls.name));
         if (!member.label.isEmpty() && member.label != QLatin1String(";") && !special.match(member.label).hasMatch())
@@ -348,7 +344,6 @@ bool members_dialog(QWidget* parent, const QString& title, const QString& captio
     const QString test = qEnvironmentVariable("TS_IDE_MEMBERS_TEST");
     if (!test.isEmpty())
     {
-        // Test hook: check the first member and grab the dialog.
         if (list->count() > 0)
         {
             list->item(0)->setCheckState(Qt::Checked);
@@ -403,7 +398,6 @@ void c_code_insight::pull_members_up()
     {
         return;
     }
-    // Locate the base class through its name in the derived class header.
     const QString base = cls.bases.at(target);
     const int base_offset = mask.indexOf(
         QRegularExpression(
@@ -475,7 +469,6 @@ void c_code_insight::push_members_down()
         m_notify(tr("Cannot perform refactoring.\nThe caret should be inside a class"), true);
         return;
     }
-    // Derived classes from the type hierarchy (clangd typeHierarchy/subtypes).
     const QJsonObject params { { "textDocument", QJsonObject { { "uri", c_lsp_client::uri(path) } } },
                                { "position", lsp_position(text, cls.name_offset) } };
     lsp->request(
@@ -519,7 +512,6 @@ void c_code_insight::push_members_down()
                     {
                         changes[c_lsp_client::uri(path)].append(text_edit(text, m.start, m.end, QString()));
                     }
-                    // A copy goes into every direct subclass (the reference pushes into all of them).
                     for (const QJsonValue& d : derived)
                     {
                         const QJsonObject item = d.toObject();
@@ -563,7 +555,6 @@ void c_code_insight::move_declaration()
     {
         return;
     }
-    // The top-level declaration around the caret: from the last top-level boundary to its ';' or closing '}'.
     const QString text = editor->toPlainText();
     const QString mask = cpp_code_mask(text);
     const int caret = editor->textCursor().position();
@@ -592,7 +583,6 @@ void c_code_insight::move_declaration()
     }
     if (depth != 0)
     {
-        // Inside a body: the declaration that owns the outermost brace.
         int level = 0;
         for (int i = caret - 1; i >= 0; --i)
         {

@@ -56,6 +56,12 @@ public:
     void reload();
 
     /**
+     * @brief Puts a message into the commit message field and focuses it (the reference Fixup… / Squash Into…).
+     * @param message Commit message.
+     */
+    void set_commit_message(const QString& message);
+
+    /**
      * @brief Shows the diff of the selected file.
      */
     void show_selected_diff();
@@ -124,6 +130,17 @@ private:
      */
     void jump_to_source();
 
+    /**
+     * @brief Applies the reference update() rules to the toolbar and the commit actions.
+     */
+    void update_action_states();
+
+    /**
+     * @brief Shows the reference ChangesViewPopupMenu for the file tree.
+     * @param pos Position in viewport coordinates.
+     */
+    void show_tree_menu(const QPoint& pos);
+
     c_git_service* m_git;                    ///< Git service.
     QStackedWidget* m_stack = nullptr;       ///< Page 0 = no repository, 1 = changes.
     QSplitter* m_splitter = nullptr;         ///< Splitter between the tree and the commit panel.
@@ -136,6 +153,10 @@ private:
     c_flat_button* m_options = nullptr;      ///< Gear button (ChangesView.ShowCommitOptions).
     c_flat_button* m_view_options = nullptr; ///< Eye button (ChangesView.ViewOptions).
     c_flat_button* m_history = nullptr;      ///< Commit Message History button.
+    c_flat_button* m_rollback = nullptr;     ///< Rollback toolbar button (ChangesView.Revert).
+    c_flat_button* m_diff = nullptr;         ///< Show Diff toolbar button (ChangesView.Diff).
+    c_flat_button* m_expand = nullptr;       ///< Expand All toolbar button.
+    c_flat_button* m_collapse = nullptr;     ///< Collapse All toolbar button.
     bool m_group_directory = false;          ///< "Group By › Directory" is on.
     bool m_show_ignored = false;             ///< "Show › Ignored Files" is on.
     QStringList m_recent_messages;           ///< Messages committed in this session (newest first).

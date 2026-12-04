@@ -102,8 +102,6 @@ QString vs_cmake_dir(const QString& vs)
 
 } // namespace
 
-// ---------------------------------------------------------------------------------------------------------------
-// toolchain_t
 
 QString toolchain_t::kind_name(e_toolchain_kind kind)
 {
@@ -191,8 +189,6 @@ std::vector<e_toolchain_kind> toolchain_t::all_kinds()
 #endif
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_toolchains
 
 static QJsonObject to_json(const toolchain_t& t)
 {
@@ -344,7 +340,6 @@ std::vector<toolchain_t> c_toolchains::detect()
 {
     std::vector<toolchain_t> list;
 #ifdef _WIN32
-    // the reference IDE's order: MinGW is the default when available, then Visual Studio.
     if (!find_mingw().isEmpty())
     {
         list.push_back(create(e_toolchain_kind::mingw));
@@ -518,7 +513,6 @@ QString c_toolchains::toolset_version(const toolchain_t& t)
     }
     if (t.kind == e_toolchain_kind::visual_studio)
     {
-        // "...\Microsoft Visual Studio\18\Community" -> 18.0
         static const QRegularExpression major(QStringLiteral(R"([/\\](\d{2,4})[/\\])"));
         const QString m = major.match(t.toolset).captured(1);
         if (m.size() == 4)
@@ -640,12 +634,9 @@ void c_toolchains::clear_cache()
     version_cache().clear();
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// cmake_profile_t / cmake_project_t
 
 QString cmake_profile_t::default_build_directory(const QString& name)
 {
-    // As the reference: drop brackets and file-name-unsafe characters, whitespace becomes '-', lower case.
     QString n = name.trimmed().toLower();
     n.remove(QRegularExpression(QStringLiteral("[()\\[\\]{}<>:\"/\\\\|?*]")));
     n.replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral("-"));
@@ -660,7 +651,6 @@ QString cmake_profile_t::default_build_options()
 QString cmake_profile_t::build_path(const QString& project_root) const
 {
     QString dir = build_directory.trimmed().isEmpty() ? default_build_directory(name) : build_directory.trimmed();
-    // The reference macros of the build directory field.
     dir.replace(QStringLiteral("$PROJECT_DIR$"), project_root);
     dir.replace(QStringLiteral("$PROJECT_NAME$"), QFileInfo(project_root).fileName());
     dir.replace(QStringLiteral("$USER_HOME$"), QDir::homePath());
@@ -723,7 +713,6 @@ cmake_project_t cmake_project_t::load(const QString& project_root)
     }
     const QJsonObject shared = read_json(project_root + QStringLiteral("/.tside/cmake.json"));
     const QJsonObject local = read_json(project_root + QStringLiteral("/.tside/workspace_cmake.json"));
-    // Order is kept in the workspace file ("order"); shared profiles not listed there go first.
     QMap<QString, cmake_profile_t> by_name;
     QStringList order;
     for (const QJsonValue& v : shared.value("profiles").toArray())
@@ -765,8 +754,6 @@ cmake_project_t cmake_project_t::load(const QString& project_root)
     {
         project.profiles.push_back(by_name.value(n));
     }
-    // The reference creates the "Debug" profile only for a project without stored settings; removing every
-    // profile is allowed and stays empty ("No profiles added.").
     if (project.profiles.empty() && !local.contains(QStringLiteral("order")))
     {
         project.profiles.push_back({});
@@ -836,8 +823,6 @@ std::vector<const cmake_profile_t*> cmake_project_t::enabled() const
     return list;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_cmake
 
 QString c_cmake::default_generator(const toolchain_t& toolchain)
 {
@@ -859,7 +844,6 @@ QString c_cmake::default_generator(const toolchain_t& toolchain)
 
 QStringList c_cmake::generators()
 {
-    // the reference IDE's "Supported generators" section.
     return {
         QStringLiteral("Ninja"),
         QStringLiteral("Ninja Multi-Config"),
@@ -912,8 +896,6 @@ QStringList c_cmake::configure_arguments(const cmake_profile_t& profile, const t
         {
             args << QStringLiteral("-DCMAKE_BUILD_TYPE=") + profile.build_type;
         }
-        // As the reference: CMAKE_MAKE_PROGRAM unless the options set it, and compilers only when the toolchain
-        // specifies custom ones ("Detect automatically" lets CMake pick them, which avoids unused-cli warnings).
         const QString tool = c_toolchains::build_tool(toolchain);
         if (!tool.isEmpty() && !profile.options.contains(QLatin1String("CMAKE_MAKE_PROGRAM")))
         {
@@ -1110,7 +1092,6 @@ QMap<QString, QString> c_cmake::parse_environment(const QString& text)
     {
         if (part.startsWith(QLatin1Char('@')))
         {
-            // "Load variables from file": KEY=VALUE lines (# comments allowed).
             QFile file(part.mid(1));
             if (file.open(QIODevice::ReadOnly | QIODevice::Text))
             {

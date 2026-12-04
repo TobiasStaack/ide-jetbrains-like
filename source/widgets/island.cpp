@@ -15,15 +15,13 @@ c_island::c_island(QWidget* parent) : QWidget(parent)
     setAttribute(Qt::WA_StyledBackground, false);
 }
 
-void c_island::paintEvent(QPaintEvent* /*event*/)
+void c_island::paintEvent(QPaintEvent* )
 {
     QPainter painter(this);
     const palette_t& pal = get_palette();
-    // The editor island uses the colour scheme background, tool windows ToolWindow.background.
     const QColor& fill = inherits("ts_ide::c_editor_area") ? pal.editor_bg : pal.island_bg;
     if (!pal.islands)
     {
-        // Without islands the panels are plain rectangles that touch each other.
         painter.fillRect(rect(), fill);
         return;
     }

@@ -5,6 +5,7 @@
 #include "views/typescript_view.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
+#include "widgets/action_state.h"
 #include "widgets/flat_button.h"
 #include "widgets/tool_window.h"
 
@@ -97,8 +98,6 @@ bool c_typescript_view::applies(const QString& root)
 
 std::vector<ts_error_t> c_typescript_view::parse(const QString& output, const QString& root)
 {
-    // "src/a.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'."; continuation lines are
-    // indented and belong to the previous message.
     static const QRegularExpression c_line(
         QStringLiteral("^(.+?)\\((\\d+),(\\d+)\\): (error|warning) (TS\\d+): (.*)$"));
     std::vector<ts_error_t> errors;
@@ -161,15 +160,15 @@ void c_typescript_view::set_errors(const std::vector<ts_error_t>& errors)
 
 void c_typescript_view::install_actions(c_tool_window* window)
 {
-    // TypeScriptCompilerBundle "typescript.compiler.action.compile.all" with the compileTypeScript icon.
     c_flat_button* compile_button =
         window->add_action(e_icon::none, tr("Compile All"), QString(), tr("Compile all project files"));
     compile_button->set_svg(QStringLiteral("compile_typescript"));
     connect(compile_button, &QAbstractButton::clicked, this, &c_typescript_view::compile);
-    connect(window->add_action(e_icon::expand_all, tr("Expand All")), &QAbstractButton::clicked, m_tree,
-            &QTreeWidget::expandAll);
-    connect(window->add_action(e_icon::collapse_all, tr("Collapse All")), &QAbstractButton::clicked, m_tree,
-            &QTreeWidget::collapseAll);
+    c_flat_button* expand = window->add_action(e_icon::expand_all, tr("Expand All"));
+    c_flat_button* collapse = window->add_action(e_icon::collapse_all, tr("Collapse All"));
+    connect(expand, &QAbstractButton::clicked, m_tree, &QTreeWidget::expandAll);
+    connect(collapse, &QAbstractButton::clicked, m_tree, &QTreeWidget::collapseAll);
+    bind_tree_expander(m_tree, expand, collapse);
 }
 
 void c_typescript_view::compile()
@@ -186,7 +185,6 @@ void c_typescript_view::compile()
     m_process = process;
     process->setWorkingDirectory(m_root);
     process->setProcessChannelMode(QProcess::MergedChannels);
-    // The project's own compiler first; "npx --no-install" never downloads one.
     const QString local = QDir(m_root).filePath(QStringLiteral("node_modules/.bin/tsc"));
     const QString program = QFileInfo(local).isExecutable() ? local : QStringLiteral("npx");
     QStringList arguments;

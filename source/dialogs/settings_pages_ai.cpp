@@ -79,7 +79,6 @@ QWidget* air_page(c_page_builder& p)
 QWidget* accounts_page(c_page_builder& p)
 {
     p.section(QObject::tr("AI Providers"));
-    // TODO: reference lists the signed-in reference account here; account content is not reproduced.
     p.button(QStringLiteral("+  ") + QObject::tr("More Providers..."), 1);
     return p.finish();
 }
@@ -117,7 +116,6 @@ QWidget* sessions_page(c_page_builder& p)
         QObject::tr("Uses the source project's color when project colors are enabled. Available in the Agent Sessions "
                     "window."));
     p.section(QObject::tr("Indicators"));
-    // TODO: other activity modes were not captured.
     p.combo(
         QObject::tr("Show agent activity:"), { QObject::tr("Never") }, QStringLiteral("ai/sessions/activity"), 1, {},
         QObject::tr("Counters for sessions that need attention, are running, or finished recently. The session list "
@@ -129,7 +127,6 @@ QWidget* sessions_page(c_page_builder& p)
 QWidget* chat_page(c_page_builder& p)
 {
     p.section(QObject::tr("Chat"));
-    // TODO: other values of the combo boxes on this page were not captured.
     p.combo(QObject::tr("Open chats in:"), { QObject::tr("Editor") }, QStringLiteral("ai/chat/open_in"), 1);
     p.check(QObject::tr("Save and restore editor tabs for each session"), QStringLiteral("ai/chat/restore_tabs"), false,
             1);
@@ -177,7 +174,6 @@ QWidget* chat_page(c_page_builder& p)
     p.check(QObject::tr("Send the editor context with each message"), QStringLiteral("ai/chat/editor_context"), true, 1,
             QObject::tr("The agent gets the active file and its selection or the lines around the caret. A file with "
                         "secrets, such as .env, is never sent this way."));
-    // TODO: the contents of the collapsed "Links" section were not captured.
     p.section(QStringLiteral("›  ") + QObject::tr("Links"));
     return p.finish();
 }
@@ -202,7 +198,6 @@ QWidget* agent_ui_page(c_page_builder& p)
              { QObject::tr("Above the session"), QObject::tr("In a split beside the session") },
              QStringLiteral("ai/agent_ui/placement"), 0, 1, true);
     p.section(QObject::tr("Appearance"));
-    // TODO: other themes / modes were not captured.
     p.combo(QObject::tr("Theme:"), { QObject::tr("Modern Minimal") }, QStringLiteral("ai/agent_ui/theme"), 1);
     p.combo(QObject::tr("Mode:"), { QObject::tr("Match IDE") }, QStringLiteral("ai/agent_ui/mode"), 1, {},
             QObject::tr("Each view has an Appearance button that sets the accent, colors, radius, and font."));
@@ -345,7 +340,6 @@ QWidget* mcp_server_page(c_page_builder& p)
 
 QWidget* exposed_tools_page(c_page_builder& p)
 {
-    // TODO: other router-only modes were not captured.
     p.combo(QObject::tr("Enable router-only mode for:"), { QObject::tr("ACP agents only") },
             QStringLiteral("ai/mcp/router_only"));
     p.comment(
@@ -354,7 +348,6 @@ QWidget* exposed_tools_page(c_page_builder& p)
                     "and remain<br>available only through the dedicated tool. Describe router-only tools in Skills "
                     "or other agent docs so<br>agents know when to use them."));
     p.layout()->addWidget(search_field(p.page(), QObject::tr("Search tools")));
-    // TODO: reference lists its own MCP tools here (87 in the capture); this IDE does not expose MCP tools yet.
     p.table({});
     return p.page();
 }
@@ -367,7 +360,6 @@ QWidget* skills_page(c_page_builder& p)
     p.layout()->addWidget(search_field(p.page(), QObject::tr("Search skills")));
     QTreeWidget* tree = p.table({});
     tree->setRootIsDecorated(true);
-    // TODO: reference lists the skills found on this machine under "Installed"; skill discovery is not implemented.
     new QTreeWidgetItem(tree, { QObject::tr("Installed") });
     return p.page();
 }
@@ -413,7 +405,7 @@ void register_backup_page(c_settings_dialog* dialog)
     p.text(QObject::tr("Sync UI, Code and System settings, Keymaps, Plugins, and Tools."));
     auto* account = new QComboBox(p.page());
     account->setMinimumWidth(260);
-    account->setEnabled(false); // TODO: reference shows the signed-in reference account here.
+    account->setEnabled(false);
     p.check(QObject::tr("Enable backup and sync:"), QStringLiteral("backup/enabled"), false, 0, {}, { account });
     dialog->register_page(QObject::tr("Backup and Sync"), p.finish(), builder_options(p, false));
 }

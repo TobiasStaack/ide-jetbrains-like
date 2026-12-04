@@ -7,6 +7,7 @@
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "web/web_tooling.h"
+#include "widgets/action_state.h"
 #include "widgets/flat_button.h"
 #include "widgets/tool_window.h"
 
@@ -110,6 +111,11 @@ c_npm_view::c_npm_view(QWidget* parent) : QWidget(parent)
     connect(m_tree, &QWidget::customContextMenuRequested, this, &c_npm_view::show_menu);
 }
 
+c_npm_view::~c_npm_view()
+{
+    release_view_states(this);
+}
+
 bool c_npm_view::applies(const QString& root)
 {
     return !root.isEmpty() && QFileInfo::exists(QDir(root).filePath(QStringLiteral("package.json")));
@@ -195,7 +201,6 @@ void c_npm_view::reload()
 
 void c_npm_view::install_actions(c_tool_window* window)
 {
-    // The reference JavaScript build tools toolbar: Add, Remove, Run, Reload Scripts, Expand / Collapse.
     connect(window->add_action(e_icon::plus, tr("Add %1").arg(QStringLiteral("package.json"))),
             &QAbstractButton::clicked, this,
             [this]()
@@ -218,8 +223,8 @@ void c_npm_view::install_actions(c_tool_window* window)
                 store_files(added, removed);
                 reload();
             });
-    connect(window->add_action(e_icon::remove, tr("Remove %1").arg(QStringLiteral("package.json"))),
-            &QAbstractButton::clicked, this,
+    c_flat_button* remove = window->add_action(e_icon::remove, tr("Remove %1").arg(QStringLiteral("package.json")));
+    connect(remove, &QAbstractButton::clicked, this,
             [this]()
             {
                 QTreeWidgetItem* item = m_tree->currentItem();
@@ -244,14 +249,17 @@ void c_npm_view::install_actions(c_tool_window* window)
                 store_files(added, removed);
                 reload();
             });
-    connect(window->add_action(e_icon::run, tr("Run")), &QAbstractButton::clicked, this,
-            [this]() { run_item(m_tree->currentItem()); });
     connect(window->add_action(e_icon::refresh, tr("Reload Scripts")), &QAbstractButton::clicked, this,
             &c_npm_view::reload);
-    connect(window->add_action(e_icon::expand_all, tr("Expand All")), &QAbstractButton::clicked, m_tree,
-            &QTreeView::expandAll);
-    connect(window->add_action(e_icon::collapse_all, tr("Collapse All")), &QAbstractButton::clicked, m_tree,
-            &QTreeView::collapseAll);
+    c_flat_button* collapse = window->add_action(e_icon::collapse_all, tr("Collapse All"));
+    connect(collapse, &QAbstractButton::clicked, m_tree, &QTreeView::collapseAll);
+    bind_view_state(m_tree,
+                    [this, remove]()
+                    {
+                        const QList<QTreeWidgetItem*> selected = m_tree->selectedItems();
+                        remove->setEnabled(selected.size() != 1 || selected.front()->parent() == nullptr);
+                    });
+    bind_tree_expander(m_tree, nullptr, collapse);
 }
 
 void c_npm_view::run_item(QTreeWidgetItem* item)

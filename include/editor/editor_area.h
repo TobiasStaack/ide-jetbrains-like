@@ -64,6 +64,12 @@ public:
     c_code_editor* current_editor() const;
 
     /**
+     * @brief Returns the number of tabs in the active editor window (split).
+     * @return Tab count, 0 without an active window.
+     */
+    int current_tab_count() const;
+
+    /**
      * @brief Returns all open editors in tab order.
      * @return Editors.
      */

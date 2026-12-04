@@ -110,6 +110,13 @@ public:
      */
     bool is_running() const;
 
+    /**
+     * @brief Returns whether the session is still starting (before-launch steps or a process not yet started), like
+     *        the reference's ExecutionEnvironment.isStarting().
+     * @return True while starting.
+     */
+    bool is_starting() const;
+
     /** @return Tab title. */
     QString title() const;
     /** @return Command line. */
@@ -120,6 +127,8 @@ public:
 signals:
     /// The process was started.
     void started();
+    /// The session left the starting state (the launched program is running).
+    void launched();
     /**
      * @brief New output arrived.
      * @param text           Output chunk (ANSI sequences removed).
@@ -150,6 +159,7 @@ private:
 
     QList<process_step_t> m_steps; ///< Direct steps (empty = shell command).
     int m_step = 0;                ///< Index of the running step.
+    bool m_starting = false;       ///< True until the last step's process started.
 
     QString m_title;               ///< Tab title.
     QString m_command;             ///< Command line.

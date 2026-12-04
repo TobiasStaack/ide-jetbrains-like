@@ -9,12 +9,14 @@
 
 class QLabel;
 class QTimer;
+class QToolButton;
 
 namespace ts_ide
 {
 
 class c_code_editor;
 class c_nav_bar;
+class c_progress_bar;
 
 /**
  * @brief Status bar mimicking IntelliJ's ("ts-ide › src › file.h … 13:1  LF  UTF-8  4 spaces").
@@ -65,6 +67,17 @@ public:
     void show_message(const QString& text, int timeout = 5000);
 
     /**
+     * @brief Shows the progress of a background task (the reference's InlineProgressIndicator in the status bar).
+     * @param title    Task title, shown while the task has no text.
+     * @param text     Progress text (ProgressIndicator.setText).
+     * @param fraction Done part between 0 and 1, or a negative value for the indeterminate bar.
+     */
+    void show_progress(const QString& title, const QString& text, double fraction = -1.0);
+
+    /** @brief Removes the background task progress. */
+    void hide_progress();
+
+    /**
      * @brief Shows the current git branch.
      * @param branch Branch name (empty hides the label).
      */
@@ -76,6 +89,9 @@ signals:
      * @param path Absolute path of the item.
      */
     void breadcrumb_clicked(const QString& path);
+
+    /** @brief The stop button of the background task progress was clicked. */
+    void progress_cancel_requested();
 
     /** @brief The branch label was clicked. */
     void branch_clicked();
@@ -99,7 +115,20 @@ signals:
     /** @brief "Enable / Disable Indents Detection" changed the option; open editors must detect again. */
     void indent_detection_changed();
 
+protected:
+    /**
+     * @brief Swaps the stop button icon on hover (Process.StopSmallHovered).
+     * @param watched Watched object.
+     * @param event   Event.
+     * @return False; the event is not consumed.
+     */
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+    QWidget* m_progress = nullptr;            ///< Background task progress (InlineProgressIndicator).
+    QLabel* m_progress_text = nullptr;        ///< Progress text.
+    c_progress_bar* m_progress_bar = nullptr; ///< 104 px progress bar.
+    QToolButton* m_progress_stop = nullptr;   ///< Stop button.
     c_nav_bar* m_nav = nullptr;       ///< Navigation bar (breadcrumbs).
     QLabel* m_message = nullptr;      ///< Transient message.
     QLabel* m_caret = nullptr;        ///< "13:1".

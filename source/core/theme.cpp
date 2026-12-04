@@ -71,7 +71,6 @@ public:
         {
             return false;
         }
-        // Deliver the paint event again with the header palette active; the nested delivery passes this filter.
         const c_header_palette_scope scope;
         m_painting = true;
         QCoreApplication::sendEvent(watched, event);
@@ -315,7 +314,6 @@ void on_theme_changed(QObject* context, const std::function<void()>& refresh)
     QObject::connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, context,
                      [widget, refresh]()
                      {
-                         // Hidden widgets (pages not shown yet, closed popups) refresh when they are shown next.
                          if (widget && !widget->isVisible())
                          {
                              c_deferred_refresh::defer(widget, refresh);
@@ -354,7 +352,7 @@ bool view_has_focus(const QWidget* view)
 {
     if (view && !qobject_cast<const QAbstractItemView*>(view) && view->parentWidget())
     {
-        view = view->parentWidget(); // A viewport.
+        view = view->parentWidget();
     }
     return view && (view->property("ts_always_focused").toBool() || view->hasFocus());
 }
@@ -376,18 +374,16 @@ palette_t make_header_palette(const palette_t& pal)
     {
         return pal;
     }
-    // A header that differs from the frame is the dark main toolbar of the "Light" theme: its controls use the
-    // MainToolbar.* keys of expUI_light.theme.json and the dark icon variants.
     palette_t header = pal;
     header.dark = true;
     header.window_bg = pal.header_bg;
     header.button_bg = pal.header_bg;
     header.text = pal.header_text;
     header.icon = QColor(0xce, 0xd0, 0xd6);
-    header.text_muted = QColor(0x81, 0x85, 0x94);     // TitlePane.infoForeground.
-    header.button_hover = QColor(0x38, 0x3a, 0x42);   // MainToolbar.Icon.hoverBackground.
-    header.button_pressed = QColor(0x38, 0x3a, 0x42); // MainToolbar.Icon.pressedBackground.
-    header.separator = QColor(0x49, 0x4b, 0x57);      // MainToolbar.separatorColor.
+    header.text_muted = QColor(0x81, 0x85, 0x94);
+    header.button_hover = QColor(0x38, 0x3a, 0x42);
+    header.button_pressed = QColor(0x38, 0x3a, 0x42);
+    header.separator = QColor(0x49, 0x4b, 0x57);
     header.text_disabled = QColor(0x6f, 0x73, 0x7a);
     return header;
 }
@@ -520,9 +516,8 @@ static void set_chrome_state_colors(palette_t& p, e_theme theme)
         p.status_widget_pressed_bg = rgb(0xdfe1e5);
         break;
     case e_theme::darcula:
-        p.etab_unselected_alpha = p.etab_unselected_blend = 1.0; // Classic theme: no dimming keys.
+        p.etab_unselected_alpha = p.etab_unselected_blend = 1.0;
         p.crumb_selection_inactive_bg = rgb(0x0d293e);
-        // No ToolWindow.Button.selected* keys: the focused button keeps the pressed fill and the plain icon.
         p.stripe_selected_bg = rgb(0x5c6164);
         p.stripe_selected_fg = QColor();
         p.stripe_separator = rgb(0x43454a);
@@ -542,7 +537,7 @@ static void set_chrome_state_colors(palette_t& p, e_theme theme)
         p.status_widget_pressed_bg = rgb(0x5c6164);
         break;
     case e_theme::intellij_light:
-        p.etab_unselected_alpha = p.etab_unselected_blend = 1.0; // Classic theme: no dimming keys.
+        p.etab_unselected_alpha = p.etab_unselected_blend = 1.0;
         p.crumb_selection_inactive_bg = rgb(0xd5d5d5);
         p.stripe_selected_bg = rgb(0x555555, 0x55);
         p.stripe_selected_fg = rgb(0x000000);
@@ -597,8 +592,6 @@ static void set_classic_dark_log_colors(palette_t& p)
 
 palette_t make_palette(e_theme theme)
 {
-    // Values resolved from the reference's *.theme.json chain (parentTheme, named colours, "*" wildcards) and its
-    // editor colour schemes (parent_scheme chain, baseAttributes). Fields not listed keep the Islands Dark default.
     palette_t p {};
     switch (theme)
     {
@@ -663,6 +656,13 @@ palette_t make_palette(e_theme theme)
         p.search_match_bg = QColor(0xfe, 0xe6, 0xb1);
         p.menu_bg = QColor(0xff, 0xff, 0xff);
         p.menu_border = QColor(0xd1, 0xd3, 0xd9);
+        p.popup_bg = QColor(0xff, 0xff, 0xff);
+        p.popup_border = QColor(0xd1, 0xd3, 0xd9);
+        p.popup_header_bg = QColor(0xff, 0xff, 0xff);
+        p.progress_track = QColor(0xdd, 0xdf, 0xe4);
+        p.progress_fill = QColor(0x38, 0x71, 0xe1);
+        p.progress_start = QColor(0xa7, 0xc5, 0xff);
+        p.progress_end = QColor(0x38, 0x71, 0xe1);
         p.field_border = QColor(0xd1, 0xd3, 0xd9);
         p.tooltip_bg = QColor(0xff, 0xff, 0xff);
         p.tooltip_text = QColor(0x00, 0x00, 0x00);
@@ -771,6 +771,13 @@ palette_t make_palette(e_theme theme)
         p.search_match_bg = QColor(0xba, 0x97, 0x52);
         p.menu_bg = QColor(0x33, 0x33, 0x33);
         p.menu_border = QColor(0x47, 0x47, 0x47);
+        p.popup_bg = QColor(0x33, 0x33, 0x33);
+        p.popup_border = QColor(0x47, 0x47, 0x47);
+        p.popup_header_bg = QColor(0x33, 0x33, 0x33);
+        p.progress_track = QColor(0x43, 0x45, 0x4a);
+        p.progress_fill = QColor(0x46, 0x7f, 0xf2);
+        p.progress_start = QColor(0x6b, 0x9b, 0xfa);
+        p.progress_end = QColor(0x36, 0x6a, 0xce);
         p.field_border = QColor(0x5c, 0x5c, 0x5c);
         p.tooltip_bg = QColor(0x4b, 0x4d, 0x4d);
         p.tooltip_text = QColor(0xbf, 0xbf, 0xbf);
@@ -874,6 +881,13 @@ palette_t make_palette(e_theme theme)
         p.search_match_bg = QColor(0xba, 0x97, 0x52);
         p.menu_bg = QColor(0x2b, 0x2d, 0x30);
         p.menu_border = QColor(0x43, 0x45, 0x4a);
+        p.popup_bg = QColor(0x2b, 0x2d, 0x30);
+        p.popup_border = QColor(0x43, 0x45, 0x4a);
+        p.popup_header_bg = QColor(0x2b, 0x2d, 0x30);
+        p.progress_track = QColor(0x43, 0x45, 0x4a);
+        p.progress_fill = QColor(0x46, 0x7f, 0xf2);
+        p.progress_start = QColor(0x6b, 0x9b, 0xfa);
+        p.progress_end = QColor(0x36, 0x6a, 0xce);
         p.field_border = QColor(0x4e, 0x51, 0x57);
         p.tooltip_bg = QColor(0x39, 0x3b, 0x40);
         p.tooltip_text = QColor(0xf0, 0xf1, 0xf2);
@@ -954,6 +968,13 @@ palette_t make_palette(e_theme theme)
         p.search_match_bg = QColor(0xfe, 0xe6, 0xb1);
         p.menu_bg = QColor(0xff, 0xff, 0xff);
         p.menu_border = QColor(0xb9, 0xbd, 0xc9);
+        p.popup_bg = QColor(0xff, 0xff, 0xff);
+        p.popup_border = QColor(0xb9, 0xbd, 0xc9);
+        p.popup_header_bg = QColor(0xff, 0xff, 0xff);
+        p.progress_track = QColor(0xdf, 0xe1, 0xe5);
+        p.progress_fill = QColor(0x35, 0x74, 0xf0);
+        p.progress_start = QColor(0xa0, 0xbd, 0xf8);
+        p.progress_end = QColor(0x35, 0x74, 0xf0);
         p.field_border = QColor(0xc9, 0xcc, 0xd6);
         p.tooltip_bg = QColor(0x27, 0x28, 0x2e);
         p.tooltip_text = QColor(0xff, 0xff, 0xff);
@@ -1063,6 +1084,13 @@ palette_t make_palette(e_theme theme)
         p.search_match_bg = QColor(0xfe, 0xe6, 0xb1);
         p.menu_bg = QColor(0xff, 0xff, 0xff);
         p.menu_border = QColor(0xb9, 0xbd, 0xc9);
+        p.popup_bg = QColor(0xff, 0xff, 0xff);
+        p.popup_border = QColor(0xb9, 0xbd, 0xc9);
+        p.popup_header_bg = QColor(0xff, 0xff, 0xff);
+        p.progress_track = QColor(0xdf, 0xe1, 0xe5);
+        p.progress_fill = QColor(0x35, 0x74, 0xf0);
+        p.progress_start = QColor(0xa0, 0xbd, 0xf8);
+        p.progress_end = QColor(0x35, 0x74, 0xf0);
         p.field_border = QColor(0xc9, 0xcc, 0xd6);
         p.tooltip_bg = QColor(0xff, 0xff, 0xff);
         p.tooltip_text = QColor(0x00, 0x00, 0x00);
@@ -1169,9 +1197,16 @@ palette_t make_palette(e_theme theme)
         p.drop_row_bg = QColor(0x2f, 0x65, 0xca, 0x33);
         p.drop_area_bg = QColor(0xff, 0xff, 0xff, 0x33);
         p.search_match_bg = QColor(0xff, 0xea, 0xa2, 0xb3);
-        p.row_hover = QColor(0x46, 0x4a, 0x4d); // JBUI.CurrentTheme DEFAULT_RENDERER_HOVER_BACKGROUND.
+        p.row_hover = QColor(0x46, 0x4a, 0x4d);
         p.menu_bg = QColor(0x3c, 0x3f, 0x41);
         p.menu_border = QColor(0x61, 0x61, 0x61);
+        p.popup_bg = QColor(0x3c, 0x3f, 0x41);
+        p.popup_border = QColor(0x61, 0x61, 0x61);
+        p.popup_header_bg = QColor(0x4a, 0x4e, 0x52);
+        p.progress_track = QColor(0x55, 0x55, 0x55);
+        p.progress_fill = QColor(0xa0, 0xa0, 0xa0);
+        p.progress_start = QColor(0x69, 0x69, 0x69);
+        p.progress_end = QColor(0x83, 0x83, 0x83);
         p.field_border = QColor(0x64, 0x64, 0x64);
         p.tooltip_bg = QColor(0x4b, 0x4d, 0x4d);
         p.tooltip_text = QColor(0xbf, 0xbf, 0xbf);
@@ -1277,6 +1312,13 @@ palette_t make_palette(e_theme theme)
         p.search_match_bg = QColor(0xff, 0xd0, 0x42, 0xb3);
         p.menu_bg = QColor(0xf2, 0xf2, 0xf2);
         p.menu_border = QColor(0xab, 0xab, 0xab);
+        p.popup_bg = QColor(0xff, 0xff, 0xff);
+        p.popup_border = QColor(0xab, 0xab, 0xab);
+        p.popup_header_bg = QColor(0xe6, 0xe6, 0xe6);
+        p.progress_track = QColor(0xc4, 0xc4, 0xc4);
+        p.progress_fill = QColor(0x1e, 0x82, 0xe6);
+        p.progress_start = QColor(0x91, 0xc5, 0xf2);
+        p.progress_end = QColor(0x1e, 0x82, 0xe6);
         p.field_border = QColor(0xc4, 0xc4, 0xc4);
         p.tooltip_bg = QColor(0xf7, 0xf7, 0xf7);
         p.tooltip_text = QColor(0x00, 0x00, 0x00);
@@ -1325,8 +1367,8 @@ palette_t make_palette(e_theme theme)
         break;
     case e_theme::high_contrast:
         p.dark = true;
-        p.island_radius = 0;                        // Island.arc 0.
-        p.island_border = QColor(0xc4, 0xc4, 0xc4); // Island.borderColor ("*.borderColor").
+        p.island_radius = 0;
+        p.island_border = QColor(0xc4, 0xc4, 0xc4);
         p.window_bg = QColor(0x00, 0x00, 0x00);
         p.island_bg = QColor(0x00, 0x00, 0x00);
         p.button_bg = QColor(0x00, 0x00, 0x00);
@@ -1386,6 +1428,13 @@ palette_t make_palette(e_theme theme)
         p.search_match_bg = QColor(0xff, 0xd3, 0x33);
         p.menu_bg = QColor(0x00, 0x00, 0x00);
         p.menu_border = QColor(0xc4, 0xc4, 0xc4);
+        p.popup_bg = QColor(0x00, 0x00, 0x00);
+        p.popup_border = QColor(0xc4, 0xc4, 0xc4);
+        p.popup_header_bg = QColor(0x00, 0x00, 0x80);
+        p.progress_track = QColor(0x40, 0x40, 0x40);
+        p.progress_fill = QColor(0xff, 0xff, 0xff);
+        p.progress_start = QColor(0xff, 0xff, 0xff);
+        p.progress_end = QColor(0x1a, 0x1a, 0x1a);
         p.field_border = QColor(0xc4, 0xc4, 0xc4);
         p.tooltip_bg = QColor(0x45, 0x00, 0x73);
         p.tooltip_text = QColor(0xff, 0xff, 0xff);
@@ -1431,9 +1480,6 @@ palette_t make_palette(e_theme theme)
         p.vcs_merged = QColor(0xed, 0x94, 0xff);
         break;
     }
-    // Coverage line markers from each theme's editor scheme: Islands Dark / Dark use IslandSchemeDark and
-    // expUI_darkScheme, the light themes inherit the Default scheme, the Darcula themes the Darcula scheme and High
-    // Contrast its own highContrastScheme.
     switch (theme)
     {
     case e_theme::islands_light:
@@ -1443,7 +1489,6 @@ palette_t make_palette(e_theme theme)
         p.coverage_full = QColor(0xcc, 0xff, 0xcc);
         p.coverage_partial = QColor(0xff, 0xff, 0xcc);
         p.coverage_none = QColor(0xff, 0xcc, 0xcc);
-        // The expUI_light VersionControl.* values.
         p.log_head = QColor(0xff, 0xaf, 0x0f);
         p.log_local = QColor(0x36, 0x96, 0x50);
         p.log_remote = QColor(0x83, 0x4d, 0xf0);
@@ -1454,7 +1499,6 @@ palette_t make_palette(e_theme theme)
         p.log_graph_brightness = 0.7;
         if (theme == e_theme::intellij_light)
         {
-            // The classic Light theme sets no VersionControl.* keys, so the reference code defaults apply.
             p.log_head = QColor(0xff, 0xd1, 0x00);
             p.log_local = QColor(0x3c, 0xb4, 0x5c);
             p.log_remote = QColor(0x9f, 0x79, 0xb5);
@@ -1473,7 +1517,6 @@ palette_t make_palette(e_theme theme)
         p.coverage_none = QColor(0x71, 0x53, 0x53);
         if (theme == e_theme::islands_darcula)
         {
-            // Islands Darcula inherits the expUI_dark VersionControl.* values.
             p.log_current_branch_bg = QColor(0x28, 0x30, 0x44);
         }
         else
@@ -1488,7 +1531,6 @@ palette_t make_palette(e_theme theme)
         set_classic_dark_log_colors(p);
         break;
     case e_theme::dark:
-        // The expUI_dark VersionControl.* values; only the current branch background differs from Islands Dark.
         p.log_current_branch_bg = QColor(0x28, 0x30, 0x44);
         break;
     default:
@@ -1544,9 +1586,6 @@ void apply_theme(e_theme theme, bool store)
     {
         return;
     }
-    // Freeze painting while every widget rebuilds its theme-dependent state; one repaint follows at the end.
-    // Hidden top-level widgets (detached settings pages, menus, popups) are marked unpolished instead of being
-    // restyled now: Qt polishes them with the new style when they are shown, as on a fresh start.
     QList<QWidget*> frozen;
     QList<QWidget*> skipped;
     for (QWidget* top : QApplication::topLevelWidgets())
@@ -1563,8 +1602,6 @@ void apply_theme(e_theme theme, bool store)
     }
     QApplication::setPalette(make_qt_palette(active_palette()));
     {
-        // Dropping the old style sheet is only the way to a fresh style sheet style; Qt would restyle every widget
-        // with the plain style in between. Shielding all widgets the same way as the hidden ones skips that pass.
         QList<QWidget*> polished;
         QList<QWidget*> shielded;
         for (QWidget* top : frozen)
@@ -1583,7 +1620,6 @@ void apply_theme(e_theme theme, bool store)
         }
     }
     app->setStyleSheet(build_style_sheet());
-    // Item colours set with set_themed_foreground() follow the new palette.
     QSet<QAbstractItemModel*> models;
     for (QWidget* widget : QApplication::allWidgets())
     {
@@ -1596,7 +1632,6 @@ void apply_theme(e_theme theme, bool store)
     {
         refresh_themed_items(*model, QModelIndex());
     }
-    // Widgets rebuild their local style sheets, palettes, icons and cached pixmaps (see on_theme_changed()).
     emit c_theme_notifier::instance() -> theme_changed();
     for (QWidget* widget : skipped)
     {
@@ -1619,8 +1654,6 @@ void load_fonts()
 
 QFont ui_font()
 {
-    // Inter 13 px without hinting. The reference uses subpixel anti-aliasing with a contrast gamma on Linux, which
-    // draws light text thinner; Qt gets no subpixel layout on Wayland and blends grey-scale glyphs linearly.
     QFont font(QStringLiteral("Inter"));
     font.setPixelSize(13);
     font.setHintingPreference(QFont::PreferNoHinting);
@@ -1635,11 +1668,8 @@ QFont editor_font()
     font.setStyleHint(QFont::Monospace);
     font.setHintingPreference(QFont::PreferNoHinting);
     font.setStyleStrategy(QFont::StyleStrategy(QFont::NoSubpixelAntialias | QFont::PreferAntialias));
-    // IntelliJ has "Enable ligatures" off by default: "->" stays two characters.
     font.setFeature(QFont::Tag("calt"), 0);
     font.setFeature(QFont::Tag("liga"), 0);
-    // Java2D (IntelliJ) lays out the editor with integer glyph advances: JetBrains Mono 13 px is 8 px per
-    // character there, 7.8 px in Qt. Letter spacing closes the gap so columns line up exactly.
     const qreal advance = QFontMetricsF(font).horizontalAdvance(QLatin1Char('m'));
     font.setLetterSpacing(QFont::AbsoluteSpacing, qRound(advance) - advance);
     return font;
@@ -1649,7 +1679,6 @@ QString build_style_sheet()
 {
     const palette_t& p = get_palette();
 
-    // Named tokens ({accent}, {text} …) are replaced below; this avoids QString::arg() numbering pitfalls.
     QString css = QStringLiteral(R"(
 QWidget { color: {text}; }
 QToolTip { background: {tooltip_bg}; color: {tooltip_text}; border: 1px solid {tooltip_border}; padding: 6px; border-radius: 3px; }
@@ -1763,13 +1792,10 @@ QLabel { background: transparent; }
     css.replace(QLatin1String("{field_radius}"), QString::number(p.field_radius));
     css.replace(QLatin1String("{button_radius}"), QString::number(p.button_radius));
     css.replace(QLatin1String("{icon_suffix}"), p.dark ? QString() : QStringLiteral("_light"));
-    // Islands leave 5 px gaps between the tool windows and the editor; the other themes let them touch and split
-    // them by 1 px lines (ToolWindow.borderColor / Borders.color).
     css += p.islands ? QStringLiteral("QSplitter[island_gap=\"true\"] { qproperty-handleWidth: 5; }\n")
                      : QStringLiteral("QSplitter[island_gap=\"true\"] { qproperty-handleWidth: 1; }\n"
                                       "QSplitter[island_gap=\"true\"]::handle { background: %1; }\n")
                            .arg(css_colour(p.divider));
-    // The main toolbar of the "Light" theme is dark (MainToolbar.background / MainToolbar.foreground).
     css += QStringLiteral("ts_ide--c_title_bar QLabel, ts_ide--c_title_bar QMenuBar::item { color: %1; }\n")
                .arg(css_colour(p.header_text));
     return css;

@@ -137,7 +137,6 @@ std::vector<coverage_file_t> parse_gcov_json(const QByteArray& json, const QStri
                 continue;
             }
             QMap<int, line_acc_t>& lines = merged[path];
-            // A line appears once per function instance (templates, inline functions); sum per document first.
             QMap<int, line_acc_t> local;
             for (const QJsonValue& l : file.value("lines").toArray())
             {
@@ -146,8 +145,6 @@ std::vector<coverage_file_t> parse_gcov_json(const QByteArray& json, const QStri
                 acc.count += line.value("count").toInteger();
                 const QJsonArray branches = line.value("branches").toArray();
                 int taken = 0;
-                // Exception edges are left out (like gcovr by default), and only blocks with two or more remaining
-                // outgoing edges are real branches; a single edge is the fall-through after a call.
                 QHash<int, QList<qint64>> edges;
                 for (const QJsonValue& b : branches)
                 {
@@ -219,9 +216,6 @@ std::vector<coverage_file_t> parse_llvm_cov_json(const QByteArray& json, const Q
         {
             continue;
         }
-        // Segments are [line, col, count, has_count, is_region_entry, is_gap]. A line is executable if a counted
-        // region starts on it or a counted region spans it; it is partial if one of its region starts was not
-        // executed while another part of it was (the LineCoverageStats algorithm of llvm-cov).
         const QJsonArray segments = file.value("segments").toArray();
         QJsonArray wrapped;
         int index = 0;
@@ -266,7 +260,6 @@ std::vector<coverage_file_t> parse_llvm_cov_json(const QByteArray& json, const Q
         const QJsonObject branches = file.value("summary").toObject().value("branches").toObject();
         out.branches_total = branches.value("count").toInt();
         out.branches_covered = branches.value("covered").toInt();
-        // Lines with a partially taken branch are partial.
         for (const QJsonValue& b : file.value("branches").toArray())
         {
             const QJsonArray branch = b.toArray();
@@ -300,7 +293,6 @@ std::vector<coverage_file_t> parse_coverage_py_json(const QByteArray& json, cons
         {
             out.lines.insert(v.toInt(), e_line_coverage::none);
         }
-        // "missing_branches" holds [from, to] pairs: the source line of each one is only partially covered.
         for (const QJsonValue& v : file.value("missing_branches").toArray())
         {
             const int line = v.toArray().at(0).toInt();
@@ -323,7 +315,7 @@ std::vector<coverage_file_t> parse_lcov(const QByteArray& text, const QString& r
     std::vector<coverage_file_t> result;
     coverage_file_t current;
     QMap<int, qint64> hits;
-    QMap<int, QPair<int, int>> branches; // Line -> (total, taken).
+    QMap<int, QPair<int, int>> branches;
     for (const QByteArray& raw : text.split('\n'))
     {
         const QString line = QString::fromUtf8(raw).trimmed();
@@ -344,7 +336,6 @@ std::vector<coverage_file_t> parse_lcov(const QByteArray& text, const QString& r
         }
         else if (line.startsWith(QLatin1String("BRDA:")))
         {
-            // BRDA:<line>,<block>,<branch>,<taken or ->.
             const QStringList parts = line.mid(5).split(QLatin1Char(','));
             if (parts.size() >= 4)
             {
@@ -551,7 +542,6 @@ bool c_coverage_runner::run_cmake_target(const QString& requested)
         return false;
     }
     QString target = requested.isEmpty() ? m_cmake->current_target() : requested;
-    // Only an executable can run; a library target (the run widget may select one) falls back to the first one.
     if (!target.isEmpty() && m_cmake->target(target).type != QLatin1String("EXECUTABLE"))
     {
         target.clear();
@@ -577,7 +567,6 @@ bool c_coverage_runner::run_cmake_target(const QString& requested)
     const bool llvm = QFileInfo(compiler).fileName().contains(QLatin1String("clang")) &&
                       !find_program({ QStringLiteral("llvm-profdata") }).isEmpty();
 
-    // A separate "Coverage" profile directory keeps the instrumented objects apart from the normal build.
     cmake_profile_t profile = *current;
     profile.name = QStringLiteral("Coverage");
     profile.build_directory = QStringLiteral("cmake-build-coverage");
@@ -629,7 +618,6 @@ bool c_coverage_runner::run_cmake_target(const QString& requested)
             error = QObject::tr("Cannot find the executable of target '%1'").arg(target);
             return false;
         }
-        // Old counters would add up with the new run.
         QDirIterator it(build_dir, { llvm ? QStringLiteral("*.profraw") : QStringLiteral("*.gcda") }, QDir::Files,
                         QDirIterator::Subdirectories);
         while (it.hasNext())
@@ -675,7 +663,6 @@ bool c_coverage_runner::run_cmake_target(const QString& requested)
                 return report;
             }
             report.tool = QStringLiteral("gcov");
-            // gcov per object directory: "-o dir" finds the .gcno next to each .gcda.
             QHash<QString, QStringList> by_dir;
             QDirIterator it(build_dir, { QStringLiteral("*.gcda") }, QDir::Files, QDirIterator::Subdirectories);
             while (it.hasNext())
@@ -750,8 +737,6 @@ void c_coverage_runner::collect_after(c_run_session* session, std::function<cove
     connect(session, &c_run_session::finished, this,
             [this, session, collect](int code, qint64)
             {
-                // Only the first finish of a session collects. A failing program still writes its counters, so a
-                // non-zero exit code is collected as well.
                 disconnect(session, &c_run_session::finished, this, nullptr);
                 Q_UNUSED(code);
                 QPointer<c_coverage_runner> self(this);

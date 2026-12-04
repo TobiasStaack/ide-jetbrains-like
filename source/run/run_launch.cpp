@@ -104,7 +104,6 @@ bool resolve_cmake_launch(const run_configuration_t& c, const c_cmake_service& c
     }
     if (c.type == e_config_type::ctest)
     {
-        // CTest Application: ctest from the toolchain's CMake, run on the profile's build directory.
         const QString cmake_program = c_toolchains::cmake_program(cmake.toolchain_for(*profile));
         const QFileInfo cmake_info(cmake_program);
         spec.executable =
@@ -149,7 +148,6 @@ QList<process_step_t> cmake_before_launch_build(const run_configuration_t& c, co
     {
         if (task == QLatin1String("build"))
         {
-            // CTest and "All targets" build everything; the other types build their target.
             const bool all = c.type == e_config_type::ctest || c.extra == QLatin1String("All targets");
             steps << cmake.build_steps(all ? QString() : c.extra);
         }

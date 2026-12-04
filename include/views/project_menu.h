@@ -35,6 +35,7 @@ struct project_menu_context_t
     bool cmake_project = false; ///< The project has a top-level CMakeLists.txt.
     bool runnable_file = false; ///< "Run File" applies (script / single-file program).
     bool has_editor = false;    ///< A file is open in the editor (Compare File with Editor).
+    bool can_compare_with_editor = false; ///< The editor shows a different file (CompareFileWithEditorAction).
     QString run_target;         ///< Target of the run configuration TS IDE would offer ("Run 'x'").
     e_dir_mark mark = e_dir_mark::none; ///< Current mark of the path.
 };

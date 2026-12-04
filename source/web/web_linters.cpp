@@ -128,7 +128,6 @@ QString c_web_linters::glob_to_regex(const QString& glob)
         {
             if (i + 1 < glob.size() && glob.at(i + 1) == QLatin1Char('*'))
             {
-                // "**/" matches any number of folders, including none.
                 ++i;
                 if (i + 1 < glob.size() && glob.at(i + 1) == QLatin1Char('/'))
                 {
@@ -214,7 +213,6 @@ void c_web_linters::report_missing(e_web_linter linter)
     }
     m_reported.insert(static_cast<int>(linter));
     const linter_info_t i = info(linter);
-    // JavaScriptBundle "javascript.linter.error.package.not.installed".
     m_notify(QStringLiteral("%1: ").arg(i.name) + tr("Install the '%1' package").arg(i.package), true);
 }
 
@@ -265,7 +263,6 @@ void c_web_linters::apply_diagnostics(const QString& path, const QString& source
     for (const QJsonValue& file : files)
     {
         const QJsonObject object = file.toObject();
-        // ESLint: messages[] with severity 1 / 2; Stylelint: warnings[] with severity "warning" / "error".
         const bool eslint = object.contains(QStringLiteral("messages"));
         const QJsonArray entries =
             object.value(eslint ? QStringLiteral("messages") : QStringLiteral("warnings")).toArray();
@@ -284,7 +281,6 @@ void c_web_linters::apply_diagnostics(const QString& path, const QString& source
             d.severity = error ? 1 : 2;
             const QString rule = e.value(QStringLiteral("ruleId")).toString(e.value(QStringLiteral("rule")).toString());
             QString text = e.value(eslint ? QStringLiteral("message") : QStringLiteral("text")).toString();
-            // The reference prefixes the message with the tool name: "ESLint: Unexpected var (no-var)".
             d.message = (eslint ? QStringLiteral("ESLint: ") : QStringLiteral("Stylelint: ")) + text;
             if (eslint && !rule.isEmpty())
             {
@@ -344,7 +340,6 @@ void c_web_linters::inspect(const QString& path)
                 stylelint, { QStringLiteral("--formatter"), QStringLiteral("json"), path }, directory, QByteArray(),
                 [this, path](int, const QByteArray& out, const QByteArray& err)
                 {
-                    // Stylelint 16 writes the report to standard error when problems were found.
                     apply_diagnostics(path, QStringLiteral("stylelint"), out.trimmed().isEmpty() ? err : out);
                 },
                 this);
@@ -358,7 +353,6 @@ void c_web_linters::file_saved(const QString& path)
     {
         return;
     }
-    // Collect the enabled on-save steps in the reference order: ESLint fix, Prettier, Stylelint fix.
     QSettings s = store();
     QList<QPair<QString, QStringList>> steps;
     const auto add = [&](e_web_linter linter, const QString& key, const QStringList& arguments)
@@ -385,7 +379,6 @@ void c_web_linters::file_saved(const QString& path)
     }
     m_fixing.insert(path);
     auto next = std::make_shared<std::function<void(int)>>();
-    // The callbacks own the chain; the chain itself only refers to it weakly so that it is freed at the end.
     std::weak_ptr<std::function<void(int)>> weak = next;
     *next = [this, steps, path, weak](int index)
     {

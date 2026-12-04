@@ -27,6 +27,28 @@ menu_entry_t item(const char* id, const char* text, const char* shortcut = "", s
     return item(QString::fromUtf8(id), QString::fromUtf8(text), shortcut, state, icon);
 }
 
+/**
+ * @brief Restricts an entry to C/C++ projects, like the CLion-only reference actions.
+ * @param entry Entry.
+ * @return The entry, hidden in projects without C/C++.
+ */
+menu_entry_t cpp(menu_entry_t entry)
+{
+    entry.capability = e_capability::cpp;
+    return entry;
+}
+
+/**
+ * @brief Shows an entry only in projects under Git, like the reference VCS popup group.
+ * @param entry Entry.
+ * @return The entry, hidden outside a Git repository.
+ */
+menu_entry_t in_repo(menu_entry_t entry)
+{
+    entry.visible_when = st::in_repo;
+    return entry;
+}
+
 menu_entry_t sep()
 {
     return {};
@@ -47,17 +69,17 @@ std::vector<menu_entry_t> project_tree_menu(const project_menu_context_t& c)
 
     menu.push_back(
         sub("&New", {
-                        item("tree.new_cpp_class", "C++ Class", "", st::always, e_icon::symbol_class),
+                        cpp(item("tree.new_cpp_class", "C++ Class", "", st::always, e_icon::symbol_class)),
                         sep(),
-                        item("tree.new_cpp_source", "C/C++ Source File", "", st::always, e_icon::file_cpp),
-                        item("tree.new_cpp_header", "C/C++ Header File", "", st::always, e_icon::file_h),
+                        cpp(item("tree.new_cpp_source", "C/C++ Source File", "", st::always, e_icon::file_cpp)),
+                        cpp(item("tree.new_cpp_header", "C/C++ Header File", "", st::always, e_icon::file_h)),
                         sep(),
                         item("tree.new_file", "File", "", st::always, e_icon::file_text),
                         item("tree.new_scratch", "Scratch File", "Ctrl+Alt+Shift+Insert", st::always, e_icon::scratch),
                         item("tree.new_folder", "Directory", "", st::always, e_icon::new_folder),
                         sep(),
-                        item("tree.new_cmakelists", "CMakeLists.txt", "", st::always, e_icon::file_generic),
-                        item("tree.new_qt_ui_class", "Qt UI Class", "", st::always, e_icon::file_generic),
+                        cpp(item("tree.new_cmakelists", "CMakeLists.txt", "", st::always, e_icon::file_generic)),
+                        cpp(item("tree.new_qt_ui_class", "Qt UI Class", "", st::always, e_icon::file_generic)),
                         item("tree.new_markdown", "Markdown File", "", st::always, e_icon::markdown),
                     }));
     if (c.cmake_project)
@@ -68,13 +90,16 @@ std::vector<menu_entry_t> project_tree_menu(const project_menu_context_t& c)
     menu.push_back(item("tree.cut", "Cu&t", "Ctrl+X", c.is_root ? st::never : st::always, e_icon::cut));
     menu.push_back(item("tree.copy", "&Copy", "Ctrl+C", st::always, e_icon::copy));
     menu.push_back(item("tree.copy_path", "Copy Path/Reference..."));
-    menu.push_back(item("tree.paste", "&Paste", "Ctrl+V", st::always, e_icon::paste));
+    menu.push_back(item("tree.paste", "&Paste", "Ctrl+V", st::needs_file_clipboard, e_icon::paste));
     menu.push_back(sep());
-    menu.push_back(item("tree.find_usages", "Find &Usages", "Alt+F7", dir ? st::never : st::always));
+    if (!dir)
+    {
+        menu.push_back(item("tree.find_usages", "Find &Usages", "Alt+F7"));
+    }
     if (dir)
     {
         menu.push_back(item("tree.find_in_files", "Find in Files...", "Ctrl+Shift+F"));
-        menu.push_back(item("tree.replace_in_files", "Repl&ace in Files...", "Ctrl+Shift+R", st::never));
+        menu.push_back(item("tree.replace_in_files", "Repl&ace in Files...", "Ctrl+Shift+R"));
     }
     menu.push_back(item("", "Inspect Code...", "", st::never));
     menu.push_back(sep());
@@ -89,10 +114,8 @@ std::vector<menu_entry_t> project_tree_menu(const project_menu_context_t& c)
                          }));
     menu.push_back(sub("Bookmarks", { item("", "Add Bookmark", "F11", st::never),
                                       item("", "Add Mnemonic Bookmark...", "Ctrl+F11", st::never) }));
-    // ProjectViewPopupMenu: $Delete follows the refactoring group, before the modify group.
     menu.push_back(item("tree.delete", "&Delete...", "Delete", c.is_root ? st::never : st::always));
     menu.push_back(sep());
-    // ReformatCodeAction in a context menu is hidden for files without a formatter (directories always qualify).
     if (dir || c_syntax_highlighter::detect_language(c.path) != e_language::plain)
     {
         menu.push_back(item("tree.reformat", "&Reformat Code", "Ctrl+Alt+L", st::always, e_icon::reformat));
@@ -131,18 +154,19 @@ std::vector<menu_entry_t> project_tree_menu(const project_menu_context_t& c)
     menu.push_back(sep());
     menu.push_back(sub("Local &History", { item("tree.git_history", "Show History", "", st::always, e_icon::history),
                                            item("localhistory.put_label", "Put Label...") }));
-    menu.push_back(sub("&Git", { item("vcs.commit", dir ? "Commit Directory..." : "Commit File..."),
-                                 item("tree.git_add", "Add", "Ctrl+Alt+A"), sep(),
-                                 item("tree.git_diff", "Show Diff", "", dir ? st::never : st::always, e_icon::diff),
-                                 item("tree.git_history", "Show History", "", st::always, e_icon::history),
-                                 item("tree.git_rollback", "Rollback...", "Ctrl+Alt+Z", st::always, e_icon::revert) }));
+    menu.push_back(
+        in_repo(sub("&Git", { item("vcs.commit", dir ? "Commit Directory..." : "Commit File..."),
+                              item("tree.git_add", "Add", "Ctrl+Alt+A"), sep(),
+                              item("tree.git_diff", "Show Diff", "", dir ? st::never : st::always, e_icon::diff),
+                              item("tree.git_history", "Show History", "", st::always, e_icon::history),
+                              item("tree.git_rollback", "Rollback...", "Ctrl+Alt+Z", st::always, e_icon::revert) })));
     menu.push_back(item("tree.reload", "Reload from Disk", "", st::always, e_icon::refresh));
     menu.push_back(sep());
     menu.push_back(item("tree.compare_with", "Compare With...", "Ctrl+D", st::always, e_icon::diff));
     if (!dir)
     {
-        menu.push_back(
-            item("tree.compare_editor", "Compare File with Editor", "", c.has_editor ? st::always : st::never));
+        menu.push_back(item("tree.compare_editor", "Compare File with Editor", "",
+                            c.can_compare_with_editor ? st::always : st::never));
     }
     menu.push_back(sep());
 

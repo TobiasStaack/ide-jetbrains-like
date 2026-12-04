@@ -180,7 +180,6 @@ list_popup_item_t configuration_row(const run_widget_config_t& config, const run
 {
     list_popup_item_t row;
     row.text = config.name;
-    // The reference draws temporary configurations with a translucent icon.
     row.icon = c_icon_painter::svg_icon(config.type_icon, 16, config.temporary ? 0.5 : 1.0);
     row.perform_group = true;
     const QString name = config.name;
@@ -216,7 +215,6 @@ std::vector<list_popup_item_t> run_configurations_popup_items(const run_widget_s
     std::vector<list_popup_item_t> rows;
     std::set<QString> shown;
 
-    // "Pinned" block.
     std::vector<const run_widget_config_t*> pinned;
     for (const QString& name : state.pinned)
     {
@@ -238,7 +236,6 @@ std::vector<list_popup_item_t> run_configurations_popup_items(const run_widget_s
         rows.push_back(list_popup_item_t::make_separator());
     }
 
-    // "Recent Configurations" block with the "All Configurations" toggle once the list is long enough.
     std::vector<const run_widget_config_t*> recents;
     for (const QString& name : state.history)
     {
@@ -278,8 +275,6 @@ std::vector<list_popup_item_t> run_configurations_popup_items(const run_widget_s
         rows.push_back(toggle);
     }
 
-    // One block per configuration type, folders as sub-popups, a separator after each block. Behind the toggle,
-    // the blocks are hidden unless it is expanded; configurations already shown above stay out of the list.
     if (!with_toggle || state.all_expanded)
     {
         std::vector<QString> type_order;
@@ -371,7 +366,6 @@ std::vector<list_popup_item_t> profile_popup_items(const run_widget_state_t& sta
     for (const QString& profile : state.profiles)
     {
         list_popup_item_t row;
-        // The reference trims profile names in the middle to 40 characters.
         row.text = profile.size() > 40 ? profile.left(19) + QStringLiteral("…") + profile.right(20) : profile;
         row.checked = profile == state.current_profile;
         row.on_triggered = [handler, profile]() { handler.select_profile(profile); };

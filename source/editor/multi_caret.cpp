@@ -44,7 +44,7 @@ protected:
      * @brief Paints selections and carets.
      * @param event Paint event.
      */
-    void paintEvent(QPaintEvent* /*event*/) override
+    void paintEvent(QPaintEvent* ) override
     {
         if (m_carets->isEmpty())
         {
@@ -58,7 +58,6 @@ protected:
         {
             if (caret.hasSelection())
             {
-                // One rectangle per line of the selection.
                 QTextCursor from(m_editor->document());
                 from.setPosition(caret.selectionStart());
                 const int end = caret.selectionEnd();
@@ -169,13 +168,11 @@ void c_multi_caret::add_next_occurrence()
     QTextCursor primary = m_editor->textCursor();
     if (!primary.hasSelection())
     {
-        // The first press selects the word at the caret, like the reference SelectNextOccurrence.
         primary.select(QTextCursor::WordUnderCursor);
         m_editor->setTextCursor(primary);
         return;
     }
     const QString needle = primary.selectedText();
-    // Search after the last caret, wrapping around to the document start.
     int from = primary.selectionEnd();
     for (const QTextCursor& caret : std::as_const(m_extra))
     {
@@ -195,7 +192,6 @@ void c_multi_caret::add_next_occurrence()
     {
         return;
     }
-    // The newest occurrence becomes the primary caret so it scrolls into view.
     m_extra << primary;
     m_editor->setTextCursor(found);
     normalize();
@@ -354,7 +350,6 @@ bool c_multi_caret::eventFilter(QObject* watched, QEvent* event)
             const Qt::KeyboardModifiers mods = mouse->modifiers();
             if (mouse->button() == Qt::LeftButton && mods == (Qt::AltModifier | Qt::ShiftModifier))
             {
-                // Alt+Shift+Click adds or removes a caret.
                 const QTextCursor at = m_editor->cursorForPosition(mouse->position().toPoint());
                 const auto it = std::find_if(m_extra.begin(), m_extra.end(),
                                              [&at](const QTextCursor& c) { return c.position() == at.position(); });
@@ -406,13 +401,11 @@ bool c_multi_caret::eventFilter(QObject* watched, QEvent* event)
     const bool ctrl = key->modifiers() & Qt::ControlModifier;
     const bool alt = key->modifiers() & Qt::AltModifier;
 
-    // Column Selection Mode: Shift+arrows grow a rectangular block.
     if (m_column_mode && shift && !ctrl && !alt &&
         (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down || key->key() == Qt::Key_Left ||
          key->key() == Qt::Key_Right))
     {
         const QTextCursor primary = m_editor->textCursor();
-        // The block anchor is the anchor of the first caret of the block (or the primary when there is none).
         QTextCursor anchor_cursor = m_extra.isEmpty() ? primary : m_extra.first();
         QTextCursor anchor_pos(m_editor->document());
         anchor_pos.setPosition(anchor_cursor.anchor());
@@ -475,7 +468,6 @@ bool c_multi_caret::eventFilter(QObject* watched, QEvent* event)
     }
     if (ctrl && !alt && (key->key() == Qt::Key_C || key->key() == Qt::Key_X))
     {
-        // Copy joins the selections of all carets in document order with line breaks.
         QList<QTextCursor> all = carets();
         std::sort(all.begin(), all.end(),
                   [](const QTextCursor& a, const QTextCursor& b) { return a.position() < b.position(); });
@@ -493,7 +485,6 @@ bool c_multi_caret::eventFilter(QObject* watched, QEvent* event)
     }
     if (ctrl && !alt && key->key() == Qt::Key_V)
     {
-        // With as many clipboard lines as carets, each caret gets its own line (the reference behaviour).
         const QStringList lines = QApplication::clipboard()->text().split(QLatin1Char('\n'));
         QList<QTextCursor> all = carets();
         if (lines.size() == all.size())

@@ -80,7 +80,6 @@ public:
         setEnabled(source->isEnabled());
         if (!qobject_cast<c_action_button*>(source))
         {
-            // Other widgets paint themselves; the snapshot has no hover fill because the mouse is over the toolbar.
             m_image = source->grab();
         }
         const QString text = source->property("action_text").toString();
@@ -102,7 +101,7 @@ protected:
      * @brief Paints the hover fill and the source item.
      * @param event Paint event.
      */
-    void paintEvent(QPaintEvent* /*event*/) override
+    void paintEvent(QPaintEvent* ) override
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
@@ -114,8 +113,8 @@ protected:
         }
         if (auto* action = qobject_cast<c_action_button*>(m_source.data()))
         {
-            c_action_button::paint_icon(painter, QRectF((width() - 16) / 2, (height() - 16) / 2, 16, 16),
-                                        action->svg(), action->isEnabled());
+            c_action_button::paint_icon(painter, QRectF((width() - 16) / 2, (height() - 16) / 2, 16, 16), action->svg(),
+                                        action->isEnabled());
         }
         else if (!m_image.isNull())
         {
@@ -207,8 +206,6 @@ void c_action_button::paint_icon(QPainter& painter, const QRectF& rect, const QS
         c_icon_painter::draw_svg(painter, rect, svg);
         return;
     }
-    // The reference IconLoader.getDisabledIcon: the icon through "Component.grayFilter" (Darcula -70,-70,100;
-    // IntelliJ 33,-35,100).
     const qreal dpr = painter.device()->devicePixelRatioF();
     QImage image(QSize(qCeil(rect.width() * dpr), qCeil(rect.height() * dpr)), QImage::Format_ARGB32);
     image.fill(Qt::transparent);
@@ -228,7 +225,7 @@ void c_action_button::paint_icon(QPainter& painter, const QRectF& rect, const QS
     painter.drawImage(rect.topLeft(), image);
 }
 
-void c_action_button::paintEvent(QPaintEvent* /*event*/)
+void c_action_button::paintEvent(QPaintEvent* )
 {
     const palette_t& pal = get_palette();
     QPainter painter(this);
@@ -236,7 +233,7 @@ void c_action_button::paintEvent(QPaintEvent* /*event*/)
     QColor bg;
     if (isEnabled() && (isDown() || isChecked()))
     {
-        bg = pal.button_pressed; // ActionButton.pressedBackground, also the "selected" state of toggle actions.
+        bg = pal.button_pressed;
     }
     else if (isEnabled() && m_hovered)
     {
@@ -272,8 +269,6 @@ void c_action_button::leaveEvent(QEvent* event)
 
 c_action_toolbar::~c_action_toolbar()
 {
-    // The children are deleted by the QWidget destructor after m_items is gone, so their destroyed handlers must not
-    // run any more.
     for (QWidget* item : std::as_const(m_items))
     {
         disconnect(item, &QObject::destroyed, this, nullptr);
@@ -393,7 +388,6 @@ bool c_action_toolbar::eventFilter(QObject* watched, QEvent* event)
          event->type() == QEvent::LayoutRequest) &&
         !m_layout_pending)
     {
-        // Hover-only actions toggle together; one relayout afterwards is enough.
         m_layout_pending = true;
         QTimer::singleShot(0, this,
                            [this]()
@@ -416,8 +410,6 @@ void c_action_toolbar::relayout()
     {
         total += takes_space(item) ? item_length(item) : 0;
     }
-    // The reference NoWrapLayoutStrategy: items past the edge are moved out of sight; the rest of the toolbar shows
-    // the chevron.
     const int limit = total <= available ? available : available - k_chevron_size;
     int offset = 0;
     int edge = 0;
@@ -469,7 +461,7 @@ void c_action_toolbar::relayout()
     update();
 }
 
-void c_action_toolbar::paintEvent(QPaintEvent* /*event*/)
+void c_action_toolbar::paintEvent(QPaintEvent* )
 {
     QPainter painter(this);
     const palette_t& pal = get_palette();
@@ -479,7 +471,6 @@ void c_action_toolbar::paintEvent(QPaintEvent* /*event*/)
         {
             continue;
         }
-        // The reference MySeparator: a 1 px line in Toolbar.separatorColor, 3 px into the 7 px cell, 2 px insets.
         const QRect r = item->geometry();
         painter.setPen(Qt::NoPen);
         painter.setBrush(pal.separator);
@@ -494,7 +485,6 @@ void c_action_toolbar::paintEvent(QPaintEvent* /*event*/)
     }
     if (!m_chevron.isEmpty())
     {
-        // AllIcons.Ide.Link (new UI: general/chevronRight) at the far end of the free area.
         const QRectF icon =
             m_orientation == Qt::Horizontal
                 ? QRectF(m_chevron.right() - k_chevron_size, m_chevron.center().y() - k_chevron_size / 2.0 + 1,
@@ -530,7 +520,6 @@ void c_action_toolbar::show_overflow_popup()
     {
         return;
     }
-    // The reference showAutoPopup: a horizontal toolbar shows the whole group, a vertical one the hidden actions.
     auto* popup = new QFrame(this, Qt::Popup | Qt::FramelessWindowHint);
     popup->setObjectName(QStringLiteral("overflow_popup"));
     popup->setAttribute(Qt::WA_DeleteOnClose);
@@ -574,7 +563,6 @@ c_content_tab::c_content_tab(const QString& text, bool closable, QWidget* parent
 
 QSize c_content_tab::sizeHint() const
 {
-    // ContentTabLabel insets: 8 px around the text, the close icon 16 px after a 4 px gap.
     const int text_width = fontMetrics().horizontalAdvance(text());
     return { 2 + 8 + text_width + (m_closable ? 7 + 16 + 4 : 8) + 2, 32 };
 }
@@ -589,7 +577,6 @@ void c_content_tab::paintEvent(QPaintEvent*)
     const palette_t& pal = get_palette();
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    // IslandsTabPainter.paintTab(): the pill is 28 px high at most and keeps at least 8 px vertical offset.
     const qreal v_offset = std::max<qreal>(height() - 28, 8);
     const QRectF pill(2.5, std::floor(v_offset / 2) + 0.5, width() - 5, height() - v_offset - 1);
     const QWidget* focus = QApplication::focusWidget();
@@ -613,7 +600,7 @@ void c_content_tab::paintEvent(QPaintEvent*)
     {
         fill = pal.islands ? pal.etab_hover : pal.button_hover;
     }
-    const qreal radius = 4; // Button.hoverArc() / 2.
+    const qreal radius = 4;
     if (fill.isValid())
     {
         painter.setPen(Qt::NoPen);
@@ -691,8 +678,6 @@ c_tool_window::c_tool_window(const QString& title, bool title_chevron, QWidget* 
     m_title->set_chevron(title_chevron);
     m_title->set_padding(8);
     m_title->setFixedHeight(28);
-    // BaseLabel(ui, bold = isNewUI()): ToolWindow.headerFont() in bold; the plain id label has no hover state (only the
-    // combo title of tool windows with a chevron reacts to the mouse).
     QFont bold = m_title->font();
     bold.setWeight(QFont::Bold);
     m_title->setFont(bold);
@@ -703,17 +688,12 @@ c_tool_window::c_tool_window(const QString& title, bool title_chevron, QWidget* 
     m_header->addWidget(m_title);
     m_header->addStretch(1);
 
-    // Right toolbar: the reference ToolWindowHeader toolbar has 22x22 action buttons without gaps and an 8 px
-    // right inset ("ToolWindow.Header.toolbarLeftRightInsets").
-    // The header toolbar uses the NOWRAP strategy, so actions that do not fit move behind the overflow chevron.
     m_actions = new c_action_toolbar(Qt::Horizontal, header_widget);
     m_header->addWidget(m_actions, 0);
 
     m_kebab = make_action_button(e_icon::dots_v);
-    // The reference gear group of the new UI: AllIcons.Actions.More with the text "Options".
     c_help_tooltip::install(m_kebab, tr("Options"));
     auto* hide = make_action_button(e_icon::minus);
-    // The reference HideAction copies "HideActiveWindow" (Shift+Escape) and is titled "Hide".
     c_help_tooltip::install(hide, tr("Hide"), QStringLiteral("Shift+Escape"));
     add_hover_action(m_kebab);
     add_hover_action(hide);
@@ -730,7 +710,6 @@ c_tool_window::c_tool_window(const QString& title, bool title_chevron, QWidget* 
     m_tabs = new QButtonGroup(this);
     m_tabs->setExclusive(true);
     connect(m_tabs, &QButtonGroup::idClicked, this, &c_tool_window::tab_changed);
-    // The selected tab turns blue while the tool window has the focus (IslandsTabPainter active colours).
     connect(qApp, &QApplication::focusChanged, this,
             [this]()
             {
@@ -756,7 +735,6 @@ int c_tool_window::add_tab(const QString& text, bool closable)
     m_header->insertWidget(m_left_insert++, tab);
     if (m_tabs->buttons().size() == 1)
     {
-        // The reference gap between the title and the first content tab.
         m_header->insertSpacing(m_left_insert - 1, 5);
         ++m_left_insert;
     }
@@ -791,7 +769,6 @@ void c_tool_window::set_tab_actions(const QString& tooltip, std::function<std::v
     {
         return;
     }
-    // ToolWindowContentUi.setTabActions(): a NOWRAP toolbar after the last tab with the window's tab actions.
     m_new_tab = new c_flat_button(e_icon::none, QString(), e_button_style::ghost, m_header_widget);
     m_new_tab->set_svg(QStringLiteral("add"));
     m_new_tab->set_svg_tint(&palette_t::accelerator);
@@ -816,7 +793,7 @@ void c_tool_window::set_tab_actions(const QString& tooltip, std::function<std::v
                     popup->show_at(m_tab_list->mapToGlobal(QPoint(0, m_tab_list->height())));
                 });
     }
-    m_left_insert -= inserted; // New tabs go before the tab actions.
+    m_left_insert -= inserted;
     connect(m_new_tab, &QAbstractButton::clicked, this, &c_tool_window::new_tab_requested);
 }
 
@@ -831,6 +808,39 @@ void c_tool_window::set_current_tab(int index)
 int c_tool_window::current_tab() const
 {
     return m_tabs->checkedId();
+}
+
+int c_tool_window::tab_count() const
+{
+    return int(m_tabs->buttons().size());
+}
+
+void c_tool_window::select_adjacent_tab(bool forward)
+{
+    const QList<QAbstractButton*> buttons = m_tabs->buttons();
+    if (buttons.size() < 2)
+    {
+        return;
+    }
+    const int position = int(buttons.indexOf(m_tabs->checkedButton()));
+    const int count = int(buttons.size());
+    QAbstractButton* next = buttons.at((position + (forward ? 1 : count - 1)) % count);
+    next->setChecked(true);
+    emit tab_changed(m_tabs->id(next));
+}
+
+bool c_tool_window::can_close_current_tab() const
+{
+    const auto* tab = qobject_cast<const c_content_tab*>(m_tabs->checkedButton());
+    return tab && tab->is_closable();
+}
+
+void c_tool_window::close_current_tab()
+{
+    if (can_close_current_tab())
+    {
+        emit tab_close_requested(m_tabs->checkedId());
+    }
 }
 
 void c_tool_window::add_header_widget(QWidget* widget)
@@ -860,8 +870,8 @@ c_flat_button* c_tool_window::add_action(e_icon icon, const QString& tooltip, co
 c_flat_button* c_tool_window::make_action_button(e_icon icon)
 {
     auto* button = new c_flat_button(icon, {}, e_button_style::ghost, m_actions);
-    button->setFixedSize(22, 22); // ActionToolbar.DEFAULT_MINIMUM_BUTTON_SIZE.
-    button->set_corner_radius(4); // IdeaActionButtonLook: arc "Button.arc" (8) used as diameter.
+    button->setFixedSize(22, 22);
+    button->set_corner_radius(4);
     return button;
 }
 
@@ -902,7 +912,6 @@ void c_tool_window::set_action_available(QWidget* button, bool available)
     {
         m_unavailable << button;
     }
-    // An unavailable action takes no space, like an invisible action of the reference toolbar.
     QSizePolicy policy = button->sizePolicy();
     policy.setRetainSizeWhenHidden(available);
     button->setSizePolicy(policy);

@@ -100,7 +100,6 @@ QWidget* make_git_page(const binder_ptr& b)
     auto* page = new QWidget();
     QVBoxLayout* v = page_layout(page);
 
-    // Path to Git executable.
     QLineEdit* path = nullptr;
     QWidget* browse = settings_ui::browse_field(&path, QObject::tr("Git Executable"), false, page);
     b->text(path, QStringLiteral("vcs/git_path"));
@@ -136,7 +135,6 @@ QWidget* make_git_page(const binder_ptr& b)
         b->check(new QCheckBox(QObject::tr("Automatically exclude ignored directories from the analysis"), page),
                  QStringLiteral("vcs/exclude_ignored"), false));
 
-    // Commit.
     v->addWidget(settings_ui::titled_separator(QObject::tr("Commit"), page));
     QCheckBox* staging = nullptr;
     v->addWidget(settings_ui::checkbox_with_comment(
@@ -174,7 +172,6 @@ QWidget* make_git_page(const binder_ptr& b)
                      });
     v->addWidget(line(page, QString(), { gpg, gpg_note }));
 
-    // Push.
     v->addWidget(settings_ui::titled_separator(QObject::tr("Push"), page));
     v->addWidget(b->check(new QCheckBox(QObject::tr("Auto-update if push of the current branch was rejected"), page),
                           QStringLiteral("vcs/auto_update_rejected"), false));
@@ -205,7 +202,6 @@ QWidget* make_git_page(const binder_ptr& b)
     gh->setContentsMargins(settings_ui::k_checkbox_indent, 0, 0, 0);
     v->addWidget(gh);
 
-    // Update.
     v->addWidget(settings_ui::titled_separator(QObject::tr("Update"), page));
     auto* merge = new QRadioButton(QObject::tr("Merge"), page);
     auto* rebase = new QRadioButton(QObject::tr("Rebase"), page);
@@ -216,7 +212,7 @@ QWidget* make_git_page(const binder_ptr& b)
     b->radios({ stash, shelve }, QStringLiteral("vcs/clean_tree"), 1);
     v->addWidget(line(page, QObject::tr("Clean working tree using:"), { stash, shelve }));
     auto* filter = new QComboBox(page);
-    filter->addItem(QObject::tr("All")); // TODO: other items were not captured.
+    filter->addItem(QObject::tr("All"));
     b->combo(filter, QStringLiteral("vcs/update_filter"), QObject::tr("All"));
     v->addWidget(line(page, QObject::tr("Filter \"Update Project\" information by paths:"), { filter }));
     v->addWidget(b->check(new QCheckBox(QObject::tr("Fetch remote changes automatically"), page),
@@ -228,13 +224,12 @@ QWidget* make_git_page(const binder_ptr& b)
     v->addWidget(b->check(new QCheckBox(QObject::tr("Execute Branch Operations on All Roots"), page),
                           QStringLiteral("vcs/all_roots"), false));
     auto* tags = new QComboBox(page);
-    tags->addItem(QObject::tr("Auto  Follow git config")); // TODO: other items were not captured.
+    tags->addItem(QObject::tr("Auto  Follow git config"));
     b->combo(tags, QStringLiteral("vcs/fetch_tags"), tags->itemText(0));
     v->addWidget(line(page, QObject::tr("Fetch tags:"), { tags }));
     v->addWidget(b->check(new QCheckBox(QObject::tr("Use credential helper"), page),
                           QStringLiteral("vcs/credential_helper"), false));
 
-    // Stash.
     v->addWidget(settings_ui::titled_separator(QObject::tr("Stash"), page));
     v->addWidget(b->check(new QCheckBox(QObject::tr("Combine stashes and shelves in one tab"), page),
                           QStringLiteral("vcs/combine_stash"), false));
@@ -258,7 +253,6 @@ QWidget* make_commit_page(const binder_ptr& b)
     p.check(QObject::tr("Clear initial commit message"), QStringLiteral("commit/clear_message"), false);
     v->addSpacing(8);
 
-    // Commit message inspections: bordered list with check boxes on the right + severity.
     p.text(QObject::tr("Commit message inspections:"));
     auto* inspections = new QWidget(p.page());
     auto* ih = new QHBoxLayout(inspections);
@@ -289,7 +283,6 @@ QWidget* make_commit_page(const binder_ptr& b)
     }
     ih->addWidget(list);
     auto* severity = new QComboBox(inspections);
-    // TODO: only the captured value "Warning" is known; the other severities were not captured.
     severity->addItem(QObject::tr("Warning"));
     b->combo(severity, QStringLiteral("commit/insp_severity"), QObject::tr("Warning"));
     auto* severity_label = new QLabel(QObject::tr("Severity:"), inspections);
@@ -349,7 +342,6 @@ QWidget* make_commit_page(const binder_ptr& b)
 QWidget* make_confirmation_page(const binder_ptr& b)
 {
     c_page_builder p(b);
-    // TODO: the combo items besides the captured value "Ask" were not captured.
     p.section(QObject::tr("Confirmation"));
     QComboBox* created = new QComboBox(p.page());
     created->addItem(QObject::tr("Ask"));
@@ -413,7 +405,6 @@ QWidget* make_changelists_page(const binder_ptr& b)
                                    QStringLiteral("vcs/inactive_highlight"), false, 1);
     QCheckBox* dialog = p.check(QObject::tr("Show dialog on attempt to edit file from inactive changelist"),
                                 QStringLiteral("vcs/inactive_dialog"), false, 1);
-    // TODO: other items of this combo were not captured.
     p.combo(QObject::tr("When an empty changelist becomes inactive:"), { QObject::tr("Show options") },
             QStringLiteral("vcs/empty_changelist_inactive"), 1);
     QWidget* conflicts = p.section(QObject::tr("Conflicts"));
@@ -459,7 +450,6 @@ QWidget* make_mappings_page(const binder_ptr& b, const QString& project_root)
 QWidget* make_file_status_colors_page(const binder_ptr& b)
 {
     c_page_builder p(b);
-    // Names and colours as shown in the reference dark theme; "*" marks a customised colour.
     const struct
     {
         const char* name;
@@ -629,7 +619,6 @@ QWidget* make_perforce_page(const binder_ptr& b)
     p.check(QObject::tr("Switch to offline mode automatically if Perforce is unavailable"),
             QStringLiteral("p4/auto_offline"), false);
     p.section(QObject::tr("Config Settings"));
-    // TODO: charset items besides the captured value "none" were not captured.
     p.combo(QObject::tr("Charset:"), { QObject::tr("none") }, QStringLiteral("p4/charset"), 1);
     std::vector<QRadioButton*> conn = { new QRadioButton(QObject::tr("Use environment values"), p.page()),
                                         new QRadioButton(QObject::tr("Use connection parameters:"), p.page()) };
@@ -757,7 +746,6 @@ void register_vcs_pages(c_settings_dialog* dialog, const QString& project_root)
                     p.check(QObject::tr("Automatically mark opened files as viewed"),
                             QStringLiteral("gitlab/mark_viewed"), false);
                     p.check(QObject::tr("Clone using SSH"), QStringLiteral("gitlab/clone_ssh"), false);
-                    // TODO: content of the collapsed section was not captured.
                     p.section(QStringLiteral("›  ") + QObject::tr("Custom Server OAuth Applications"));
                 });
         },

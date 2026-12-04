@@ -145,7 +145,6 @@ bool c_ide_view::java_banner_action(c_code_editor* editor)
     }
     const bool java = server->key == QLatin1String("java");
     const QString directory = server_directory(server->key);
-    // The reference asks before anything is downloaded and names the source and the destination.
     QDialog dialog(this);
     dialog.setWindowTitle(java ? tr("Download Eclipse JDT Language Server") : tr("Download Kotlin LSP"));
     auto* layout = new QVBoxLayout(&dialog);
@@ -200,7 +199,6 @@ bool c_ide_view::java_banner_action(c_code_editor* editor)
                     return;
                 }
                 notify(tr("Eclipse JDT Language Server was installed into %1").arg(directory));
-                // Start the server for the open Java editors.
                 m_lsp->set_root(m_root);
                 for (c_code_editor* e : m_editors->editors())
                 {
@@ -227,7 +225,6 @@ bool c_ide_view::java_test_marker_menu(const QString& path, c_code_editor* edito
     const QString root = m_root.isEmpty() ? QFileInfo(path).absolutePath() : m_root;
     if (QFileInfo::exists(root + QStringLiteral("/pom.xml")))
     {
-        // Maven Surefire selects a method with Class#method.
         c = run_configuration_t::create(e_config_type::maven, name);
         c.extra = QStringLiteral("test -Dsurefire.failIfNoSpecifiedTests=false -Dtest=") + simple +
                   (test.method.isEmpty() ? QString() : QLatin1Char('#') + test.method);
@@ -242,7 +239,6 @@ bool c_ide_view::java_test_marker_menu(const QString& path, c_code_editor* edito
     }
     else
     {
-        // Plain project: compile the sources against the JUnit console launcher and run it.
         const QString launcher = java_find_junit_console();
         if (launcher.isEmpty())
         {
@@ -308,7 +304,6 @@ c_tool_window* c_ide_view::create_bytecode_window()
     m_bytecode = new c_bytecode_view(m_bytecode_window);
     m_bytecode_window->add_header_widget(m_bytecode->tab_bar());
     m_bytecode_window->set_content(m_bytecode);
-    // The reference title actions: "Show Debug Info" and "Sync with Editor".
     c_flat_button* debug = m_bytecode_window->add_action(e_icon::info, tr("Show Debug Info"));
     debug->setCheckable(true);
     debug->setChecked(m_bytecode->show_debug_info());
@@ -352,7 +347,6 @@ bool c_ide_view::handle_java_action(const QString& id, c_code_editor* editor)
     }
     if (id == QLatin1String("code.generate_popup"))
     {
-        // The reference Java "Generate" popup (Alt+Insert), working on the text so that it needs no language server.
         java_class_t cls;
         const bool in_class = java_enclosing_class(editor->toPlainText(), editor->textCursor().position(), cls);
         QMenu* menu = new QMenu(this);
@@ -394,7 +388,6 @@ bool c_ide_view::handle_java_action(const QString& id, c_code_editor* editor)
     }
     if (id == QLatin1String("view.show_bytecode"))
     {
-        // The reference "Show Bytecode": javap on the compiled class of the class at the caret.
         const QString source = editor->file_path();
         const QString text = editor->toPlainText();
         java_class_t cls;
@@ -416,7 +409,6 @@ bool c_ide_view::handle_java_action(const QString& id, c_code_editor* editor)
         QString class_path;
         if (class_file.isEmpty())
         {
-            // No up-to-date build output: compile the single file into a scratch folder.
             const QString javac = java_project_settings_t::tool(project_root(), QStringLiteral("javac"));
             if (javac.isEmpty())
             {
@@ -446,7 +438,6 @@ bool c_ide_view::handle_java_action(const QString& id, c_code_editor* editor)
                              .filePath(QString(qualified).replace(QLatin1Char('.'), QLatin1Char('/')) +
                                        QStringLiteral(".class"));
         }
-        // The reference opens the listing in the "Bytecode" tool window, one tab per class file.
         if (!m_bytecode->show_class(source, class_file, javap))
         {
             notify(tr("Could not find bytecode: could not read class file %1").arg(class_file), true);

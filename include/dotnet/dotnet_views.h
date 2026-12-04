@@ -6,6 +6,8 @@
 
 #include "dotnet/dotnet_solution.h"
 
+#include <functional>
+
 #include <QHash>
 #include <QPointer>
 #include <QWidget>
@@ -145,6 +147,9 @@ public:
      */
     c_unit_tests_view(c_tool_window* window, c_run_service* runner);
 
+    /** @brief Releases the toolbar state bindings before the child widgets are destroyed. */
+    ~c_unit_tests_view() override;
+
     /**
      * @brief Shows the tests of a solution and starts discovery.
      * @param solution Solution (copied).
@@ -223,6 +228,7 @@ private:
     QList<QPointer<QProcess>> m_discovery;    ///< Running discovery processes.
     QString m_pending;                        ///< Incomplete output line of the running session.
     QPointer<c_run_session> m_session;        ///< Running test session.
+    std::function<void()> m_update_actions;   ///< Re-applies the toolbar button states.
 };
 
 } // namespace ts_ide

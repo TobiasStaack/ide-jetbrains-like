@@ -29,8 +29,8 @@ c_lsp_client::~c_lsp_client()
     {
         if (m_ready)
         {
-            send(QJsonObject{ { "jsonrpc", "2.0" }, { "id", m_next_id++ }, { "method", "shutdown" } });
-            send(QJsonObject{ { "jsonrpc", "2.0" }, { "method", "exit" } });
+            send(QJsonObject { { "jsonrpc", "2.0" }, { "id", m_next_id++ }, { "method", "shutdown" } });
+            send(QJsonObject { { "jsonrpc", "2.0" }, { "method", "exit" } });
             m_process->waitForFinished(300);
         }
         m_process->kill();
@@ -73,96 +73,108 @@ bool c_lsp_client::start()
     }
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
     connect(m_process, &QProcess::readyReadStandardOutput, this, &c_lsp_client::read);
-    connect(m_process, &QProcess::readyReadStandardError, this, [this]() {
-        m_process->readAllStandardError(); // server logs; not shown (would flood the UI)
-    });
-    connect(m_process, &QProcess::finished, this, [this](int code) {
-        m_ready = false;
-        for (auto it = m_pending.begin(); it != m_pending.end(); ++it)
-        {
-            it.value()({}, tr("Language server exited"));
-        }
-        m_pending.clear();
-        emit finished(code);
-    });
+    connect(m_process, &QProcess::readyReadStandardError, this,
+            [this]()
+            {
+                m_process->readAllStandardError();
+            });
+    connect(m_process, &QProcess::finished, this,
+            [this](int code)
+            {
+                m_ready = false;
+                for (auto it = m_pending.begin(); it != m_pending.end(); ++it)
+                {
+                    it.value()({}, tr("Language server exited"));
+                }
+                m_pending.clear();
+                emit finished(code);
+            });
     m_process->start(m_command.first(), m_command.mid(1));
     if (!m_process->waitForStarted(3000))
     {
         return false;
     }
 
-    // Capabilities the IDE actually implements.
-    const QJsonObject text_document{
-        { "synchronization", QJsonObject{ { "didSave", true }, { "willSave", false } } },
+    const QJsonObject text_document {
+        { "synchronization", QJsonObject { { "didSave", true }, { "willSave", false } } },
         { "completion",
-          QJsonObject{ { "completionItem",
-                         QJsonObject{ { "snippetSupport", true },
-                                      { "documentationFormat", QJsonArray{ "markdown", "plaintext" } },
-                                      { "resolveSupport", QJsonObject{ { "properties", QJsonArray{ "documentation", "detail" } } } } } },
-                       { "contextSupport", true } } },
-        { "hover", QJsonObject{ { "contentFormat", QJsonArray{ "markdown", "plaintext" } } } },
+          QJsonObject {
+              { "completionItem",
+                QJsonObject { { "snippetSupport", true },
+                              { "documentationFormat", QJsonArray { "markdown", "plaintext" } },
+                              { "resolveSupport",
+                                QJsonObject { { "properties", QJsonArray { "documentation", "detail" } } } } } },
+              { "contextSupport", true } } },
+        { "hover", QJsonObject { { "contentFormat", QJsonArray { "markdown", "plaintext" } } } },
         { "signatureHelp",
-          QJsonObject{ { "signatureInformation",
-                         QJsonObject{ { "documentationFormat", QJsonArray{ "markdown", "plaintext" } },
-                                      { "parameterInformation", QJsonObject{ { "labelOffsetSupport", true } } } } } } },
-        { "definition", QJsonObject{ { "linkSupport", true } } },
-        { "declaration", QJsonObject{ { "linkSupport", true } } },
-        { "typeDefinition", QJsonObject{ { "linkSupport", true } } },
-        { "implementation", QJsonObject{ { "linkSupport", true } } },
-        { "references", QJsonObject{} },
-        { "documentHighlight", QJsonObject{} },
-        { "documentSymbol", QJsonObject{ { "hierarchicalDocumentSymbolSupport", true } } },
+          QJsonObject {
+              { "signatureInformation",
+                QJsonObject { { "documentationFormat", QJsonArray { "markdown", "plaintext" } },
+                              { "parameterInformation", QJsonObject { { "labelOffsetSupport", true } } } } } } },
+        { "definition", QJsonObject { { "linkSupport", true } } },
+        { "declaration", QJsonObject { { "linkSupport", true } } },
+        { "typeDefinition", QJsonObject { { "linkSupport", true } } },
+        { "implementation", QJsonObject { { "linkSupport", true } } },
+        { "references", QJsonObject {} },
+        { "documentHighlight", QJsonObject {} },
+        { "documentSymbol", QJsonObject { { "hierarchicalDocumentSymbolSupport", true } } },
         { "codeAction",
-          QJsonObject{ { "codeActionLiteralSupport",
-                         QJsonObject{ { "codeActionKind",
-                                        QJsonObject{ { "valueSet", QJsonArray{ "", "quickfix", "refactor", "refactor.extract", "refactor.inline",
-                                                                               "refactor.rewrite", "source", "source.organizeImports",
-                                                                               "source.fixAll" } } } } } },
-                       { "resolveSupport", QJsonObject{ { "properties", QJsonArray{ "edit" } } } } } },
-        { "formatting", QJsonObject{} },
-        { "rangeFormatting", QJsonObject{} },
-        { "rename", QJsonObject{ { "prepareSupport", true } } },
-        { "publishDiagnostics", QJsonObject{ { "relatedInformation", false } } },
-        { "foldingRange", QJsonObject{} },
-        { "callHierarchy", QJsonObject{} },
-        { "typeHierarchy", QJsonObject{} },
+          QJsonObject {
+              { "codeActionLiteralSupport",
+                QJsonObject {
+                    { "codeActionKind",
+                      QJsonObject { { "valueSet", QJsonArray { "", "quickfix", "refactor", "refactor.extract",
+                                                               "refactor.inline", "refactor.rewrite", "source",
+                                                               "source.organizeImports", "source.fixAll" } } } } } },
+              { "resolveSupport", QJsonObject { { "properties", QJsonArray { "edit" } } } } } },
+        { "formatting", QJsonObject {} },
+        { "rangeFormatting", QJsonObject {} },
+        { "rename", QJsonObject { { "prepareSupport", true } } },
+        { "publishDiagnostics", QJsonObject { { "relatedInformation", false } } },
+        { "foldingRange", QJsonObject {} },
+        { "callHierarchy", QJsonObject {} },
+        { "typeHierarchy", QJsonObject {} },
     };
-    const QJsonObject capabilities{
+    const QJsonObject capabilities {
         { "textDocument", text_document },
-        { "workspace", QJsonObject{ { "applyEdit", true },
-                                    { "workspaceEdit", QJsonObject{ { "documentChanges", true } } },
-                                    { "symbol", QJsonObject{} },
-                                    { "configuration", true },
-                                    { "workspaceFolders", true } } },
-        { "window", QJsonObject{ { "workDoneProgress", true }, { "showMessage", QJsonObject{} } } },
-        { "general", QJsonObject{ { "positionEncodings", QJsonArray{ "utf-16" } } } },
+        { "workspace", QJsonObject { { "applyEdit", true },
+                                     { "workspaceEdit", QJsonObject { { "documentChanges", true } } },
+                                     { "symbol", QJsonObject {} },
+                                     { "configuration", true },
+                                     { "workspaceFolders", true } } },
+        { "window", QJsonObject { { "workDoneProgress", true }, { "showMessage", QJsonObject {} } } },
+        { "general", QJsonObject { { "positionEncodings", QJsonArray { "utf-16" } } } },
     };
-    const QJsonObject params{
+    const QJsonObject params {
         { "processId", static_cast<qint64>(QCoreApplication::applicationPid()) },
-        { "clientInfo", QJsonObject{ { "name", "TS IDE" } } },
+        { "clientInfo", QJsonObject { { "name", "TS IDE" } } },
         { "rootUri", uri(m_root) },
         { "rootPath", m_root },
-        { "workspaceFolders", QJsonArray{ QJsonObject{ { "uri", uri(m_root) }, { "name", QUrl::fromLocalFile(m_root).fileName() } } } },
+        { "workspaceFolders",
+          QJsonArray { QJsonObject { { "uri", uri(m_root) }, { "name", QUrl::fromLocalFile(m_root).fileName() } } } },
         { "capabilities", capabilities },
     };
     const int id = m_next_id++;
-    m_pending.insert(id, [this](const QJsonValue& result, const QString& error) {
-        if (!error.isEmpty())
+    m_pending.insert(
+        id,
+        [this](const QJsonValue& result, const QString& error)
         {
-            emit log_message(tr("%1 failed to initialize: %2").arg(m_name, error), true);
-            return;
-        }
-        m_capabilities = result.toObject().value("capabilities").toObject();
-        m_ready = true;
-        send(QJsonObject{ { "jsonrpc", "2.0" }, { "method", "initialized" }, { "params", QJsonObject{} } });
-        for (const QJsonObject& queued : std::as_const(m_queue))
-        {
-            send(queued);
-        }
-        m_queue.clear();
-        emit ready();
-    });
-    send(QJsonObject{ { "jsonrpc", "2.0" }, { "id", id }, { "method", "initialize" }, { "params", params } });
+            if (!error.isEmpty())
+            {
+                emit log_message(tr("%1 failed to initialize: %2").arg(m_name, error), true);
+                return;
+            }
+            m_capabilities = result.toObject().value("capabilities").toObject();
+            m_ready = true;
+            send(QJsonObject { { "jsonrpc", "2.0" }, { "method", "initialized" }, { "params", QJsonObject {} } });
+            for (const QJsonObject& queued : std::as_const(m_queue))
+            {
+                send(queued);
+            }
+            m_queue.clear();
+            emit ready();
+        });
+    send(QJsonObject { { "jsonrpc", "2.0" }, { "id", id }, { "method", "initialize" }, { "params", params } });
     return true;
 }
 
@@ -170,7 +182,7 @@ int c_lsp_client::request(const QString& method, const QJsonValue& params, respo
 {
     const int id = m_next_id++;
     m_pending.insert(id, std::move(callback));
-    const QJsonObject message{ { "jsonrpc", "2.0" }, { "id", id }, { "method", method }, { "params", params } };
+    const QJsonObject message { { "jsonrpc", "2.0" }, { "id", id }, { "method", method }, { "params", params } };
     if (m_ready)
     {
         send(message);
@@ -184,7 +196,7 @@ int c_lsp_client::request(const QString& method, const QJsonValue& params, respo
 
 void c_lsp_client::notify(const QString& method, const QJsonValue& params)
 {
-    const QJsonObject message{ { "jsonrpc", "2.0" }, { "method", method }, { "params", params } };
+    const QJsonObject message { { "jsonrpc", "2.0" }, { "method", method }, { "params", params } };
     if (m_ready)
     {
         send(message);
@@ -199,7 +211,7 @@ void c_lsp_client::cancel(int id)
 {
     if (m_pending.remove(id) > 0)
     {
-        notify(QStringLiteral("$/cancelRequest"), QJsonObject{ { "id", id } });
+        notify(QStringLiteral("$/cancelRequest"), QJsonObject { { "id", id } });
     }
 }
 
@@ -233,7 +245,7 @@ void c_lsp_client::read()
         }
         if (length < 0)
         {
-            m_buffer.remove(0, header_end + 4); // malformed header; skip it
+            m_buffer.remove(0, header_end + 4);
             continue;
         }
         if (m_buffer.size() < header_end + 4 + length)
@@ -257,7 +269,6 @@ void c_lsp_client::handle(const QJsonObject& message)
 
     if (method.isEmpty())
     {
-        // Response.
         const auto it = m_pending.find(id.toInt());
         if (it == m_pending.end())
         {
@@ -279,7 +290,6 @@ void c_lsp_client::handle(const QJsonObject& message)
     const QJsonValue params = message.value("params");
     if (id.isUndefined())
     {
-        // Notification.
         if (method == QLatin1String("textDocument/publishDiagnostics"))
         {
             const QJsonObject p = params.toObject();
@@ -288,7 +298,8 @@ void c_lsp_client::handle(const QJsonObject& message)
         else if (method == QLatin1String("window/showMessage"))
         {
             const QJsonObject p = params.toObject();
-            emit log_message(QStringLiteral("%1: %2").arg(m_name, p.value("message").toString()), p.value("type").toInt() == 1);
+            emit log_message(QStringLiteral("%1: %2").arg(m_name, p.value("message").toString()),
+                             p.value("type").toInt() == 1);
         }
         else if (method == QLatin1String("$/progress"))
         {
@@ -308,7 +319,6 @@ void c_lsp_client::handle(const QJsonObject& message)
         return;
     }
 
-    // Request from the server: answer so it can continue.
     QJsonValue result;
     if (method == QLatin1String("workspace/configuration"))
     {
@@ -321,14 +331,15 @@ void c_lsp_client::handle(const QJsonObject& message)
     }
     else if (method == QLatin1String("workspace/workspaceFolders"))
     {
-        result = QJsonArray{ QJsonObject{ { "uri", uri(m_root) }, { "name", QUrl::fromLocalFile(m_root).fileName() } } };
+        result =
+            QJsonArray { QJsonObject { { "uri", uri(m_root) }, { "name", QUrl::fromLocalFile(m_root).fileName() } } };
     }
     else if (method == QLatin1String("workspace/applyEdit"))
     {
         emit apply_edit(params.toObject().value("edit").toObject());
-        result = QJsonObject{ { "applied", true } };
+        result = QJsonObject { { "applied", true } };
     }
-    send(QJsonObject{ { "jsonrpc", "2.0" }, { "id", id }, { "result", result } });
+    send(QJsonObject { { "jsonrpc", "2.0" }, { "id", id }, { "result", result } });
 }
 
 } // namespace ts_ide

@@ -98,7 +98,6 @@ public:
         QStyleOptionViewItem opt = option;
         const QString id = index.data(role_id).toString();
         const QStringList keys = id.isEmpty() ? QStringList() : m_state->shortcuts(id);
-        // Reserve space for the badges so long names elide before them.
         int badges_width = 0;
         QFont badge_font = opt.font;
         badge_font.setPixelSize(qMax(10, opt.font.pixelSize() > 0 ? opt.font.pixelSize() - 1 : 11));
@@ -141,7 +140,6 @@ public:
 
     static QStringList split_keys(const QString& shortcut)
     {
-        // "Ctrl+Shift+F10, Ctrl+K" → strokes are joined by ", "; '+' as a key is kept.
         QStringList out;
         const QStringList strokes = shortcut.split(QStringLiteral(", "));
         for (int i = 0; i < strokes.size(); ++i)
@@ -292,7 +290,6 @@ void register_keymap_page(c_settings_dialog* dialog)
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(6);
 
-    // Row: keymap combo + gear + "Based on" note.
     auto* top = new QHBoxLayout();
     auto* combo = new QComboBox(page);
     combo->addItems({ QStringLiteral("Windows"), QStringLiteral("macOS"), QStringLiteral("Default for XWin"),
@@ -339,7 +336,6 @@ void register_keymap_page(c_settings_dialog* dialog)
                      });
     v->addWidget(line);
 
-    // Toolbar: expand / collapse / edit · search · find by shortcut.
     auto* bar = new QHBoxLayout();
     auto tool = [page](e_icon icon, const QString& tip)
     {
@@ -366,7 +362,6 @@ void register_keymap_page(c_settings_dialog* dialog)
     bar->addWidget(by_shortcut);
     v->addLayout(bar);
 
-    // Shortcut filter row (shown while "Find Actions by Shortcut" is on).
     auto* filter_row = new QWidget(page);
     auto* fr = new QHBoxLayout(filter_row);
     fr->setContentsMargins(0, 0, 0, 0);
@@ -391,7 +386,6 @@ void register_keymap_page(c_settings_dialog* dialog)
                      });
     v->addWidget(tree, 1);
 
-    // --- Populate ---
     const QIcon folder_icon = c_icon_painter::make_icon(e_icon::folder);
     auto add_folder = [&](QTreeWidgetItem* parent, const QString& title)
     {
@@ -441,7 +435,6 @@ void register_keymap_page(c_settings_dialog* dialog)
                 state->names.insert(entry.id, label);
             }
         }
-        // Drop a trailing separator.
         if (parent->childCount() > 0 && parent->child(parent->childCount() - 1)->data(0, role_separator).toBool())
         {
             delete parent->takeChild(parent->childCount() - 1);
@@ -455,7 +448,6 @@ void register_keymap_page(c_settings_dialog* dialog)
         title.remove(QLatin1Char('&'));
         add_entries(add_folder(main_menu, title), menu_top.entries);
     }
-    // Tool Windows: the "view.*" actions bound to Alt+digit.
     QTreeWidgetItem* tool_windows = add_folder(nullptr, QObject::tr("Tool Windows"));
     std::function<void(const std::vector<menu_entry_t>&)> collect_tools = [&](const std::vector<menu_entry_t>& entries)
     {
@@ -499,15 +491,12 @@ void register_keymap_page(c_settings_dialog* dialog)
             add_entries(vcs, menu_top.entries);
         }
     }
-    // TODO: only "Editor Actions" and "Main Menu" were visible in the reference capture; the root folders below follow
-    // the reference keymap structure but were not verified.
     add_folder(nullptr, QObject::tr("External Build Systems"));
     add_folder(nullptr, QObject::tr("Macros"));
     add_folder(nullptr, QObject::tr("Quick Lists"));
     add_folder(nullptr, QObject::tr("Plugins"));
     add_entries(add_folder(nullptr, QObject::tr("Other")), gear_menu());
 
-    // --- Visual state (modified = blue text, folders inherit) ---
     auto refresh = [tree, state, based, combo, pal]()
     {
         std::function<bool(QTreeWidgetItem*)> walk = [&](QTreeWidgetItem* item) -> bool
@@ -537,7 +526,6 @@ void register_keymap_page(c_settings_dialog* dialog)
     };
     refresh();
 
-    // --- Filtering ---
     auto apply_filter = [tree, search, by_shortcut, filter_keys, state]()
     {
         const QString text = search->text().trimmed();
@@ -598,7 +586,6 @@ void register_keymap_page(c_settings_dialog* dialog)
     QObject::connect(expand, &QToolButton::clicked, tree, &QTreeWidget::expandAll);
     QObject::connect(collapse, &QToolButton::clicked, tree, &QTreeWidget::collapseAll);
 
-    // --- Editing (double-click / Enter / edit button / right-click) ---
     auto edit_menu = [tree, state, refresh, page](QTreeWidgetItem* item, const QPoint& global)
     {
         if (!item)
@@ -687,7 +674,6 @@ void register_keymap_page(c_settings_dialog* dialog)
                 }
             }
         }
-        // Normalise: an override equal to the default is no override.
         const QString def = state->defaults.value(id);
         if (state->overrides.contains(id) &&
             state->overrides.value(id) == (def.isEmpty() ? QStringList() : def.split(QLatin1Char('|'))))
@@ -716,7 +702,6 @@ void register_keymap_page(c_settings_dialog* dialog)
                          }
                      });
 
-    // Gear menu.
     auto* gear_menu_popup = new QMenu(gear);
     gear_menu_popup->addAction(QObject::tr("Duplicate..."))->setEnabled(false);
     gear_menu_popup->addAction(QObject::tr("Rename..."))->setEnabled(false);
@@ -733,7 +718,6 @@ void register_keymap_page(c_settings_dialog* dialog)
                      });
     QObject::connect(combo, &QComboBox::currentTextChanged, page, [refresh]() { refresh(); });
 
-    // --- Registration ---
     settings_page_options_t o;
     o.keywords = state->names.values();
     o.keywords << QObject::tr("shortcut") << QObject::tr("keyboard") << QObject::tr("hotkey");

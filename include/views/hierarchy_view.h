@@ -206,6 +206,8 @@ private:
     QJsonObject m_item;                               ///< Root LSP item of the hierarchy.
     QString m_method;                                 ///< Method name of a method hierarchy.
     c_flat_button* m_pin_button = nullptr;            ///< Pin Active Tool Window Tab.
+    c_flat_button* m_refresh_button = nullptr;        ///< Refresh.
+    c_flat_button* m_export_button = nullptr;         ///< Export to Text File.
     int m_generation = 0;                             ///< Invalidates replies of an older hierarchy.
 };
 

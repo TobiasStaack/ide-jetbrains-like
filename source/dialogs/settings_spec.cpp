@@ -10,13 +10,13 @@
 #include "dialogs/settings_ui.h"
 
 #include <QButtonGroup>
-#include <QHash>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFont>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -144,7 +144,6 @@ QWidget* labelled(QWidget* parent, const row_t& r, QWidget* control, bool stretc
 
 } // namespace
 
-// -------------------------------------------------------------------------------------------------------------
 
 row_t section(const QString& title)
 {
@@ -223,14 +222,14 @@ row_t field(const QString& key, const QString& label, const QString& fallback, c
     return text_field(e_row::field, key, label, fallback, placeholder, indent, comment);
 }
 
-row_t browse(const QString& key, const QString& label, const QString& fallback, const QString& placeholder,
-             int indent, const QString& comment)
+row_t browse(const QString& key, const QString& label, const QString& fallback, const QString& placeholder, int indent,
+             const QString& comment)
 {
     return text_field(e_row::browse, key, label, fallback, placeholder, indent, comment);
 }
 
-row_t expand(const QString& key, const QString& label, const QString& fallback, const QString& placeholder,
-             int indent, const QString& comment)
+row_t expand(const QString& key, const QString& label, const QString& fallback, const QString& placeholder, int indent,
+             const QString& comment)
 {
     return text_field(e_row::expand, key, label, fallback, placeholder, indent, comment);
 }
@@ -389,7 +388,6 @@ QSettings store()
     return QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
 }
 
-// -------------------------------------------------------------------------------------------------------------
 
 static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, const std::vector<row_t>& rows,
                        std::vector<std::function<void(QSettings&)>>& savers, bool top);
@@ -425,7 +423,6 @@ static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, cons
         }
     };
 
-    // Radio groups and check boxes by key, for rows that depend on them (shown_when / enabled_when).
     QHash<QString, QWidget*> controllers;
     for (const row_t& r : rows)
     {
@@ -464,9 +461,9 @@ static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, cons
             QObject::connect(toggle, &QToolButton::toggled, head,
                              [toggle, group](bool open)
                              {
-                                 toggle->setIcon(settings_icons::icon(
-                                     open ? QStringLiteral("tree_chevron_down") : QStringLiteral("tree_chevron_right"),
-                                     12));
+                                 toggle->setIcon(settings_icons::icon(open ? QStringLiteral("tree_chevron_down")
+                                                                           : QStringLiteral("tree_chevron_right"),
+                                                                      12));
                                  for (QWidget* w : *group)
                                  {
                                      w->setVisible(open);
@@ -596,8 +593,7 @@ static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, cons
         {
             auto* c = new QComboBox();
             c->addItems(r.items);
-            c->setCurrentText(r.key.isEmpty() ? r.fallback.toString()
-                                              : s.value(full(r.key), r.fallback).toString());
+            c->setCurrentText(r.key.isEmpty() ? r.fallback.toString() : s.value(full(r.key), r.fallback).toString());
             c->setMinimumWidth(120);
             c->setEditable(r.items.isEmpty());
             if (!r.trailing.isEmpty())
@@ -674,8 +670,8 @@ static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, cons
             auto* edit = new QLineEdit();
             edit->setFixedWidth(70);
             edit->setValidator(nullptr);
-            edit->setText(QString::number(
-                r.key.isEmpty() ? r.fallback.toInt() : s.value(full(r.key), r.fallback).toInt()));
+            edit->setText(
+                QString::number(r.key.isEmpty() ? r.fallback.toInt() : s.value(full(r.key), r.fallback).toInt()));
             if (!r.key.isEmpty())
             {
                 const QString key = full(r.key);
@@ -895,7 +891,6 @@ static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, cons
         {
             if (QWidget* w = v->itemAt(i)->widget())
             {
-                // Children are listed too: a later alignment pass may move labels and fields out of the row.
                 dependents << w;
                 if (!r.when_hide)
                 {
@@ -930,8 +925,8 @@ static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, cons
     }
 }
 
-void register_page(c_settings_dialog* dialog, const QString& path, const QString& scope,
-                   const std::vector<row_t>& rows, bool project_level, const QStringList& keywords)
+void register_page(c_settings_dialog* dialog, const QString& path, const QString& scope, const std::vector<row_t>& rows,
+                   bool project_level, const QStringList& keywords)
 {
     auto savers = std::make_shared<std::vector<std::function<void(QSettings&)>>>();
     settings_page_options_t o;
@@ -946,7 +941,6 @@ void register_page(c_settings_dialog* dialog, const QString& path, const QString
             saver(s);
         }
     };
-    // Built on first use; an unbuilt page has no savers, so Apply leaves its stored values untouched.
     dialog->register_lazy_page(path, [scope, rows, savers]() { return build(scope, rows, *savers); }, o);
 }
 

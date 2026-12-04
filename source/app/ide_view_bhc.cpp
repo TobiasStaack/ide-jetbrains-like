@@ -50,7 +50,6 @@ bool is_build_session(const QString& title)
 
 void c_ide_view::build_bhc_windows()
 {
-    // --- Build: "Sync" (CMake configure) and "Build Output" like the reference BuildContentManager ---
     m_build_window = new c_tool_window(tr("Build"), false, this);
     m_build_window->add_tab(tr("Sync"));
     m_build_window->add_tab(tr("Build Output"));
@@ -66,8 +65,6 @@ void c_ide_view::build_bhc_windows()
             [this](int index) { m_build_pages->setCurrentIndex(index == 0 ? 0 : 1); });
     auto current_history = [this]() { return static_cast<c_build_history*>(m_build_pages->currentWidget()); };
     auto current_build = [current_history]() { return current_history()->current(); };
-    // The reference BuildView toolbar: Rerun, Stop, Filters (Show Warnings / Show Successful Steps), Pin, Previous /
-    // Next Occurrence, Expand / Collapse.
     c_flat_button* rerun = m_build_window->add_action(e_icon::rerun, tr("Rerun"));
     c_flat_button* stop = m_build_window->add_action(e_icon::stop, tr("Stop"), QStringLiteral("Ctrl+F2"));
     c_flat_button* filters = m_build_window->add_action(e_icon::refresh, tr("Filters"));
@@ -83,7 +80,6 @@ void c_ide_view::build_bhc_windows()
         m_build_window->add_action(e_icon::expand_all, tr("Expand All"), QStringLiteral("Ctrl+NumPad +"));
     c_flat_button* collapse =
         m_build_window->add_action(e_icon::collapse_all, tr("Collapse All"), QStringLiteral("Ctrl+NumPad -"));
-    // The reference filter states "build.toolwindow.show.warnings / successful.steps.selection.state".
     const auto apply_filters = [this]()
     {
         QSettings settings;
@@ -93,9 +89,15 @@ void c_ide_view::build_bhc_windows()
         m_sync_view->set_filters(warnings, successful);
     };
     apply_filters();
-    auto update_build_actions = [this, stop, pin, current_build, current_history]()
+    auto update_build_actions = [this, rerun, stop, pin, previous, next, current_build, current_history]()
     {
-        stop->setEnabled(current_build()->is_running() || m_cmake->is_configuring());
+        const c_build_view* build = current_build();
+        const bool sync = current_history() == m_sync_view;
+        const bool running = build->is_running() || (sync && m_cmake->is_configuring());
+        stop->setEnabled(running);
+        rerun->setEnabled(!running && !build->summary().isEmpty());
+        previous->setEnabled(build->problem_count() > 0);
+        next->setEnabled(build->problem_count() > 0);
         const QSignalBlocker blocker(pin);
         pin->setChecked(current_history()->is_pinned());
         pin->set_svg(pin->isChecked() ? QStringLiteral("pin_selected") : QStringLiteral("pin"));
@@ -168,7 +170,6 @@ void c_ide_view::build_bhc_windows()
                 m_layout->add_window_options(&menu, static_cast<int>(e_tool_window::build));
                 menu.exec(pos);
             });
-    // Build sessions of the run service (CMake and the other build systems) are mirrored into "Build Output".
     connect(m_runner, &c_run_service::session_created, this,
             [this](c_run_session* session)
             {
@@ -179,10 +180,8 @@ void c_ide_view::build_bhc_windows()
                 m_build_view->new_run()->attach(session);
                 m_build_window->set_current_tab(1);
                 m_build_pages->setCurrentWidget(m_build_view);
-                // After the Run console page so the Build tool window ends up in front, like the reference.
                 QTimer::singleShot(0, this, [this]() { m_layout->show_tool(static_cast<int>(e_tool_window::build)); });
             });
-    // CMake configure output goes to "Sync".
     auto sync_run = std::make_shared<QPointer<c_build_view>>();
     connect(m_cmake, &c_cmake_service::configure_started, m_sync_view,
             [this, sync_run](const QString& profile)
@@ -207,7 +206,6 @@ void c_ide_view::build_bhc_windows()
                 }
             });
 
-    // --- Hierarchy: one tab per hierarchy; a new hierarchy replaces the selected tab unless it is pinned ---
     m_hierarchy_window = new c_tool_window(tr("Hierarchy"), false, this);
     m_hierarchy_pages = new QStackedWidget(m_hierarchy_window);
     m_hierarchy_window->set_content(m_hierarchy_pages);
@@ -215,7 +213,7 @@ void c_ide_view::build_bhc_windows()
     m_hierarchy_tabs->setDocumentMode(true);
     m_hierarchy_tabs->setExpanding(false);
     m_hierarchy_window->add_header_widget(m_hierarchy_tabs);
-    m_hierarchy_tabs->setVisible(false); // Shown once a hierarchy gives the tab its title.
+    m_hierarchy_tabs->setVisible(false);
     connect(m_hierarchy_tabs, &QTabBar::currentChanged, this,
             [this](int index)
             {
@@ -248,13 +246,10 @@ void c_ide_view::build_bhc_windows()
                 menu.exec(pos);
             });
 
-    // --- Coverage: the last "Run with Coverage" suite plus the editor gutter stripes ---
     m_coverage_window = new c_tool_window(tr("Coverage"), false, this);
     m_coverage = new c_coverage_view(m_coverage_window);
     m_coverage_window->set_content(m_coverage);
     m_coverage_runner = new c_coverage_runner(m_runner, m_cmake, this);
-    // The reference CoverageView actions: Generate Coverage Report, Import External Coverage Report, filters,
-    // autoscroll, plus Hide Coverage.
     c_flat_button* generate = m_coverage_window->add_action(e_icon::refresh, tr("Generate Coverage Report…"));
     generate->set_svg(QStringLiteral("export"));
     c_flat_button* import = m_coverage_window->add_action(e_icon::refresh, tr("Import External Coverage Report…"));
@@ -315,6 +310,13 @@ void c_ide_view::build_bhc_windows()
     connect(autoscroll, &QAbstractButton::toggled, m_coverage, &c_coverage_view::set_autoscroll);
     connect(hide, &QAbstractButton::clicked, m_coverage, &c_coverage_view::clear);
     connect(m_coverage, &c_coverage_view::location_activated, this, &c_ide_view::open_file);
+    const auto update_coverage_actions = [this, generate, hide]()
+    {
+        m_coverage_window->set_action_available(generate, m_coverage->has_report());
+        m_coverage_window->set_action_available(hide, m_coverage->has_report());
+    };
+    update_coverage_actions();
+    connect(m_coverage, &c_coverage_view::report_changed, this, update_coverage_actions);
     connect(m_coverage, &c_coverage_view::report_changed, this,
             [this]()
             {
@@ -383,7 +385,6 @@ c_hierarchy_view* c_ide_view::bhc_hierarchy_target()
                 }
                 m_layout->hide_tool(static_cast<int>(e_tool_window::hierarchy));
             });
-    // The reference content tab close button (closeSmall), shown once there is something to close.
     auto* close = new c_flat_button(e_icon::close_small, {}, e_button_style::ghost, m_hierarchy_tabs);
     close->setFixedSize(16, 16);
     close->setToolTip(tr("Close"));

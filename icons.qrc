@@ -13,6 +13,10 @@
         <file alias="merge_light.svg">icons/merge_light.svg</file>
         <file alias="patch.svg">icons/patch.svg</file>
         <file alias="patch_light.svg">icons/patch_light.svg</file>
+        <file alias="progress_stop.svg">icons/progress_stop.svg</file>
+        <file alias="progress_stop_hovered.svg">icons/progress_stop_hovered.svg</file>
+        <file alias="progress_stop_hovered_light.svg">icons/progress_stop_hovered_light.svg</file>
+        <file alias="progress_stop_light.svg">icons/progress_stop_light.svg</file>
         <file alias="todo.svg">icons/todo.svg</file>
         <file alias="todo@20.svg">icons/todo@20.svg</file>
         <file alias="services.svg">icons/services.svg</file>
@@ -130,6 +134,8 @@
         <file alias="user.svg">icons/user.svg</file>
         <file alias="field.svg">icons/field.svg</file>
         <file alias="filter.svg">icons/filter.svg</file>
+        <file alias="group_by.svg">icons/group_by.svg</file>
+        <file alias="preview_details.svg">icons/preview_details.svg</file>
         <file alias="find.svg">icons/find.svg</file>
         <file alias="find@20.svg">icons/find@20.svg</file>
         <file alias="folder.svg">icons/folder.svg</file>
@@ -386,6 +392,8 @@
         <file alias="user_light.svg">icons/user_light.svg</file>
         <file alias="field_light.svg">icons/field_light.svg</file>
         <file alias="filter_light.svg">icons/filter_light.svg</file>
+        <file alias="group_by_light.svg">icons/group_by_light.svg</file>
+        <file alias="preview_details_light.svg">icons/preview_details_light.svg</file>
         <file alias="find@20_light.svg">icons/find@20_light.svg</file>
         <file alias="find_light.svg">icons/find_light.svg</file>
         <file alias="folder@20_light.svg">icons/folder@20_light.svg</file>

@@ -89,7 +89,6 @@ bool cpp_test_at(const QTextDocument* document, int block_number, cpp_test_t* te
         return false;
     }
     const QString text = block.text();
-    // Cheap rejection: every test macro starts with one of these words.
     if (!text.contains(QLatin1String("TEST")) && !text.contains(QLatin1String("SCENARIO")))
     {
         return false;
@@ -192,7 +191,6 @@ run_configuration_t cpp_test_configuration(const cpp_test_t& test, const QString
         c = run_configuration_t::create(e_config_type::catch_test, title);
         c.mode = QStringLiteral("Test");
         c.options = test.name;
-        // The TeamCity reporter feeds the test tree, as the reference's own Catch reporter does.
         c.arguments = QStringLiteral("-r teamcity");
         break;
     case e_cpp_test_framework::doctest:

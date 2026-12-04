@@ -40,16 +40,18 @@ static QString windows_bash()
         const QString git = QStandardPaths::findExecutable(QStringLiteral("git"));
         if (!git.isEmpty())
         {
-            QDir dir = QFileInfo(git).dir(); // ...\Git\cmd
+            QDir dir = QFileInfo(git).dir();
             dir.cdUp();
-            candidates << dir.filePath(QStringLiteral("bin/bash.exe")) << dir.filePath(QStringLiteral("usr/bin/bash.exe"));
+            candidates << dir.filePath(QStringLiteral("bin/bash.exe"))
+                       << dir.filePath(QStringLiteral("usr/bin/bash.exe"));
         }
         for (const char* var : { "ProgramFiles", "ProgramW6432", "LOCALAPPDATA" })
         {
             const QString base = qEnvironmentVariable(var);
             if (!base.isEmpty())
             {
-                candidates << base + QStringLiteral("/Git/bin/bash.exe") << base + QStringLiteral("/Programs/Git/bin/bash.exe");
+                candidates << base + QStringLiteral("/Git/bin/bash.exe")
+                           << base + QStringLiteral("/Programs/Git/bin/bash.exe");
             }
         }
         for (const QString& path : candidates)
@@ -69,8 +71,8 @@ static void kill_process_tree(qint64 pid, bool hard)
 {
 #ifdef _WIN32
     Q_UNUSED(hard);
-    QProcess::startDetached(QStringLiteral("taskkill"),
-                            { QStringLiteral("/T"), QStringLiteral("/F"), QStringLiteral("/PID"), QString::number(pid) });
+    QProcess::startDetached(QStringLiteral("taskkill"), { QStringLiteral("/T"), QStringLiteral("/F"),
+                                                          QStringLiteral("/PID"), QString::number(pid) });
 #else
     ::kill(-static_cast<pid_t>(pid), hard ? SIGKILL : SIGTERM);
 #endif
@@ -130,6 +132,11 @@ bool c_run_session::is_running() const
     return m_process != nullptr;
 }
 
+bool c_run_session::is_starting() const
+{
+    return m_starting;
+}
+
 void c_run_session::set_steps(const QList<process_step_t>& steps)
 {
     m_steps = steps;
@@ -158,6 +165,7 @@ void c_run_session::start()
     m_partial_line.clear();
     m_step = 0;
     m_timer.start();
+    m_starting = true;
     emit started();
     launch_step();
 }
@@ -172,6 +180,7 @@ void c_run_session::launch_step()
         if (!step.prepare(step, error))
         {
             emit output(error + QLatin1Char('\n'), true);
+            m_starting = false;
             emit finished(-1, m_timer.elapsed());
             return;
         }
@@ -192,6 +201,15 @@ void c_run_session::launch_step()
     }
 
     QProcess* process = m_process;
+    connect(process, &QProcess::started, this,
+            [this, process]()
+            {
+                if (m_process == process && m_starting && m_step + 1 >= qMax<qsizetype>(1, m_steps.size()))
+                {
+                    m_starting = false;
+                    emit launched();
+                }
+            });
     connect(process, &QProcess::readyReadStandardOutput, this,
             [this, process]()
             {
@@ -224,6 +242,7 @@ void c_run_session::launch_step()
                     launch_step();
                     return;
                 }
+                m_starting = false;
                 emit finished(result, m_timer.elapsed());
             });
     connect(process, &QProcess::errorOccurred, this,
@@ -241,6 +260,7 @@ void c_run_session::launch_step()
                     m_process = nullptr;
                 }
                 process->deleteLater();
+                m_starting = false;
                 emit finished(-1, m_timer.elapsed());
             });
 
@@ -254,13 +274,13 @@ void c_run_session::launch_step()
         return;
     }
 #ifdef _WIN32
-    // Commands are generated in POSIX shell syntax; run them with Git for Windows' bash.
     const QString bash = windows_bash();
     if (bash.isEmpty())
     {
         emit output(tr("bash.exe not found - install Git for Windows (https://git-scm.com) to run commands\n"), true);
         m_process->deleteLater();
         m_process = nullptr;
+        m_starting = false;
         emit finished(-1, 0);
         return;
     }
@@ -269,7 +289,6 @@ void c_run_session::launch_step()
     m_process->setProcessEnvironment(env);
     m_process->start(bash, { QStringLiteral("-lc"), m_command });
 #else
-    // setsid: own process group, so stop() also terminates children (servers, compilers ...).
     m_process->start(QStringLiteral("setsid"), { QStringLiteral("bash"), QStringLiteral("-lc"), m_command });
 #endif
 }
@@ -280,7 +299,7 @@ void c_run_session::stop()
     {
         return;
     }
-    m_step = m_steps.size(); // no further steps after the current one ends
+    m_step = m_steps.size();
     const qint64 pid = m_process->processId();
     if (pid > 0)
     {
@@ -441,7 +460,8 @@ c_run_session* c_run_service::execute_steps(const QString& title, const QList<pr
     QStringList parts;
     for (const process_step_t& step : steps)
     {
-        parts << QStringList(step.program).join(QLatin1Char(' ')) + QLatin1Char(' ') + step.arguments.join(QLatin1Char(' '));
+        parts << QStringList(step.program).join(QLatin1Char(' ')) + QLatin1Char(' ') +
+                     step.arguments.join(QLatin1Char(' '));
     }
     m_pending_steps = steps;
     c_run_session* session = execute(title, parts.join(QStringLiteral(" && ")), directory, allow_parallel);
@@ -462,13 +482,13 @@ c_run_session* c_run_service::execute(const QString& title, const QString& comma
             {
                 continue;
             }
-            // Single instance: replace command and restart in the same tab.
             session->deleteLater();
             m_sessions.removeOne(session);
             auto* replacement = new c_run_session(title, command, wd, this);
             m_sessions.append(replacement);
             connect(replacement, &c_run_session::started, this, &c_run_service::running_changed);
             connect(replacement, &c_run_session::finished, this, &c_run_service::running_changed);
+            connect(replacement, &c_run_session::launched, this, &c_run_service::running_changed);
             replacement->set_steps(steps);
             emit session_created(replacement);
             replacement->start();
@@ -486,6 +506,7 @@ c_run_session* c_run_service::execute(const QString& title, const QString& comma
     m_sessions.append(session);
     connect(session, &c_run_session::started, this, &c_run_service::running_changed);
     connect(session, &c_run_session::finished, this, &c_run_service::running_changed);
+    connect(session, &c_run_session::launched, this, &c_run_service::running_changed);
     session->set_steps(steps);
     emit session_created(session);
     session->start();
@@ -519,7 +540,6 @@ bool c_run_service::is_running() const
 
 void c_run_session::parse_problems(const QString& text)
 {
-    // gcc / clang / go / javac / tsc / rustc / python style diagnostics.
     static const QRegularExpression gcc(
         QStringLiteral(R"(^(.+?):(\d+):(?:(\d+):)?\s*(fatal error|error|warning)\s*(?:\[[^\]]*\])?:\s*(.*)$)"));
     static const QRegularExpression tsc(QStringLiteral(R"(^(.+?)\((\d+),(\d+)\):\s*(error|warning)\s+\w+:\s*(.*)$)"));

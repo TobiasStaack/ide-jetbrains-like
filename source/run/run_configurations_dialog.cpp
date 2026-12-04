@@ -156,7 +156,6 @@ QWidget* browse_row(QLineEdit* edit, bool directory, const QString& root, QWidge
                          {
                              return;
                          }
-                         // Store project-relative paths with the $PROJECT_DIR$ macro so the file can be shared.
                          edit->setText(!root.isEmpty() && chosen.startsWith(root)
                                            ? QStringLiteral("$PROJECT_DIR$") + chosen.mid(root.size())
                                            : chosen);
@@ -182,7 +181,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                          const palette_t& pal = get_palette();
                          setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(pal.window_bg.name()));
                      });
-    // Temporary configurations are edited like normal ones; saving them makes them permanent.
 
     auto* root = new QVBoxLayout(this);
     if (templates)
@@ -203,7 +201,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     auto* splitter = new QSplitter(this);
     root->addWidget(splitter, 1);
 
-    // ---- Left: toolbar + tree ----
     auto* left = new QWidget(splitter);
     auto* left_layout = new QVBoxLayout(left);
     left_layout->setContentsMargins(0, 0, 0, 0);
@@ -221,7 +218,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     c_flat_button* remove = tool(e_icon::minus, tr("Remove Configuration"));
     c_flat_button* copy = tool(e_icon::copy, tr("Copy Configuration"));
     c_flat_button* save = tool(e_icon::save, tr("Save Configuration"));
-    // The reference toolbar has no move buttons (drag and drop); it ends with the folder and sort actions.
     c_flat_button* folder = tool(e_icon::new_folder, tr("Create New Folder"));
     c_flat_button* sort = tool(e_icon::none, tr("Sort Configurations"));
     sort->set_svg(QStringLiteral("sort_alphabetically"));
@@ -230,7 +226,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     m_tree = new QTreeWidget(left);
     m_tree->setHeaderHidden(true);
     m_tree->setFrameShape(QFrame::NoFrame);
-    // Configurations are reordered and moved between folders by drag and drop, like the reference.
     m_tree->setDragDropMode(QAbstractItemView::InternalMove);
     m_tree->setDefaultDropAction(Qt::MoveAction);
     m_tree->viewport()->installEventFilter(
@@ -245,7 +240,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                               }
                               return true;
                           }));
-    // The branch area used the active selection colour while the row used the idle one.
     on_theme_changed(
         m_tree,
         [=]()
@@ -279,7 +273,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                                  QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:none;\">%2</a>")
                                      .arg(get_palette().link.name(), tr("Edit configuration templates...")));
                          });
-        // ActionLink with JBUI.Borders.empty(10) below the tree in the reference.
         templates_link->setContentsMargins(10, 10, 10, 10);
         left_layout->addWidget(templates_link);
         connect(templates_link, &QLabel::linkActivated, this,
@@ -297,7 +290,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
         }
     }
 
-    // ---- Right: form ----
     auto* right = new QWidget(splitter);
     auto* right_layout = new QVBoxLayout(right);
     right_layout->setContentsMargins(16, 4, 8, 0);
@@ -315,7 +307,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                      });
     right_layout->addWidget(m_empty, 1);
 
-    // A selected folder shows its name, as in the reference.
     m_folder_page = new QWidget(right);
     auto* folder_layout = new QGridLayout(m_folder_page);
     folder_layout->setContentsMargins(0, 0, 0, 0);
@@ -345,7 +336,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                 m_folder = name;
                 const int type = m_folder_type;
                 rebuild_tree();
-                // Keep the renamed folder selected.
                 for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
                 {
                     if ((*it)->data(0, k_index_role).toInt() == -2 && (*it)->text(0) == name &&
@@ -413,7 +403,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     m_form->addRow(tr("Configurations:"), m_compound);
     page->addLayout(m_form);
 
-    // the reference option block for native applications.
     m_native_box = new QWidget(m_form_page);
     auto* native = new QVBoxLayout(m_native_box);
     native->setContentsMargins(0, 6, 0, 0);
@@ -424,7 +413,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     redirect_row->addWidget(m_redirect);
     redirect_row->addWidget(browse_row(m_input_file, false, m_root, m_native_box), 1);
     native->addLayout(redirect_row);
-    // The reference uses "run.with.administrator.privileges" on Windows and "run.with.root.privileges" elsewhere.
 #ifdef _WIN32
     m_admin = new QCheckBox(tr("Run with Administrator privileges"), m_native_box);
 #else
@@ -435,7 +423,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     native->addWidget(m_admin);
     native->addWidget(m_external);
     native->addWidget(m_emulate);
-    // The link colour and the text both went into "%2" before, so the label showed the colour code.
     auto* limitations = new QLabel(m_native_box);
     on_theme_changed(limitations,
                      [=]()
@@ -450,7 +437,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     native->addWidget(limitations);
     page->addWidget(m_native_box);
 
-    // Before launch.
     m_before_box = new QWidget(m_form_page);
     auto* before_layout = new QVBoxLayout(m_before_box);
     before_layout->setContentsMargins(0, 12, 0, 0);
@@ -502,7 +488,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     right_layout->addWidget(m_form_page, 1);
     splitter->setSizes({ 300, 760 });
 
-    // ---- Bottom buttons ----
     m_error = new QLabel(this);
     m_error->setStyleSheet(QStringLiteral("color: #e55b4b;"));
     auto* buttons = new QHBoxLayout();
@@ -519,7 +504,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     run->setVisible(!templates);
     root->addLayout(buttons);
 
-    // ---- Behaviour ----
     auto add_popup = [this](QWidget* anchor)
     {
         QMenu menu(this);
@@ -585,7 +569,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                 m_current = m_current + 1;
                 rebuild_tree();
             });
-    // "Save Configuration" turns a temporary configuration into a permanent one, like the reference's MySaveAction.
     connect(save, &QAbstractButton::clicked, this,
             [this]()
             {
@@ -600,7 +583,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     connect(m_tree, &QTreeWidget::currentItemChanged, folder,
             [this, folder](QTreeWidgetItem* item)
             {
-                // "Move into New Folder" when a configuration is selected, like the reference.
                 const bool configuration = item && item->data(0, k_index_role).toInt() >= 0;
                 folder->setToolTip(configuration ? tr("Move into New Folder") : tr("Create New Folder"));
                 folder->setEnabled(configuration);
@@ -663,7 +645,6 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                 m_folder_page->setVisible(folder);
             });
 
-    // Live updates of name / preview.
     auto changed = [this]()
     {
         if (m_loading || m_current < 0)
@@ -903,7 +884,6 @@ void c_run_configurations_dialog::drop_configuration(int index, QTreeWidgetItem*
     }
     store_form();
     run_configuration_t& moved = m_items[static_cast<size_t>(index)];
-    // Configurations stay inside their type node.
     if (target->data(0, k_type_role).toInt() != static_cast<int>(moved.type))
     {
         return;
@@ -919,7 +899,6 @@ void c_run_configurations_dialog::drop_configuration(int index, QTreeWidgetItem*
     }
     else if (target_index >= 0 && target_index != index)
     {
-        // Dropped on another configuration: join its folder and take its place in the order.
         run_configuration_t copy = moved;
         copy.folder = m_items[static_cast<size_t>(target_index)].folder;
         m_items.erase(m_items.begin() + index);
@@ -939,7 +918,6 @@ void c_run_configurations_dialog::rebuild_tree()
     QTreeWidgetItem* current = nullptr;
     if (m_templates)
     {
-        // Templates: one flat, alphabetical entry per type.
         std::vector<int> order;
         for (size_t i = 0; i < m_items.size(); ++i)
         {
@@ -990,7 +968,6 @@ void c_run_configurations_dialog::rebuild_tree()
             QTreeWidgetItem* parent = group;
             if (!c.folder.isEmpty())
             {
-                // Folders sit inside their type node and come before loose configurations.
                 parent = nullptr;
                 for (int f = 0; f < group->childCount(); ++f)
                 {
@@ -1031,7 +1008,6 @@ void c_run_configurations_dialog::rebuild_tree()
         }
     }
     m_tree->expandAll();
-    // Select while still "loading" so the empty form is not stored into the configuration.
     if (current)
     {
         m_tree->setCurrentItem(current);
@@ -1064,7 +1040,6 @@ void c_run_configurations_dialog::show_configuration(int index)
     m_program->setText(c.program);
     if (c.type == e_config_type::dotnet || c.type == e_config_type::dotnet_launch_profile)
     {
-        // Target frameworks and launch profiles come from the project chosen in this configuration.
         const QString project =
             QDir(m_root).absoluteFilePath(QString(c.program).replace(QLatin1String("$PROJECT_DIR$"), m_root));
         if (c.type == e_config_type::dotnet)
@@ -1155,7 +1130,6 @@ void c_run_configurations_dialog::store_form()
         }
     }
 
-    // Command preview, like the "command line" hint in IntelliJ.
     QString error;
     QString command;
     if (c.type != e_config_type::compound)
@@ -1164,7 +1138,6 @@ void c_run_configurations_dialog::store_form()
         scratch.set_configurations(m_items);
         command = scratch.command_line(c, m_root, QStringLiteral("<build project>"), error);
     }
-    // the reference validation line under the form.
     if (m_templates)
     {
         m_error->clear();
@@ -1201,7 +1174,6 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     m_loading = true;
     const QString mode = m_mode->currentText();
 
-    // Mode choices depend on the type.
     QStringList modes;
     switch (type)
     {
@@ -1219,9 +1191,9 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
         modes = { QStringLiteral("file"), QStringLiteral("text") };
         break;
     case e_config_type::dotnet:
-        // Target frameworks of the selected project; the empty entry builds the project's default.
         modes = QStringList { QString() } +
-                dotnet_load_project(QDir(m_root).absoluteFilePath(QString(m_program->text()).replace(QLatin1String("$PROJECT_DIR$"), m_root)))
+                dotnet_load_project(QDir(m_root).absoluteFilePath(
+                                        QString(m_program->text()).replace(QLatin1String("$PROJECT_DIR$"), m_root)))
                     .frameworks;
         break;
     case e_config_type::google_test:
@@ -1240,7 +1212,6 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
         m_mode->setCurrentText(mode);
     }
 
-    // Combo choices for "extra".
     const QString extra = m_extra_combo->currentText();
     m_extra_combo->clear();
     if (type == e_config_type::cmake_application)
@@ -1270,8 +1241,8 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     }
     else if (type == e_config_type::dotnet_launch_profile)
     {
-        m_extra_combo->addItems(
-            dotnet_launch_profiles(QDir(m_root).absoluteFilePath(QString(m_program->text()).replace(QLatin1String("$PROJECT_DIR$"), m_root))));
+        m_extra_combo->addItems(dotnet_launch_profiles(
+            QDir(m_root).absoluteFilePath(QString(m_program->text()).replace(QLatin1String("$PROJECT_DIR$"), m_root))));
     }
     else if (type == e_config_type::dotnet)
     {
@@ -1415,13 +1386,10 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
         rows.push_back({ m_environment, tr("Environment variables:"), {} });
     }
 
-    // Hide every row, then show / relabel the rows used by this type in order.
     for (int r = 0; r < m_form->rowCount(); ++r)
     {
         m_form->setRowVisible(r, false);
     }
-    // Move the used rows to the top in the order of this type, so the form follows the reference order
-    // (for example Target before Executable).
     int position = 0;
     for (const row_t& row : rows)
     {

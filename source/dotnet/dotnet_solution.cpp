@@ -82,9 +82,9 @@ void load_sln(dotnet_solution_t& solution)
         QString path;
         bool folder = false;
     };
-    QHash<QString, entry_t> entries; // GUID → entry.
+    QHash<QString, entry_t> entries;
     QStringList order;
-    QHash<QString, QString> parents; // Child GUID → parent GUID.
+    QHash<QString, QString> parents;
     bool nested = false;
     while (!file.atEnd())
     {
@@ -112,7 +112,6 @@ void load_sln(dotnet_solution_t& solution)
             }
         }
     }
-    // Solution folder path of an entry: the chain of its parent folders.
     const auto folder_of = [&](const QString& guid)
     {
         QStringList chain;
@@ -136,7 +135,7 @@ void load_sln(dotnet_solution_t& solution)
         const QString path = resolve(base, entry.path);
         if (!QFileInfo(path).isFile())
         {
-            continue; // Web site projects and unloaded entries.
+            continue;
         }
         dotnet_project_t project = dotnet_load_project(path);
         project.name = entry.name;
@@ -159,13 +158,12 @@ void load_slnx(dotnet_solution_t& solution)
     }
     const QString base = QFileInfo(solution.path).absolutePath();
     QXmlStreamReader xml(&file);
-    QStringList folders; // Stack of open <Folder> names.
+    QStringList folders;
     while (!xml.atEnd())
     {
         xml.readNext();
         if (xml.isStartElement() && xml.name() == QLatin1String("Folder"))
         {
-            // Folder names are written as "/src/Libs/".
             QString name = xml.attributes().value(QStringLiteral("Name")).toString();
             name = name.split(QLatin1Char('/'), Qt::SkipEmptyParts).join(QLatin1Char('/'));
             folders << name;
@@ -221,7 +219,6 @@ QStringList dotnet_project_t::analyzers() const
     QStringList result;
     if (!sdk.isEmpty())
     {
-        // Analyzers the SDK adds to every C# project (net5.0 and later).
         result << QStringLiteral("Microsoft.CodeAnalysis.CSharp.NetAnalyzers")
                << QStringLiteral("Microsoft.CodeAnalysis.NetAnalyzers");
     }
@@ -260,7 +257,6 @@ QString dotnet_find_solution(const QString& root)
         dir.entryList({ QStringLiteral("*.sln"), QStringLiteral("*.slnx") }, QDir::Files, QDir::Name);
     if (!solutions.isEmpty())
     {
-        // A solution named like the directory wins, as the reference picks it when several exist.
         const QString preferred = dir.dirName();
         for (const QString& name : solutions)
         {
@@ -314,7 +310,7 @@ dotnet_project_t dotnet_load_project(const QString& path)
     }
     QXmlStreamReader xml(&file);
     QString element;
-    dotnet_package_t* package = nullptr; // PackageReference whose Version is a child element.
+    dotnet_package_t* package = nullptr;
     while (!xml.atEnd())
     {
         xml.readNext();
@@ -391,7 +387,6 @@ QStringList dotnet_project_entries(const QString& directory)
     for (const QFileInfo& info : entries)
     {
         const QString name = info.fileName();
-        // The reference hides build output and the project file itself from the project node.
         if (info.isDir() && (name == QLatin1String("bin") || name == QLatin1String("obj")))
         {
             continue;
@@ -412,7 +407,6 @@ QString dotnet_executable()
     QString path = QStandardPaths::findExecutable(QStringLiteral("dotnet"));
     if (path.isEmpty())
     {
-        // The SDK install script puts the driver into ~/.dotnet without touching PATH.
         const QString home = QDir::homePath() + QStringLiteral("/.dotnet/dotnet");
         if (QFileInfo(home).isExecutable())
         {
@@ -437,7 +431,6 @@ std::vector<run_configuration_t> dotnet_run_configurations(const QString& root)
         {
             continue;
         }
-        // The reference creates one launch settings configuration per profile of an executable project.
         const QStringList profiles = dotnet_launch_profiles(project.path);
         if (!profiles.isEmpty())
         {
@@ -459,7 +452,6 @@ std::vector<run_configuration_t> dotnet_run_configurations(const QString& root)
     }
     if (result.empty() && !solution.projects.empty() && solution.path.endsWith(QLatin1String("proj")))
     {
-        // A lone project without OutputType is still runnable with "dotnet run".
         run_configuration_t c = run_configuration_t::create(e_config_type::dotnet, solution.projects.front().name);
         c.program = QDir(root).relativeFilePath(solution.projects.front().path);
         result.push_back(std::move(c));
@@ -474,7 +466,6 @@ QStringList dotnet_launch_profiles(const QString& project_file)
     {
         return {};
     }
-    // launchSettings.json allows comments, which QJsonDocument rejects; strip whole-line comments first.
     QByteArray text;
     for (const QByteArray& line : file.readAll().split('\n'))
     {
@@ -509,7 +500,6 @@ bool dotnet_test_at(const QTextDocument* document, int block, dotnet_test_t* out
     const QString text = document->findBlockByNumber(block).text();
     const auto qualify = [document](int line, const QString& name)
     {
-        // Namespace and enclosing class from the lines above (good enough for one class per file).
         QString ns;
         QString cls;
         for (int i = line - 1; i >= 0; --i)
@@ -538,7 +528,6 @@ bool dotnet_test_at(const QTextDocument* document, int block, dotnet_test_t* out
         }
         return parts.join(QLatin1Char('.'));
     };
-    // A method marker sits on the declaration line below the test attributes.
     if (const QRegularExpressionMatch m = method.match(text); m.hasMatch() && !class_re.match(text).hasMatch())
     {
         for (int i = block - 1; i >= 0 && i >= block - 8; --i)
@@ -559,7 +548,6 @@ bool dotnet_test_at(const QTextDocument* document, int block, dotnet_test_t* out
         }
         return false;
     }
-    // A class marker when the class body declares tests.
     if (const QRegularExpressionMatch m = class_re.match(text); m.hasMatch())
     {
         for (int i = block + 1; i < document->blockCount(); ++i)

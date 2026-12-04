@@ -9,9 +9,13 @@
 
 #include <functional>
 
+#include <QSet>
+
 class QJsonArray;
 
 class QButtonGroup;
+class QAbstractButton;
+class QCheckBox;
 class QLineEdit;
 class QListWidget;
 class QTimer;
@@ -70,6 +74,24 @@ public:
      */
     void set_symbol_provider(symbol_provider_t provider);
 
+    /**
+     * @brief Sets the action enablement lookup used while "Include disabled actions" is off.
+     * @param provider Returns whether a menu enablement rule (e_menu_state as int) currently holds.
+     */
+    void set_action_state_provider(std::function<bool(int state)> provider);
+
+    /**
+     * @brief Returns the scope check box ("Include non-project items" / "Include disabled actions").
+     * @return Check box (hidden on the Text tab).
+     */
+    QCheckBox* everywhere_box() const { return m_everywhere; }
+
+    /**
+     * @brief Returns the filter button of the current tab (hidden on the Actions tab).
+     * @return Filter button.
+     */
+    QAbstractButton* filter_button() const { return m_filter; }
+
 signals:
     /**
      * @brief The user picked a file (optionally a line for text hits).
@@ -114,6 +136,19 @@ private:
      */
     const QStringList& project_files();
 
+    /** @brief Shows the scope check box and the filter button that the current tab offers. */
+    void update_tab_controls();
+
+    /** @brief Shows the filter popup of the current tab (contributors, languages or file types). */
+    void show_filter_menu();
+
+    /**
+     * @brief Returns whether a file passes the file type filter.
+     * @param path File path.
+     * @return True if shown.
+     */
+    bool accepts_type(const QString& path) const;
+
     QString m_root;                   ///< Search root.
     QStringList m_files;              ///< Cached file list.
     bool m_files_loaded = false;      ///< Cache valid.
@@ -123,6 +158,13 @@ private:
     QTimer* m_debounce = nullptr;     ///< Debounces text searches.
     symbol_provider_t m_symbols;      ///< Workspace symbol lookup.
     int m_generation = 0;             ///< Incremented per search; stale symbol replies are dropped.
+    QCheckBox* m_everywhere = nullptr;       ///< "Include non-project items" / "Include disabled actions".
+    QAbstractButton* m_filter = nullptr;     ///< Filter popup button.
+    QSet<int> m_hidden_contributors;         ///< All tab: contributors switched off (e_search_scope values).
+    QSet<QString> m_hidden_types;            ///< File types (suffixes) switched off.
+    std::function<bool(int)> m_action_state; ///< Action enablement lookup.
+    QStringList m_all_files;                 ///< Cached file list including non-project directories.
+    bool m_all_files_loaded = false;         ///< m_all_files is valid.
 };
 
 } // namespace ts_ide

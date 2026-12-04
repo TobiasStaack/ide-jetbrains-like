@@ -314,6 +314,15 @@ public:
      */
     format_result_t reformat(const format_request_t& request, int* changed_lines = nullptr);
     /**
+     * @brief Replaces the text with a formatter result in one undoable step, keeping the caret line.
+     *
+     * Nothing changes if the document no longer holds the text that was formatted.
+     * @param original  Text the formatter received.
+     * @param formatted Formatter output.
+     * @return Number of changed lines.
+     */
+    int apply_formatted_text(const QString& original, const QString& formatted);
+    /**
      * @brief Returns the lines touched by the selection (a selection ending at a line start excludes that line).
      * @return Range, or an empty vector without a selection.
      */

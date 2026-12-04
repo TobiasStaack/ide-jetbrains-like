@@ -177,7 +177,6 @@ c_platform_actions::c_platform_actions(c_editor_area* editors, const QString& ro
         track(editor);
     }
     connect(editors, &c_editor_area::editor_created, this, &c_platform_actions::track);
-    // Local History: a revision on every save (the reference also records before external changes).
     connect(editors, &c_editor_area::file_saved, this,
             [this](const QString& path)
             {
@@ -223,7 +222,6 @@ void c_platform_actions::track(c_code_editor* editor)
     {
         c_local_history::record(editor->file_path(), editor->toPlainText(), QStringLiteral("Opened"));
     }
-    // A save clears the modified flag; that is when the reference records a revision as well.
     connect(editor->document(), &QTextDocument::modificationChanged, this,
             [editor](bool modified)
             {
@@ -242,16 +240,14 @@ void c_platform_actions::track(c_code_editor* editor)
             });
     connect(
         editor->document(), &QTextDocument::contentsChange, this,
-        [this, editor](int position, int /*removed*/, int added)
+        [this, editor](int position, int , int added)
         {
-            // Loading or reloading replaces the whole text; that is not an edit location.
             if (editor->file_path().isEmpty() || added >= editor->document()->characterCount() - 1)
             {
                 return;
             }
             const QTextBlock block = editor->document()->findBlock(position);
             nav_place_t place { editor->file_path(), block.blockNumber() + 1, position - block.position() + 1, true };
-            // Consecutive edits on neighbouring lines merge into one location like typing in the reference.
             if (!m_edits.isEmpty() && m_edits.last().path == place.path && qAbs(m_edits.last().line - place.line) <= 1)
             {
                 m_edits.last() = place;
@@ -324,7 +320,6 @@ c_find_in_files* c_platform_actions::find_in_files()
         return m_find_in_files;
     }
     m_find_in_files = new c_find_in_files(m_editors->window());
-    // Open documents are searched and replaced with their unsaved text, like the reference.
     m_find_in_files->set_document_reader(
         [this](const QString& path, QString& text)
         {
@@ -375,7 +370,6 @@ void c_platform_actions::show_recent_files()
     const c_code_editor* current = m_editors->current_editor();
     for (const QString& path : m_editors->recent_files())
     {
-        // The reference lists the current file last-but-not-first: it is preselected below the previous one.
         if (current != nullptr && current->file_path() == path && !items.empty())
         {
             continue;
@@ -406,8 +400,6 @@ void c_platform_actions::show_recent_files()
 
 void c_platform_actions::show_recent_locations(bool changed_only)
 {
-    // The reference Recent Locations popup: a title with a "Show changed only" toggle, a speed search field and
-    // one row per place with the file name, line and a code snippet around the line.
     auto* popup = new QFrame(m_editors->window(), Qt::Popup | Qt::FramelessWindowHint);
     popup->setObjectName(QStringLiteral("recent_locations"));
     popup->setAttribute(Qt::WA_DeleteOnClose);
@@ -483,7 +475,6 @@ void c_platform_actions::show_recent_locations(bool changed_only)
                     lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
                 }
             }
-            // Snippet: the line with one line of context above and below, like the reference default.
             QStringList snippet;
             for (int i = qMax(0, place.line - 2); i < qMin(static_cast<int>(lines.size()), place.line + 1); ++i)
             {
@@ -540,7 +531,6 @@ void c_platform_actions::show_recent_locations(bool changed_only)
 void c_platform_actions::show_paste_history()
 {
     QPointer<c_code_editor> editor = m_editors->current_editor();
-    // The reference "Choose Content to Paste" dialog: the history list above a preview of the selected entry.
     auto* dialog = new QDialog(m_editors->window());
     dialog->setObjectName(QStringLiteral("paste_history_dialog"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -566,7 +556,6 @@ void c_platform_actions::show_paste_history()
         list->clear();
         for (const QString& text : clipboard_storage())
         {
-            // Each row shows the first line, whitespace collapsed, like the reference.
             QString first = text.section(QLatin1Char('\n'), 0, 0).simplified();
             if (first.isEmpty())
             {
@@ -586,7 +575,6 @@ void c_platform_actions::show_paste_history()
     }
     const auto paste = [dialog, list, editor]()
     {
-        // Several selected rows are pasted joined by line breaks, like the reference multi-selection.
         QStringList parts;
         for (int i = 0; i < list->count(); ++i)
         {
@@ -609,7 +597,6 @@ void c_platform_actions::show_paste_history()
     connect(buttons, &QDialogButtonBox::accepted, dialog, paste);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     connect(list, &QListWidget::itemActivated, dialog, paste);
-    // Delete removes the selected entries from the history.
     auto* remove = new QShortcut(QKeySequence::Delete, list);
     connect(remove, &QShortcut::activated, list,
             [list, fill]()
@@ -629,7 +616,6 @@ bool c_platform_actions::extend_range(const QString& text, int start, int end, i
     const int size = static_cast<int>(text.size());
     std::vector<std::pair<int, int>> candidates;
 
-    // The word (identifier) around the selection.
     int word_start = start;
     int word_end = end;
     while (word_start > 0 && is_word(text.at(word_start - 1)))
@@ -650,7 +636,6 @@ bool c_platform_actions::extend_range(const QString& text, int start, int end, i
         candidates.emplace_back(word_start, word_end);
     }
 
-    // Quoted strings on the selection's line: content, then content with the quotes.
     const int line_from = start > 0 ? text.lastIndexOf(QLatin1Char('\n'), start - 1) + 1 : 0;
     int line_end = text.indexOf(QLatin1Char('\n'), end);
     line_end = line_end < 0 ? size : line_end;
@@ -678,7 +663,6 @@ bool c_platform_actions::extend_range(const QString& text, int start, int end, i
         i = j;
     }
 
-    // Enclosing bracket pairs: content, then content with the brackets.
     std::vector<QChar> stack;
     for (int i = start - 1; i >= 0; --i)
     {
@@ -723,7 +707,6 @@ bool c_platform_actions::extend_range(const QString& text, int start, int end, i
         {
             continue;
         }
-        // Inner content without surrounding whitespace first, like the reference brace word selectioner.
         int inner_start = i + 1;
         int inner_end = match;
         while (inner_start < inner_end && text.at(inner_start).isSpace())
@@ -736,7 +719,6 @@ bool c_platform_actions::extend_range(const QString& text, int start, int end, i
         }
         candidates.emplace_back(inner_start, inner_end);
         candidates.emplace_back(i + 1, match);
-        // A brace block also offers its whole lines (from the line of the opening brace to the closing one).
         const int block_start = text.lastIndexOf(QLatin1Char('\n'), i) + 1;
         int block_end = text.indexOf(QLatin1Char('\n'), match);
         block_end = block_end < 0 ? size : block_end;
@@ -744,7 +726,6 @@ bool c_platform_actions::extend_range(const QString& text, int start, int end, i
         candidates.emplace_back(block_start, block_end);
     }
 
-    // The trimmed line(s), then the full lines.
     int trimmed_start = line_from;
     while (trimmed_start < line_end && text.at(trimmed_start).isSpace())
     {
@@ -782,7 +763,6 @@ bool c_platform_actions::fold_action(const QString& id)
     const QVector<fold_region_t> regions = model->regions();
     const int caret = editor->textCursor().blockNumber();
 
-    // The innermost brace region containing the caret line, and the collapsed region starting on the caret line.
     int innermost = -1;
     int at_caret = -1;
     for (int i = 0; i < regions.size(); ++i)
@@ -825,7 +805,6 @@ bool c_platform_actions::fold_action(const QString& id)
     }
     else if (name == QLatin1String("collapse") || name == QLatin1String("collapse_recursive"))
     {
-        // Collapse picks the innermost expanded region; a second press collapses the next outer one.
         int target = -1;
         for (int i = 0; i < regions.size(); ++i)
         {
@@ -948,7 +927,6 @@ bool c_platform_actions::handle(const QString& id)
                                                     QLineEdit::Normal, QString(), &ok);
         if (ok && !label.trimmed().isEmpty())
         {
-            // A label marks the current state, so every open file gets a revision first.
             for (c_code_editor* open : m_editors->editors())
             {
                 c_local_history::record(open->file_path(), open->toPlainText(), QStringLiteral("Before label"));
@@ -978,7 +956,6 @@ bool c_platform_actions::handle(const QString& id)
     }
     if (id == QLatin1String("code.quick_fix"))
     {
-        // A typo under the caret gets the spelling quick fixes; anything else goes on to the other handlers.
         c_spell_checker* spelling = c_spell_checker::for_editor(editor);
         return spelling != nullptr && spelling->show_quick_fix();
     }
@@ -1036,7 +1013,6 @@ bool c_platform_actions::handle(const QString& id)
     {
         QTextCursor cursor = editor->textCursor();
         const QPair<int, int> current(cursor.selectionStart(), cursor.selectionEnd());
-        // The stack only survives while the selection is the one the last Extend Selection produced.
         if (m_selection_editor != editor || current != m_selection_result)
         {
             m_selection_stack.clear();
@@ -1071,8 +1047,6 @@ bool c_platform_actions::handle(const QString& id)
                 fallback();
                 return true;
             }
-            // The language server's syntactic ranges win; the text based ranges fill in between them, so the
-            // smallest of both that strictly contains the selection is taken.
             QPointer<c_code_editor> guard = editor;
             m_selection_ranges(editor, current.first,
                                [guard, current, apply, fallback](const QVector<QPair<int, int>>& ranges)

@@ -96,19 +96,15 @@ row_t node_package(const QString& package, const QString& label)
             }
         } while (dir.cdUp());
     }
-    // JavaScriptBundle "javascript.linter.error.no.path.to.package".
     return combo(QStringLiteral("package"), label, folder.isEmpty() ? QStringList() : QStringList { folder }, folder, 1,
                  folder.isEmpty() ? QObject::tr("Specify a path to the '%1' package").arg(package) : QString());
 }
 
 } // namespace
 
-// =============================================================================================================
-// Build, Execution, Deployment
 
 void custom_compiler(c_settings_dialog* d, const QString& project_root)
 {
-    // 209: check box + path field (placeholder = project directory).
     register_page(d, k_bed + T("Toolchains") + QStringLiteral("|") + T("Custom Compiler"),
                   QStringLiteral("ide/custom_compiler"),
                   { check(QStringLiteral("enabled"), T("Use custom compiler config (*.yaml)"), false),
@@ -118,7 +114,6 @@ void custom_compiler(c_settings_dialog* d, const QString& project_root)
 
 void cmake_children(c_settings_dialog* d)
 {
-    // 212
     register_page(d, k_bed + T("CMake") + QStringLiteral("|") + T("Python Integration"),
                   QStringLiteral("ide/cmake_python"),
                   { check(QStringLiteral("pass_interpreter"), T("Pass Python Interpreter to CMake"), true, 0,
@@ -130,7 +125,6 @@ void cmake_children(c_settings_dialog* d)
 
 void meson(c_settings_dialog* d, const QString& project_root)
 {
-    // 214. TODO(capture): the page of a detected Meson project was not captured.
     const bool has =
         !project_root.isEmpty() && QFileInfo::exists(QDir(project_root).filePath(QStringLiteral("meson.build")));
     register_page(d, k_bed + T("Meson"), QStringLiteral("ide/meson"),
@@ -139,7 +133,6 @@ void meson(c_settings_dialog* d, const QString& project_root)
 
 void after_makefile(c_settings_dialog* d)
 {
-    // 217. TODO(capture): "Add Interpreter" drop-down items.
     {
         row_t interp = combo(QStringLiteral("interpreter"), T("Python Interpreter:"), { T("<No interpreter>") },
                              T("<No interpreter>"));
@@ -150,18 +143,15 @@ void after_makefile(c_settings_dialog* d)
                             { T("Package"), T("Version"), T("Latest version") }, {}, T("Nothing to show"), 300) },
             true);
     }
-    // 218
     register_page(d, k_bed + T("Build Tools"), QStringLiteral("ide/build_tools"),
                   { check(QStringLiteral("sync"), T("Sync project after changes in the build scripts:"), true),
                     radios(QStringLiteral("sync_on"), QString(), { T("Any changes"), T("External changes") }, 1, 1,
                            { QString(), T("Changes outside the IDE or from version control.") }) },
                   true);
-    // 219
     register_page(d, k_bed + T("Build Tools") + QStringLiteral("|") + T("Make"), QStringLiteral("ide/make"),
                   { browse(QStringLiteral("executable"), T("Make executable:"), QStringLiteral("/usr/bin/make")),
                     check(QStringLiteral("cygwin"), T("Use Cygwin"), false) },
                   true);
-    // 220. TODO(capture): other "Run tests using" items.
     register_page(d, k_bed + T("Build Tools") + QStringLiteral("|") + T("Cargo"), QStringLiteral("ide/cargo"),
                   { check(QStringLiteral("show_first_error"),
                           T("When a build fails, automatically show the first error in the editor"), true),
@@ -174,7 +164,6 @@ void after_makefile(c_settings_dialog* d)
 void after_build_tools(c_settings_dialog* d)
 {
     const QString path_hint = T("Specify path to executable or leave it empty to let TS IDE detect it automatically");
-    // 221
     register_page(
         d, k_bed + T("Coverage"), QStringLiteral("ide/coverage"),
         { section(T("When New Coverage Is Gathered")),
@@ -191,7 +180,6 @@ void after_build_tools(c_settings_dialog* d)
           browse(QStringLiteral("llvm_profdata"), T("llvm-profdata:"), QString(), path_hint, 1) },
         true, { QStringLiteral("gcov") });
 
-    // 222 — keys kept from the earlier Debugger page ("debugger/…").
     const QString dbg = k_bed + T("Debugger");
     {
         row_t rust = combo(QStringLiteral("rust_debugger"), T("Debugger:"), { QStringLiteral("LLDB-21") },
@@ -216,7 +204,6 @@ void after_build_tools(c_settings_dialog* d)
               check(QStringLiteral("rust_break_panic"), T("Break on panic"), true) },
             false, { QStringLiteral("breakpoint") });
     }
-    // 223
     const QString pydbg = dbg + QStringLiteral("|") + T("Python Debugger");
     {
         row_t mode = radios(QStringLiteral("mode"), T("Debugger mode:"),
@@ -233,7 +220,6 @@ void after_build_tools(c_settings_dialog* d)
               field(QStringLiteral("attach_filter"), T("Attach to Process:"), QStringLiteral("python")) },
             true);
     }
-    // 224
     register_page(d, pydbg + QStringLiteral("|") + T("Console"), QStringLiteral("ide/python_debugger_console"),
                   { check(QStringLiteral("always_show"), T("Always show Debug Console"), true),
                     check(QStringLiteral("ipython"), T("Use IPython if available"), true),
@@ -241,7 +227,6 @@ void after_build_tools(c_settings_dialog* d)
                     editor(QStringLiteral("script"),
                            QStringLiteral("import sys; print('Python %s on %s' % (sys.version, sys.platform))")) },
                   true);
-    // 225
     register_page(d, pydbg + QStringLiteral("|") + T("Python Type Renderers"), QStringLiteral("ide/python_renderers"),
                   { text(T("Define custom display formats for various data types across your application. Works only "
                            "in ") +
@@ -251,7 +236,6 @@ void after_build_tools(c_settings_dialog* d)
                            QStringLiteral("move_down") },
                          {}, T("No renderers"), 320) },
                   false);
-    // 226
     const QString views = dbg + QStringLiteral("|") + T("Data Views");
     {
         row_t tooltip = check(QStringLiteral("value_tooltip"), T("Show value tooltip."), true, 1,
@@ -267,7 +251,6 @@ void after_build_tools(c_settings_dialog* d)
               check(QStringLiteral("tooltip_on_selection"), T("Show value tooltip on code selection"), false, 1) },
             false);
     }
-    // 227. TODO(capture): other "Natvis diagnostics" items.
     register_page(
         d, views + QStringLiteral("|") + T("C/C++"), QStringLiteral("debugger"),
         { section(T("Renderers")),
@@ -297,7 +280,6 @@ void after_build_tools(c_settings_dialog* d)
           check(QStringLiteral("simplify_stl"), T("Simplify STL types"), true, 1,
                 T("Replace standard library types with more readable aliases")) },
         false);
-    // 228. TODO(capture): renderer combo items.
     register_page(
         d, views + QStringLiteral("|") + T("Rust"), QStringLiteral("ide/data_views_rust"),
         { combo(QStringLiteral("lldb"), T("LLDB renderers:"), { T("Bundled renderers") }, T("Bundled renderers")),
@@ -307,7 +289,6 @@ void after_build_tools(c_settings_dialog* d)
           check(QStringLiteral("shorten_symbols"), T("Shorten symbol names in the frames view"), true),
           text(T("Changing these options will affect the next debug session")) },
         false);
-    // 229
     register_page(d, views + QStringLiteral("|") + T("JavaScript"), QStringLiteral("ide/data_views_js"),
                   { check(QStringLiteral("properties"), T("Show the following properties for an object node:"), false),
                     []
@@ -318,7 +299,6 @@ void after_build_tools(c_settings_dialog* d)
                         return r;
                     }() },
                   false);
-    // 230. TODO(capture): contents of the collapsed "Advanced" section.
     {
         row_t exe = browse(QStringLiteral("gdb_executable"), T("Executable:"), QString(), T("Auto-detected GDB"), 0,
                            T("Leave empty to use the bundled GDB (if available) or GDB from the PATH"));
@@ -335,7 +315,6 @@ void after_build_tools(c_settings_dialog* d)
                               270) },
                       true);
     }
-    // 231. TODO(capture): the stepping filter list continues below the visible 7 rows.
     register_page(
         d, dbg + QStringLiteral("|") + T("Stepping"), QStringLiteral("ide/stepping"),
         { section(T("C/C++")),
@@ -364,7 +343,6 @@ void after_build_tools(c_settings_dialog* d)
                  QStringLiteral("move_down"), QStringLiteral("copy") },
                {}, T("No script filters configured"), 220) },
         false);
-    // 232
     {
         row_t storage = browse(QStringLiteral("symbol_cache"), T("Local symbols storage:"),
                                QDir::toNativeSeparators(QDir::tempPath() + QStringLiteral("/SymbolCache")));
@@ -385,8 +363,6 @@ void after_build_tools(c_settings_dialog* d)
                         storage },
                       false);
     }
-    // 233 / 234
-    // The Deployment page is functional: servers are used by Tools › Deployment and the Remote Host tool window.
     register_deployment_page(d, k_bed + T("Deployment"));
     {
         row_t files = check(QStringLiteral("perm_files"), T("Override default permissions on files:"), false);
@@ -423,7 +399,6 @@ void after_build_tools(c_settings_dialog* d)
               text(T("Set up advanced SFTP options in ") + a(T("SSH Configuration")) + T(" settings."), 0, false) },
             true);
     }
-    // 235–239. TODO(capture): Docker list toolbar (page was still loading in 235_0).
     register_page(d, k_bed + T("Docker"), QStringLiteral("ide/docker"),
                   { master({ QStringLiteral("add"), QStringLiteral("remove") }, T("Nothing to show"),
                            T("To configure integration with Docker, click '+'")) },
@@ -445,7 +420,6 @@ void after_build_tools(c_settings_dialog* d)
                            T("To configure Docker Registry, click '+'")) },
                   false);
 
-    // 240–243
     const QString dyn = k_bed + T("Dynamic Analysis Tools");
     register_group(d, dyn, QString());
     register_page(d, dyn + QStringLiteral("|") + T("Profilers"), QStringLiteral("ide/profilers"),
@@ -496,7 +470,6 @@ void after_build_tools(c_settings_dialog* d)
                {}, T("No suppression files"), 130) },
         false, { QStringLiteral("memcheck") });
 
-    // 244–247
     const QString emb = k_bed + T("Embedded Development");
     register_page(d, emb, QStringLiteral("ide/embedded"),
                   { browse(QStringLiteral("openocd"), T("OpenOCD location:"), QString()),
@@ -525,7 +498,6 @@ void after_build_tools(c_settings_dialog* d)
                            T("Not detected: Not found in PATH or default locations")) },
                   false);
 
-    // 248. TODO(capture): the interpreter combos next to the two radio buttons.
     register_page(d, k_bed + T("Python Console"), QStringLiteral("ide/python_console"),
                   { check(QStringLiteral("ipython"), T("Use IPython if available"), true),
                     check(QStringLiteral("variables"), T("Show console variables by default"), true),
@@ -545,7 +517,6 @@ void after_build_tools(c_settings_dialog* d)
                            QStringLiteral("import sys; print('Python %s on %s' % (sys.version, sys.platform))\n"
                                           "sys.path.extend([WORKING_DIR_AND_PYTHON_PATHS])")) },
                   true);
-    // 249
     register_page(d, k_bed + T("Run Targets"), QStringLiteral("ide/run_targets"),
                   { master({ QStringLiteral("add"), QStringLiteral("remove"), QStringLiteral("copy") },
                            T("No targets created") + QStringLiteral("<br>") + a(T("Add new target...")) +
@@ -554,12 +525,9 @@ void after_build_tools(c_settings_dialog* d)
                   true, { QStringLiteral("WSL"), QStringLiteral("SSH") });
 }
 
-// =============================================================================================================
-// Languages & Frameworks (after C/C++)
 
 void languages(c_settings_dialog* d)
 {
-    // 257
     register_page(
         d, k_lf + T("QML"), QStringLiteral("ide/qml"),
         { browse(QStringLiteral("imports"), T("QML imports:"), QString(), T("Not detected")),
@@ -572,7 +540,6 @@ void languages(c_settings_dialog* d)
                      T("⚠ `qmlls` is missing in the Qt binaries folder"), 0, true),
           check(QStringLiteral("qmlls_completion"), T("Use completion from QML language server"), false, 1, {}, true) },
         true);
-    // 258–260
     const QString rust = k_lf + T("Rust");
     register_page(
         d, rust, QStringLiteral("ide/rust"),
@@ -605,13 +572,11 @@ void languages(c_settings_dialog* d)
                             "to the built-in formatter.")),
                     link(T("Configure actions on save...")) },
                   true);
-    // 261
     register_page(d, k_lf + T("Devicetree"), QStringLiteral("ide/devicetree"),
                   { section(T("Zephyr")), check(QStringLiteral("sync_cmake"), T("Sync with CMake"), true, 1),
                     browse(QStringLiteral("base"), T("Zephyr base:"), QString(), T("Could not detect base path"), 1),
                     browse(QStringLiteral("board"), T("Board:"), QString(), T("No board selected"), 1) },
                   true);
-    // 262–271. TODO(capture): language version items; JSHint page beyond its first viewport.
     const QString js = k_lf + T("JavaScript");
     register_page(d, js, QStringLiteral("ide/javascript"),
                   { trailing(combo(QStringLiteral("version"), T("JavaScript language version"), { T("ECMAScript 6+") },
@@ -633,7 +598,8 @@ void languages(c_settings_dialog* d)
           shown_when(radios(QStringLiteral("config_mode"), T("Configuration File:"),
                             { T("Automatic search"), T("Configuration file:") }, 0, 1),
                      QStringLiteral("mode"), { 2 }),
-          shown_when(field(QStringLiteral("config"), QString(), QString(), QString(), 2), QStringLiteral("mode"), { 2 }),
+          shown_when(field(QStringLiteral("config"), QString(), QString(), QString(), 2), QStringLiteral("mode"),
+                     { 2 }),
           shown_when(browse(QStringLiteral("rules_dir"), T("Additional rules directory:"), QString(), QString(), 1),
                      QStringLiteral("mode"), { 2 }),
           shown_when(field(QStringLiteral("extra_options"), T("Extra eslint options:"), QString(), QString(), 1),
@@ -721,7 +687,6 @@ void languages(c_settings_dialog* d)
                                { T("Disabled"), T("Automatically"), T("Manually") }, 1) },
                       true);
     }
-    // 272
     {
         const QString npm = detected(QStringLiteral("npm"));
         const QString node = detected(QStringLiteral("node"));
@@ -738,7 +703,6 @@ void languages(c_settings_dialog* d)
                         check(QStringLiteral("assistance"), T("Coding assistance for Node.js"), false, 1) },
                       true);
     }
-    // 273. TODO(capture): contents of the collapsed "Custom CSS" and "Pandoc Settings" sections.
     register_page(
         d, k_lf + T("Markdown"), QStringLiteral("ide/markdown"),
         { combo(QStringLiteral("layout"), T("Preview layout:"), { T("Split vertically") }, T("Split vertically")),
@@ -765,7 +729,6 @@ void languages(c_settings_dialog* d)
                     browse(QStringLiteral("path"), QString(), QString(), T("Not detected")),
                     link(T("Installation guide")) },
                   false);
-    // 276–283
     const QString py = k_lf + T("Python");
     register_group(d, py,
                    T("Configure key Python development settings to customize your coding, debugging, data "
@@ -864,7 +827,6 @@ void languages(c_settings_dialog* d)
                                             { T("None"), T("Basic HTTP") }, 0)) },
                           230) },
                   true);
-    // 284–288
     const QString schemas = k_lf + T("Schemas and DTDs");
     register_page(
         d, schemas, QStringLiteral("ide/schemas"),
@@ -886,7 +848,6 @@ void languages(c_settings_dialog* d)
                  { T("HTML 4 (\"http://www.w3.org/TR/html4/loose.dtd\")"), T("HTML 5"), T("Other doctype:") }, 1),
           radios(QStringLiteral("xsd"), T("XML Schema version:"), { T("XML Schema 1.0"), T("XML Schema 1.1") }, 0) },
         true);
-    // TODO(capture): toolbar of the JSON Schema Mappings list.
     register_page(d, schemas + QStringLiteral("|") + T("JSON Schema Mappings"), QStringLiteral("ide/json_mappings"),
                   { master({ QStringLiteral("add"), QStringLiteral("remove") }, T("Nothing to show"),
                            T("Please add a JSON Schema file and configure its usage")) },
@@ -903,8 +864,6 @@ void languages(c_settings_dialog* d)
                   true);
     register_page(d, schemas + QStringLiteral("|") + T("XML Catalog"), QStringLiteral("ide/xml_catalog"),
                   { browse(QStringLiteral("file"), T("Catalog property file:"), QString()) }, true);
-    // 289–294. TODO(capture): the explanation text under the SQL / CSS mapping tables is cut off in the captures;
-    // dialect combo items, Stylelint "Run for files" placeholder and the Tailwind configuration JSON are not readable.
     register_page(d, k_lf + T("SQL Dialects"), QStringLiteral("ide/sql_dialects"),
                   { combo(QStringLiteral("global"), T("Global SQL Dialect:"), { QString() }, QString()),
                     combo(QStringLiteral("project"), T("Project SQL Dialect:"), { QString() }, QString()),
@@ -945,7 +904,6 @@ void languages(c_settings_dialog* d)
                     trailing(text(T("Configuration:"), 0, false), QString()), link(T("See available options ↗")),
                     editor(QStringLiteral("config"), QString(), 420) },
                   false);
-    // 295–298
     const QString ts = k_lf + T("TypeScript");
     {
         const QString node = detected(QStringLiteral("node"));
@@ -1002,7 +960,6 @@ void languages(c_settings_dialog* d)
                      "projects. The internal IDE inspections still will be used.") }),
           section(QString()), check(QStringLiteral("type_engine"), T("Enable service-powered type engine"), true, 1) },
         true);
-    // 299 / 300. TODO(capture): the project file tree on the left of XSLT File Associations.
     register_page(d, k_lf + T("XSLT"), QStringLiteral("ide/xslt"),
                   { check(QStringLiteral("show_associated"), T("Show associated files in project view"), true) },
                   false);
@@ -1012,13 +969,9 @@ void languages(c_settings_dialog* d)
                   true);
 }
 
-// =============================================================================================================
-// Tools
 
 void tools_before_external(c_settings_dialog* d)
 {
-    // 322. TODO(capture): the CSV format editor (quotation table, preview grid) is not legible in the capture; only
-    // the clearly readable controls are transcribed.
     register_page(
         d, k_tools + T("CSV Formats"), QStringLiteral("ide/csv"),
         { list({ QStringLiteral("add"), QStringLiteral("remove"), QStringLiteral("copy") },
@@ -1033,7 +986,6 @@ void tools_before_external(c_settings_dialog* d)
           check(QStringLiteral("first_row"), T("First row is header"), false),
           check(QStringLiteral("first_column"), T("First column is header"), false) },
         false);
-    // 323–332. TODO(capture): two-column layouts and the Data Editor and Viewer sub-sections are only partly legible.
     const QString db = k_tools + T("Database");
     register_group(d, db,
                    T("Specify query files behavior, configure data views, and extraction options. Add custom parameter "
@@ -1200,7 +1152,6 @@ void tools_before_external(c_settings_dialog* d)
           section(T("Editor")),
           field(QStringLiteral("delimiter"), T("Statement delimiter:"), QString(), QString(), 1) },
         false);
-    // 333. TODO(capture): Diagrams is a two-column page whose category tree is only partly legible.
     register_page(
         d, k_tools + T("Diagrams"), QStringLiteral("ide/diagrams"),
         { text(T("Select categories that will be enabled on showing the diagram"), 0, false), section(T("Appearance")),
@@ -1218,7 +1169,6 @@ void tools_before_external(c_settings_dialog* d)
           check(QStringLiteral("fit"), T("Fit content after layout"), false, 1),
           check(QStringLiteral("relayout"), T("Do relayout when new elements were added"), false, 1) },
         false);
-    // 334 / 335
     register_page(
         d, k_tools + T("Diff & Merge"), QStringLiteral("ide/diff"),
         { section(T("Diff")),
@@ -1248,7 +1198,6 @@ void tools_before_external(c_settings_dialog* d)
 
 void tools_before_terminal(c_settings_dialog* d)
 {
-    // 337 / 338
     register_page(
         d, k_tools + T("Features Suggester"), QStringLiteral("ide/features_suggester"),
         { text(T("Configure suggestions for actions. It will suggest the following actions in cases where their "
@@ -1274,14 +1223,12 @@ void tools_before_terminal(c_settings_dialog* d)
                     button(T("Reset Lessons Progress")),
                     check(QStringLiteral("notifications"), T("Show notifications on new lessons"), true) },
                   false);
-    // 339. TODO(capture): the upper part of the page was still loading in the capture.
     register_page(d, k_tools + T("HTTP Client"), QStringLiteral("ide/http_client"),
                   { expand(QStringLiteral("methods"), T("Custom HTTP methods:"), QString(), QString(), 0,
                            T("Comma-separated list of custom HTTP methods")) },
                   true);
     register_page(d, k_tools + T("Remote SSH External Tools"), QStringLiteral("ide/remote_ssh_tools"),
                   { centered(T("No external tools configured")) }, false);
-    // 341
     register_page(d, k_tools + T("Rsync"), QStringLiteral("ide/rsync"),
                   { browse(QStringLiteral("executable"), T("Rsync executable path:"), QStringLiteral("rsync")),
                     trailing(expand(QStringLiteral("options"), T("Rsync options:"), QStringLiteral("-zar"), QString(),
@@ -1294,7 +1241,6 @@ void tools_before_terminal(c_settings_dialog* d)
                     text(T("Recommended setup is Cygwin with rsync and OpenSSH packages installed.<br>Full paths are "
                            "necessary.")) },
                   false);
-    // 342 / 343 / 344
     register_page(d, k_tools + T("SSH Configurations"), QStringLiteral("ide/ssh_configurations"),
                   { master({ QStringLiteral("add"), QStringLiteral("remove"), QStringLiteral("copy") },
                            T("Nothing to show"), T("Add SSH configuration")) },
@@ -1323,7 +1269,6 @@ void tools_before_terminal(c_settings_dialog* d)
 
 void tools_after_terminal(c_settings_dialog* d)
 {
-    // 346
     register_page(
         d, k_tools + T("Web Browsers and Preview"), QStringLiteral("ide/browsers"),
         { checkable(table({ QStringLiteral("add"), QStringLiteral("remove"), QStringLiteral("edit"),
@@ -1348,7 +1293,6 @@ void tools_after_terminal(c_settings_dialog* d)
           check(QStringLiteral("external"), T("Can accept external connections"), false, 1, {}, true),
           check(QStringLiteral("unsigned"), T("Allow unsigned requests"), false, 1) },
         false);
-    // 347
     register_page(
         d, k_tools + T("XPath Viewer"), QStringLiteral("ide/xpath"),
         { section(T("Settings")), check(QStringLiteral("scroll"), T("Scroll first hit into visible area"), true, 1),

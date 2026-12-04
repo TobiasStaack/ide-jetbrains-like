@@ -35,7 +35,6 @@ c_inline_rename::c_inline_rename(c_code_editor* editor, const QList<QPair<int, i
         }
     }
     editor->installEventFilter(this);
-    // An edit outside the name (undo, reload, another tool) ends the session without touching the text.
     connect(editor->document(), &QTextDocument::contentsChange, this,
             [this](int position, int removed, int added)
             {
@@ -44,7 +43,6 @@ c_inline_rename::c_inline_rename(c_code_editor* editor, const QList<QPair<int, i
                 {
                     return;
                 }
-                // The signal comes after the change: the edited range must lie inside the primary occurrence.
                 if (position < m_occurrences.first().start.position() ||
                     position + added > m_occurrences.first().end.position())
                 {
@@ -64,7 +62,6 @@ c_inline_rename::c_inline_rename(c_code_editor* editor, const QList<QPair<int, i
     connect(editor, &QPlainTextEdit::cursorPositionChanged, this,
             [this]()
             {
-                // Moving the caret out of the name commits, like the reference.
                 if (m_syncing || m_done || m_occurrences.isEmpty())
                 {
                     return;
@@ -75,14 +72,12 @@ c_inline_rename::c_inline_rename(c_code_editor* editor, const QList<QPair<int, i
                     finish();
                 }
             });
-    // Select the name like the reference does when the rename starts.
     QTextCursor select = editor->textCursor();
     select.setPosition(m_occurrences.first().start.position());
     select.setPosition(m_occurrences.first().end.position(), QTextCursor::KeepAnchor);
     m_syncing = true;
     editor->setTextCursor(select);
     m_syncing = false;
-    // The hint under the name.
     m_hint = new QLabel(tr("Press Shift+F6 to show dialog with more options"), editor->viewport());
     on_theme_changed(m_hint,
                      [hint = m_hint]()
@@ -188,7 +183,6 @@ void c_inline_rename::finish()
     }
     const QString name = current_name().trimmed();
     const int position = m_occurrences.isEmpty() ? -1 : m_occurrences.first().start.position();
-    // The server renames from the original text, so the local preview is restored first.
     set_all(m_old_name);
     end();
     if (!name.isEmpty() && name != m_old_name && m_commit)

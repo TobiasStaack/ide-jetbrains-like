@@ -11,6 +11,7 @@
 
 #include <QApplication>
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -21,6 +22,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPainter>
 #include <QStyledItemDelegate>
 #include <QTimer>
@@ -53,7 +55,7 @@ constexpr int k_tab_count = 6;
  * @param out     Receives (label, id, shortcut) tuples.
  */
 void collect_actions(const std::vector<menu_entry_t>& entries, const QString& prefix,
-                     QList<std::tuple<QString, QString, QString>>& out)
+                     QList<std::tuple<QString, QString, QString, int>>& out)
 {
     for (const menu_entry_t& entry : entries)
     {
@@ -65,7 +67,7 @@ void collect_actions(const std::vector<menu_entry_t>& entries, const QString& pr
         }
         else if (!entry.id.isEmpty())
         {
-            out.append({ label, entry.id, prefix });
+            out.append({ label, entry.id, prefix, static_cast<int>(entry.state) });
         }
     }
 }
@@ -160,16 +162,27 @@ c_search_everywhere::c_search_everywhere(QWidget* parent) : QFrame(parent, Qt::P
         auto* tab = new c_flat_button(e_icon::none, QString::fromLatin1(names[i]), e_button_style::pill, this);
         tab->setFixedHeight(28);
         tab->set_padding(10);
-        // SearchEverywhere.Tab.selectedBackground.
         tab->set_checked_role(&palette_t::tab_selected);
         m_scopes->addButton(tab, static_cast<int>(k_tab_order[i]));
         tabs->addWidget(tab);
     }
     tabs->addStretch(1);
+    m_everywhere = new QCheckBox(tr("Include non-project items"), this);
+    tabs->addWidget(m_everywhere);
+    auto* filter = new c_flat_button(e_icon::none, QString(), e_button_style::ghost, this);
+    filter->set_svg(QStringLiteral("filter"));
+    filter->setFixedSize(26, 26);
+    filter->setCheckable(true);
+    filter->setToolTip(tr("Filter"));
+    m_filter = filter;
+    tabs->addWidget(filter);
     root->addLayout(tabs);
+    connect(m_everywhere, &QCheckBox::toggled, this, [this]() { update_results(); });
+    connect(filter, &QAbstractButton::clicked, this, &c_search_everywhere::show_filter_menu);
     connect(m_scopes, &QButtonGroup::idClicked, this,
             [this]()
             {
+                update_tab_controls();
                 update_results();
                 m_query->setFocus();
             });
@@ -182,7 +195,6 @@ c_search_everywhere::c_search_everywhere(QWidget* parent) : QFrame(parent, Qt::P
     root->addWidget(m_query);
 
     m_results = new QListWidget(this);
-    // The focus stays in the search field; the reference paints the result selection as focused.
     m_results->setProperty("ts_always_focused", true);
     m_results->setFrameShape(QFrame::NoFrame);
     m_results->setIconSize(QSize(16, 16));
@@ -213,8 +225,10 @@ void c_search_everywhere::set_root(const QString& root)
 
 void c_search_everywhere::popup(e_search_scope scope, const QString& initial)
 {
-    m_files_loaded = false; // Files may have changed since the last search.
+    m_files_loaded = false;
     m_scopes->button(static_cast<int>(scope))->setChecked(true);
+    m_all_files_loaded = false;
+    update_tab_controls();
     m_query->setText(initial);
     m_query->selectAll();
     QWidget* window = parentWidget()->window();
@@ -282,7 +296,6 @@ void c_search_everywhere::request_symbols(const QString& query, bool classes, in
                   {
                       return;
                   }
-                  // SymbolKind Class (5), Enum (10), Interface (11) and Struct (23) form the Classes tab.
                   static const QList<int> c_class_kinds = { 5, 10, 11, 23 };
                   const bool select_first = m_results->count() == 0;
                   int row = 0;
@@ -297,6 +310,12 @@ void c_search_everywhere::request_symbols(const QString& query, bool classes, in
                       }
                       const QJsonObject location = symbol.value(QStringLiteral("location")).toObject();
                       const QString path = c_lsp_client::path(location.value(QStringLiteral("uri")).toString());
+                      if ((!m_everywhere->isChecked() && !m_root.isEmpty() &&
+                           !path.startsWith(m_root + QLatin1Char('/'))) ||
+                          !accepts_type(path))
+                      {
+                          continue;
+                      }
                       const int line = location.value(QStringLiteral("range"))
                                            .toObject()
                                            .value(QStringLiteral("start"))
@@ -310,7 +329,6 @@ void c_search_everywhere::request_symbols(const QString& query, bool classes, in
                       c_icon_painter::draw_svg(painter, QRectF(0, 0, 16, 16),
                                                c_completion_popup::kind_icon(kind, true));
                       painter.end();
-                      // Symbol rows go first, like the reference contributors order (Classes before Files).
                       auto* item = new QListWidgetItem(QIcon(pixmap), symbol.value(QStringLiteral("name")).toString());
                       item->setData(k_secondary_role, QStringLiteral("%1   %2:%3")
                                                           .arg(symbol.value(QStringLiteral("containerName")).toString(),
@@ -339,9 +357,12 @@ void c_search_everywhere::update_results()
     const QString query = m_query->text().trimmed();
     const auto scope = static_cast<e_search_scope>(m_scopes->checkedId());
     const QDir root(m_root);
-    if (scope == e_search_scope::classes || scope == e_search_scope::symbols || scope == e_search_scope::all)
+    const bool all = scope == e_search_scope::all;
+    const auto shows = [&](e_search_scope contributor)
+    { return scope == contributor || (all && !m_hidden_contributors.contains(static_cast<int>(contributor))); };
+    if (shows(e_search_scope::classes) || shows(e_search_scope::symbols))
     {
-        request_symbols(query, scope != e_search_scope::symbols, scope == e_search_scope::all ? 8 : 200);
+        request_symbols(query, !shows(e_search_scope::symbols), all ? 8 : 200);
     }
 
     auto add_file = [&](const QString& path, int line, const QString& detail)
@@ -357,12 +378,37 @@ void c_search_everywhere::update_results()
         item->setData(k_line_role, line);
     };
 
-    // Files by name (fuzzy: all query characters in order).
-    if ((scope == e_search_scope::all || scope == e_search_scope::files) && !m_root.isEmpty())
+    const auto searched_files = [this]() -> const QStringList&
+    {
+        if (!m_everywhere->isChecked() || m_root.isEmpty())
+        {
+            return project_files();
+        }
+        if (!m_all_files_loaded)
+        {
+            m_all_files.clear();
+            m_all_files_loaded = true;
+            QDirIterator it(m_root, QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+            while (it.hasNext() && m_all_files.size() < 100000)
+            {
+                const QString path = it.next();
+                if (!path.contains(QLatin1String("/.git/")))
+                {
+                    m_all_files << path;
+                }
+            }
+        }
+        return m_all_files;
+    };
+    if (shows(e_search_scope::files) && !m_root.isEmpty())
     {
         int shown = 0;
-        for (const QString& path : project_files())
+        for (const QString& path : searched_files())
         {
+            if (!accepts_type(path))
+            {
+                continue;
+            }
             const QString name = QFileInfo(path).fileName();
             int pos = 0;
             bool match = true;
@@ -388,10 +434,9 @@ void c_search_everywhere::update_results()
         }
     }
 
-    // Actions by label.
-    if (scope == e_search_scope::all || scope == e_search_scope::actions)
+    if (shows(e_search_scope::actions))
     {
-        QList<std::tuple<QString, QString, QString>> actions;
+        QList<std::tuple<QString, QString, QString, int>> actions;
         for (const top_menu_t& top : main_menus())
         {
             QString title = top.title;
@@ -399,9 +444,11 @@ void c_search_everywhere::update_results()
             collect_actions(top.entries, title + QStringLiteral(" | "), actions);
         }
         QSet<QString> seen;
-        for (const auto& [label, id, path] : actions)
+        const bool disabled_too = scope == e_search_scope::actions && m_everywhere->isChecked();
+        for (const auto& [label, id, path, state] : actions)
         {
-            if (seen.contains(label) || (!query.isEmpty() && !label.contains(query, Qt::CaseInsensitive)))
+            if (seen.contains(label) || (!query.isEmpty() && !label.contains(query, Qt::CaseInsensitive)) ||
+                (!disabled_too && m_action_state && !m_action_state(state)))
             {
                 continue;
             }
@@ -415,12 +462,15 @@ void c_search_everywhere::update_results()
         }
     }
 
-    // Full-text search.
     if (scope == e_search_scope::text && query.size() >= 2 && !m_root.isEmpty())
     {
         int hits = 0;
         for (const QString& path : project_files())
         {
+            if (!accepts_type(path))
+            {
+                continue;
+            }
             QFile file(path);
             if (file.size() > 2 * 1024 * 1024 || !file.open(QIODevice::ReadOnly | QIODevice::Text))
             {
@@ -433,7 +483,7 @@ void c_search_everywhere::update_results()
                 ++line_number;
                 if (line.contains(QChar(0)))
                 {
-                    break; // binary file
+                    break;
                 }
                 if (line.contains(query, Qt::CaseInsensitive))
                 {
@@ -448,6 +498,112 @@ void c_search_everywhere::update_results()
     {
         m_results->setCurrentRow(0);
     }
+}
+
+void c_search_everywhere::set_action_state_provider(std::function<bool(int)> provider)
+{
+    m_action_state = std::move(provider);
+}
+
+void c_search_everywhere::update_tab_controls()
+{
+    const auto scope = static_cast<e_search_scope>(m_scopes->checkedId());
+    m_everywhere->setVisible(scope != e_search_scope::text);
+    m_everywhere->setText(scope == e_search_scope::actions ? tr("Include disabled actions")
+                                                           : tr("Include non-project items"));
+    m_filter->setVisible(scope != e_search_scope::actions);
+    const bool active = scope == e_search_scope::all ? !m_hidden_contributors.isEmpty() : !m_hidden_types.isEmpty();
+    m_filter->setChecked(active);
+}
+
+bool c_search_everywhere::accepts_type(const QString& path) const
+{
+    const auto scope = static_cast<e_search_scope>(m_scopes->checkedId());
+    if (scope == e_search_scope::all || m_hidden_types.isEmpty())
+    {
+        return true;
+    }
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    return !m_hidden_types.contains(suffix.isEmpty() ? QStringLiteral("(none)") : suffix);
+}
+
+void c_search_everywhere::show_filter_menu()
+{
+    const auto scope = static_cast<e_search_scope>(m_scopes->checkedId());
+    QMenu menu(this);
+    if (scope == e_search_scope::all)
+    {
+        const std::pair<e_search_scope, QString> contributors[] = { { e_search_scope::classes, tr("Classes") },
+                                                                    { e_search_scope::files, tr("Files") },
+                                                                    { e_search_scope::symbols, tr("Symbols") },
+                                                                    { e_search_scope::actions, tr("Actions") } };
+        for (const auto& [contributor, text] : contributors)
+        {
+            QAction* action = menu.addAction(text);
+            action->setCheckable(true);
+            action->setChecked(!m_hidden_contributors.contains(static_cast<int>(contributor)));
+            const int id = static_cast<int>(contributor);
+            connect(action, &QAction::toggled, this,
+                    [this, id](bool on)
+                    {
+                        if (on)
+                        {
+                            m_hidden_contributors.remove(id);
+                        }
+                        else
+                        {
+                            m_hidden_contributors.insert(id);
+                        }
+                    });
+        }
+    }
+    else
+    {
+        QStringList types;
+        for (const QString& path : project_files())
+        {
+            const QString suffix = QFileInfo(path).suffix().toLower();
+            const QString type = suffix.isEmpty() ? QStringLiteral("(none)") : suffix;
+            if (!types.contains(type))
+            {
+                types << type;
+            }
+        }
+        types.sort();
+        QAction* all = menu.addAction(tr("All"));
+        connect(all, &QAction::triggered, this, [this]() { m_hidden_types.clear(); });
+        QAction* none = menu.addAction(tr("None"));
+        connect(none, &QAction::triggered, this,
+                [this, types]()
+                {
+                    for (const QString& type : types)
+                    {
+                        m_hidden_types.insert(type);
+                    }
+                });
+        menu.addSeparator();
+        for (const QString& type : types)
+        {
+            QAction* action = menu.addAction(type);
+            action->setCheckable(true);
+            action->setChecked(!m_hidden_types.contains(type));
+            connect(action, &QAction::toggled, this,
+                    [this, type](bool on)
+                    {
+                        if (on)
+                        {
+                            m_hidden_types.remove(type);
+                        }
+                        else
+                        {
+                            m_hidden_types.insert(type);
+                        }
+                    });
+        }
+    }
+    menu.exec(m_filter->mapToGlobal(QPoint(0, m_filter->height())));
+    update_tab_controls();
+    update_results();
 }
 
 void c_search_everywhere::activate_current()
@@ -481,7 +637,6 @@ const QStringList& c_search_everywhere::project_files()
         return m_files;
     }
 
-    // Manual stack-based walk so ignored directories are not descended into.
     QStringList pending = { m_root };
     while (!pending.isEmpty() && m_files.size() < 50000)
     {

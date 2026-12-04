@@ -42,9 +42,6 @@ QString strip_ctest_prefix(const QString& line)
 
 } // namespace
 
-// ---------------------------------------------------------------------------------------------------------------
-// Sanitizers
-// ---------------------------------------------------------------------------------------------------------------
 
 bool parse_sanitizer_frame(const QString& line, sanitizer_frame_t& frame)
 {
@@ -59,7 +56,6 @@ bool parse_sanitizer_frame(const QString& line, sanitizer_frame_t& frame)
     QString rest = m.captured(2).trimmed();
     static const QRegularExpression build_id(QStringLiteral(R"(\s*\(BuildId: [0-9a-fA-F]+\)$)"));
     rest.remove(build_id);
-    // Trailing "(binary+0x1234)" names the module.
     static const QRegularExpression module(QStringLiteral(R"(\s*\(([^()]*?)(?:\+0x[0-9a-fA-F]+)?\)$)"));
     const QRegularExpressionMatch mm = module.match(rest);
     if (mm.hasMatch() && (mm.captured(1).contains(QLatin1Char('/')) || mm.captured(1).contains(QLatin1Char('.'))))
@@ -117,10 +113,8 @@ void c_sanitizer_parser::reset()
 void c_sanitizer_parser::line(const QString& raw, QList<sanitizer_report_t>& done)
 {
     const QString text = strip_ctest_prefix(raw);
-    // "==123==ERROR: AddressSanitizer: heap-use-after-free on address ..." and "WARNING: ThreadSanitizer: data race".
     static const QRegularExpression start(QStringLiteral(
         R"(^(?:==\d+==)?(?:ERROR|WARNING): (\w+Sanitizer): (.*?)(?: on (?:address|unknown address)| \(pid=|$))"));
-    // UndefinedBehaviorSanitizer: "/src/a.cpp:7:15: runtime error: signed integer overflow ...".
     static const QRegularExpression ubsan(QStringLiteral(R"(^(.+?):(\d+):(\d+): runtime error: (.*)$)"));
     static const QRegularExpression summary(QStringLiteral(R"(^SUMMARY: (\w+Sanitizer): (.*)$)"));
 
@@ -163,7 +157,6 @@ void c_sanitizer_parser::line(const QString& raw, QList<sanitizer_report_t>& don
     if (sum.hasMatch())
     {
         m_report.summary = sum.captured(2).trimmed();
-        // Several leak reports end with one summary; everything else ends here as well.
         done << m_report;
         m_report = {};
         m_active = false;
@@ -182,7 +175,6 @@ void c_sanitizer_parser::line(const QString& raw, QList<sanitizer_report_t>& don
     const QString trimmed = text.trimmed();
     if (trimmed.isEmpty() || trimmed.startsWith(QLatin1String("=================")))
     {
-        // TSan reports end with a line of '=' and no SUMMARY when report_summary is off; UBSan has a single line.
         if (m_report.tool == QLatin1String("UndefinedBehaviorSanitizer") && trimmed.isEmpty())
         {
             done << m_report;
@@ -199,7 +191,6 @@ void c_sanitizer_parser::line(const QString& raw, QList<sanitizer_report_t>& don
     }
     if (m_report.tool == QLatin1String("UndefinedBehaviorSanitizer"))
     {
-        // A non-frame line after a single-line UBSan error ends it.
         done << m_report;
         m_report = {};
         m_active = false;
@@ -211,9 +202,6 @@ void c_sanitizer_parser::line(const QString& raw, QList<sanitizer_report_t>& don
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------------------------------------------
 
 bool c_test_output_parser::feed(const QString& text)
 {
@@ -247,7 +235,6 @@ bool c_test_output_parser::finish()
     {
         return false;
     }
-    // doctest / generic JUnit XML: <testsuite name=...><testcase name= time=><failure|skipped/>.
     QXmlStreamReader xml(m_xml);
     int current = -1;
     QString suite;
@@ -351,7 +338,6 @@ bool c_test_output_parser::teamcity(const QString& text)
         const QString details =
             a.value(QStringLiteral("message")) + QLatin1Char('\n') + a.value(QStringLiteral("details"));
         t.output << details.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-        // Catch2 puts "file:line" (or "file(line)") into the message.
         static const QRegularExpression loc(QStringLiteral(R"((/[^\s:()]+)(?::|\()(\d+)\)?)"));
         const QRegularExpressionMatch lm = loc.match(details);
         if (lm.hasMatch() && t.failure_file.isEmpty())
@@ -484,7 +470,6 @@ bool c_test_output_parser::line(const QString& raw)
     {
         return true;
     }
-    // The JUnit Platform console launcher tree: "│  ├─ greets() ✔", "└─ fails() ✘ expected: <1> but was: <2>".
     static const QRegularExpression junit_tree(QString::fromUtf8(R"(^((?:[│ ]  )*)[├└]─ (.+?) (✔|✘|↷|■)(?: (.*))?$)"));
     const QRegularExpressionMatch j =
         m_kind == e_kind::none || m_kind == e_kind::junit_console ? junit_tree.match(text) : QRegularExpressionMatch();
@@ -497,7 +482,6 @@ bool c_test_output_parser::line(const QString& raw)
         {
             m_junit_path.removeLast();
         }
-        // Depth 0 is the engine ("JUnit Jupiter"); test methods end with "()" or carry parameters "(int)".
         if (depth == 0 || !name.endsWith(QLatin1Char(')')))
         {
             m_junit_path << name;
@@ -537,7 +521,6 @@ bool c_test_output_parser::line(const QString& raw)
         }
         else
         {
-            // The summary at the end repeats "[  FAILED  ] Suite.Name" without a duration; keep the first result.
             if (t.state == e_test_status::running || !g.captured(4).isEmpty())
             {
                 t.state = what == QLatin1String("OK")       ? e_test_status::passed
@@ -556,7 +539,6 @@ bool c_test_output_parser::line(const QString& raw)
     if (c.hasMatch() && m_kind != e_kind::gtest)
     {
         m_kind = e_kind::ctest;
-        // Tests discovered from Google Test ("Suite.Name") are grouped by suite as in the reference tree.
         const QString full = c.captured(1);
         const qsizetype dot = full.indexOf(QLatin1Char('.'));
         test_result_t& t = dot > 0 ? test(full.left(dot), full.mid(dot + 1)) : test(QString(), full);
@@ -567,8 +549,6 @@ bool c_test_output_parser::line(const QString& raw)
         t.duration_ms = static_cast<qint64>(c.captured(4).toDouble() * 1000.0);
         return true;
     }
-    // dotnet test console logger ("--logger console;verbosity=normal"): "  Passed Ns.Class.Method [3 ms]",
-    // "  Failed Ns.Class.Method(a: 1) [12 ms]", "  Skipped …". Failure details follow the Failed line.
     static const QRegularExpression dotnet(
         QStringLiteral(R"(^\s*(Passed|Failed|Skipped)\s+(\S.*?)\s+\[\s*<?\s*([\d.]+)\s*(ms|s|m)\s*\]\s*$)"));
     const QRegularExpressionMatch n =
@@ -586,7 +566,7 @@ bool c_test_output_parser::line(const QString& raw)
                                                     : e_test_status::ignored;
         const double value = n.captured(3).toDouble();
         const QString unit = n.captured(4);
-        t.duration_ms = static_cast<qint64>(unit == QLatin1String("ms") ? value
+        t.duration_ms = static_cast<qint64>(unit == QLatin1String("ms")  ? value
                                             : unit == QLatin1String("s") ? value * 1000.0
                                                                          : value * 60000.0);
         m_current = t.state == e_test_status::failed ? static_cast<int>(&t - m_tests.data()) : -1;
@@ -594,7 +574,6 @@ bool c_test_output_parser::line(const QString& raw)
     }
     if (m_kind == e_kind::dotnet && m_current >= 0 && m_current < m_tests.size())
     {
-        // "Error Message:" / "Stack Trace:" block; the first "in <file>:line <n>" is the failure location.
         static const QRegularExpression location(QStringLiteral(R"(\bin (/.+?):line (\d+))"));
         test_result_t& t = m_tests[m_current];
         t.output << text;
@@ -606,7 +585,6 @@ bool c_test_output_parser::line(const QString& raw)
         }
         return false;
     }
-    // Jest / Vitest verbose reporters: "✓ file > Suite > name 3ms" (Vitest) and "✓ name (3 ms)" (Jest).
     static const QRegularExpression ansi(QStringLiteral("\x1b\\[[0-9;]*m"));
     static const QRegularExpression web(
         QString::fromUtf8(R"(^\s*(✓|√|×|✕|↓|○)\s+(?:skipped\s+|todo\s+)?(.+?)(?:\s+\(?(\d+(?:\.\d+)?)\s?ms\)?)?\s*$)"));
@@ -620,7 +598,7 @@ bool c_test_output_parser::line(const QString& raw)
         QStringList parts = w.captured(2).split(QStringLiteral(" > "));
         if (parts.size() > 1 && parts.first().contains(QLatin1Char('.')))
         {
-            parts.removeFirst(); // The Vitest file prefix.
+            parts.removeFirst();
         }
         const QString name = parts.takeLast();
         test_result_t& t = test(parts.join(QStringLiteral(" > ")), name);

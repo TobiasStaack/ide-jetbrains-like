@@ -22,7 +22,6 @@ QSettings store()
     return QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
 }
 
-// The reference's PropertiesComponent keys (LastRunReformatCodeOptionsProvider).
 const QString k_optimize_imports = QStringLiteral("LayoutCode.optimizeImports");
 const QString k_rearrange_entries = QStringLiteral("LayoutCode.rearrangeEntries");
 const QString k_code_cleanup = QStringLiteral("LayoutCode.codeCleanup");

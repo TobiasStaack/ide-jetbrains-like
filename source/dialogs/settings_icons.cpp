@@ -48,13 +48,12 @@ QIcon icon(const QString& name, int size)
     {
         return *it;
     }
-    // The icon rebuilds its pixmaps with the active palette after a theme switch.
     const QIcon result = c_icon_painter::themed_icon(
         [name, size]()
         {
             const palette_t& p = get_palette();
             QIcon pixmaps;
-            for (qreal dpr : { 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0 }) // every common Windows scale factor
+            for (qreal dpr : { 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0 })
             {
                 pixmaps.addPixmap(render(name, size, p.icon, dpr), QIcon::Normal);
                 pixmaps.addPixmap(render(name, size, p.text_disabled, dpr), QIcon::Disabled);
@@ -121,7 +120,6 @@ void apply_glyph_icon(QToolButton* button)
 
 void set_status(QLabel* label, bool ok, const QString& text)
 {
-    // Coloured reference status glyph (green check / red cross) followed by the text, on one rich-text line.
     label->setTextFormat(Qt::RichText);
     label->setText(QStringLiteral("<img src=\":/icons/%1.svg\" width=\"12\" height=\"12\" "
                                   "style=\"vertical-align:middle\">&nbsp;%2")

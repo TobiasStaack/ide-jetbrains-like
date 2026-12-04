@@ -88,7 +88,7 @@ protected:
      * @brief Paints the highlight.
      * @param event Unused paint event.
      */
-    void paintEvent(QPaintEvent* /*event*/) override
+    void paintEvent(QPaintEvent* ) override
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
@@ -183,7 +183,7 @@ protected:
      * @brief Paints the icon of the current state centred.
      * @param event Unused paint event.
      */
-    void paintEvent(QPaintEvent* /*event*/) override
+    void paintEvent(QPaintEvent* ) override
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
@@ -213,7 +213,6 @@ private:
 
 } // namespace
 
-// --- c_editor_tab_bar ---
 
 c_editor_tab_bar::c_editor_tab_bar(c_editor_split* split, QWidget* parent) : QTabBar(parent), m_split(split) {}
 
@@ -281,7 +280,6 @@ constexpr int k_tab_close_size = 18;   ///< Size of the close button.
 
 QFont c_editor_tab_bar::tab_font(int index) const
 {
-    // The reference paints the title of the preview tab in italics.
     QFont result = font();
     result.setItalic(c_editor_split::is_preview(tabData(index).value<c_code_editor*>()));
     return result;
@@ -312,8 +310,6 @@ void c_editor_tab_bar::paint_tab_background(QPainter& painter, const QStyleOptio
     painter.setRenderHint(QPainter::Antialiasing);
     if (pal.islands)
     {
-        // The reference IslandsTabPainter: a rounded fill and 1 px border (Button.hoverArc) per state; a hovered
-        // selected tab without focus takes the hover fill and keeps the inactive border.
         QColor fill;
         QColor border;
         if (selected && active)
@@ -340,8 +336,6 @@ void c_editor_tab_bar::paint_tab_background(QPainter& painter, const QStyleOptio
     }
     else
     {
-        // The reference JBEditorTabPainter: the whole tab is filled (underlinedTabBackground when selected, the hover
-        // colour otherwise) and the selected tab gets the underline at its bottom edge.
         const QRect rect = option.rect;
         if (selected)
         {
@@ -368,8 +362,6 @@ void c_editor_tab_bar::draw_tab(QPainter& painter, QStyleOptionTab option, int i
     const QIcon icon = option.icon;
     const QString text = option.text;
     QColor color = option.palette.color(foregroundRole());
-    // The reference EditorTabLabel dims a tab that is neither selected nor hovered: the title is blended over the
-    // background (EditorTabs.unselectedBlend) and the icon drawn with EditorTabs.unselectedAlpha.
     const palette_t& pal = get_palette();
     const bool dimmed =
         !option.state.testFlag(QStyle::State_Selected) && !option.state.testFlag(QStyle::State_MouseOver);
@@ -384,7 +376,6 @@ void c_editor_tab_bar::draw_tab(QPainter& painter, QStyleOptionTab option, int i
     option.icon = QIcon();
     option.text.clear();
     style()->drawControl(QStyle::CE_TabBarTab, &option, &painter, this);
-    // The content box is the tab rectangle without the style sheet margins.
     const QRect box = option.rect.adjusted(0, k_tab_margin_top, -k_tab_margin_right, -k_tab_margin_bottom);
     paint_tab_background(painter, option, box);
     int x = box.left() + k_tab_inset;
@@ -403,8 +394,6 @@ void c_editor_tab_bar::draw_tab(QPainter& painter, QStyleOptionTab option, int i
 
 QPixmap c_editor_tab_bar::label_image(int index) const
 {
-    // The reference paints a fresh tab label of the dragged file: icon and title, not selected, no close button,
-    // on the opaque background of the drag window.
     const QRect tab = tabRect(index);
     const qreal dpr = devicePixelRatioF();
     QPixmap image(tab.size() * dpr);
@@ -433,21 +422,17 @@ void c_editor_tab_bar::mousePressEvent(QMouseEvent* event)
 void c_editor_tab_bar::mouseMoveEvent(QMouseEvent* event)
 {
     const QPoint pos = event->position().toPoint();
-    // Inside the strip QTabBar moves the tab live; leaving it vertically (or far sideways) drags the tab out,
-    // like the reference's drag-out threshold around the tabs.
     if (m_press_index < 0 || !(event->buttons() & Qt::LeftButton) || rect().adjusted(-24, -10, 24, 10).contains(pos))
     {
         QTabBar::mouseMoveEvent(event);
         return;
     }
-    // Let QTabBar finish its own move at the press position, which puts the tab back to where it started.
     QMouseEvent release(QEvent::MouseButtonRelease, QPointF(m_press_pos), QPointF(mapToGlobal(m_press_pos)),
                         Qt::LeftButton, Qt::NoButton, event->modifiers());
     QTabBar::mouseReleaseEvent(&release);
 
     const int index = m_press_index;
     m_press_index = -1;
-    // This widget may be removed from its split while the drag runs, so nothing may touch it afterwards.
     m_split->area()->start_tab_drag(m_split, index);
 }
 
@@ -461,8 +446,6 @@ void c_editor_tab_bar::paintEvent(QPaintEvent* event)
 {
     if (m_drop_index < 0 || count() == 0)
     {
-        // QTabBar lays the close button out from the style sheet box; place it at the reference's insets instead:
-        // 2 px after it and the 8 px tab inset before the tab's right border.
         for (int i = 0; i < count(); ++i)
         {
             if (QWidget* close = tabButton(i, RightSide))
@@ -479,7 +462,6 @@ void c_editor_tab_bar::paintEvent(QPaintEvent* event)
                 }
             }
         }
-        // Same order as QTabBar: the other tabs first, the current tab on top.
         QPainter painter(this);
         for (int i = 0; i < count(); ++i)
         {
@@ -504,15 +486,12 @@ void c_editor_tab_bar::paintEvent(QPaintEvent* event)
     const int x = m_drop_index < count() ? tabRect(m_drop_index).left() : tabRect(count() - 1).right() + 1;
     if (m_drop_width <= 0)
     {
-        // Line marker of a file drop, which has no tab to make room for.
         QTabBar::paintEvent(event);
         const QRect first = tabRect(0);
         QPainter painter(this);
         painter.fillRect(QRect(qMax(0, x - 2), first.top() + 2, 2, first.height() - 8), get_palette().accent);
         return;
     }
-    // The reference lays the drop placeholder tab out like a real tab, so the tabs after it move aside, and
-    // fills its bounds with DragAndDrop.areaBackground while the drop goes into the strip.
     QStylePainter painter(this);
     for (int i = 0; i < count(); ++i)
     {
@@ -530,7 +509,6 @@ void c_editor_tab_bar::paintEvent(QPaintEvent* event)
     }
 }
 
-// --- c_editor_split ---
 
 c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(parent), m_area(area)
 {
@@ -545,7 +523,6 @@ c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(p
     auto* row = new QHBoxLayout(m_tab_row);
     row->setContentsMargins(8, 4, 8, 0);
     m_tabs = new c_editor_tab_bar(this, m_tab_row);
-    // Double-clicking the preview tab keeps it open, like the reference.
     connect(m_tabs, &QTabBar::tabBarDoubleClicked, this, [this](int index) { set_preview(editor_at(index), false); });
     m_tabs->setDocumentMode(true);
     m_tabs->setExpanding(false);
@@ -557,7 +534,6 @@ c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(p
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
     m_tabs->setProperty("active", false);
     row->addWidget(m_tabs, 1);
-    // The reference TabListAction (AllIcons.Toolbar.Expand) appears before the tab actions while tabs are hidden.
     m_overflow = new c_flat_button(e_icon::none, {}, e_button_style::ghost, m_tab_row);
     m_overflow->set_svg(QStringLiteral("chevron_down"));
     m_overflow->setFixedSize(26, 26);
@@ -582,7 +558,6 @@ c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(p
             [this](int index)
             {
                 c_code_editor* editor = editor_at(index);
-                // addTab() emits currentChanged before the tab data is set; insert_editor() re-emits later.
                 if (index >= 0 && !editor)
                 {
                     return;
@@ -624,12 +599,10 @@ c_editor_split::c_editor_split(c_editor_area* area, QWidget* parent) : QWidget(p
 void c_editor_split::apply_palette()
 {
     const palette_t& pal = get_palette();
-    // EditorTabs.background of the reference is the editor background of the scheme.
-    m_tab_row->setAutoFillBackground(!pal.islands); // Islands draw the rounded island behind the row.
+    m_tab_row->setAutoFillBackground(!pal.islands);
     QPalette row_palette = m_tab_row->palette();
     row_palette.setColor(QPalette::Window, pal.editor_bg);
     m_tab_row->setPalette(row_palette);
-    // The tab states (selected, focused, hovered) are painted by c_editor_tab_bar::paint_tab_background().
     m_tabs->setStyleSheet(QStringLiteral(R"(
         QTabBar { background: transparent; }
         QTabBar::tab { background: transparent; color: %1; padding: 0px 10px 0px 0px; margin: 2px 2px 6px 0px;
@@ -713,8 +686,6 @@ void c_editor_split::insert_editor(c_code_editor* editor, int index)
     index = m_tabs->insertTab(index < 0 ? m_tabs->count() : index, info.fileName());
     if (editor_options_t::current().tab_show_icon)
     {
-        // The tab bar paints the icon itself at the reference's insets (draw_tab).
-        // Pages of c_editor_area::open_page() name their icon in the "tab_svg" property.
         const QString svg = editor->property("tab_svg").toString();
         m_tabs->setTabIcon(index,
                            svg.isEmpty() ? c_icon_painter::file_icon(info.fileName()) : c_icon_painter::svg_icon(svg));
@@ -738,7 +709,6 @@ void c_editor_split::take_editor(c_code_editor* editor)
     }
     editor->removeEventFilter(this);
     editor->viewport()->removeEventFilter(this);
-    // Remove the page first so the currentChanged emitted by removeTab() never shows the taken editor.
     m_stack->removeWidget(editor);
     m_tabs->removeTab(index);
     if (m_tabs->count() == 0)
@@ -760,7 +730,6 @@ void c_editor_split::update_tab_title(c_code_editor* editor)
     const QFileInfo info(editor->file_path());
     const QString name =
         o.tab_show_extension || info.completeBaseName().isEmpty() ? info.fileName() : info.completeBaseName();
-    // Settings › Editor › Editor Tabs › Mark modified.
     m_tabs->setTabText(index, o.tab_mark_modified && editor->document()->isModified() ? QLatin1Char('*') + name : name);
 }
 
@@ -772,8 +741,6 @@ void c_editor_split::update_tab_button(c_code_editor* editor)
         return;
     }
     const bool pinned = is_pinned(editor);
-    // The reference tab actions are InplaceButtons: closeSmall turns into closeSmallHovered under the mouse, and a
-    // pinned tab shows AllIcons.Actions.PinTab, which unpins it.
     QAbstractButton* button = nullptr;
     if (pinned)
     {
@@ -812,7 +779,6 @@ void c_editor_split::set_pinned(c_code_editor* editor, bool pinned)
     {
         return;
     }
-    // The reference makes a pinned preview tab permanent and moves pinned tabs behind the other pinned ones.
     set_preview(editor, false);
     int target = 0;
     while (target < m_tabs->count() && is_pinned(editor_at(target)))
@@ -834,7 +800,6 @@ void c_editor_split::set_preview(c_code_editor* editor, bool preview)
     editor->setProperty("tab_preview", preview);
     if (preview)
     {
-        // Editing the file makes the preview tab permanent, like the reference.
         connect(editor->document(), &QTextDocument::modificationChanged, editor,
                 [this, editor](bool modified)
                 {
@@ -876,8 +841,6 @@ e_drop_zone c_editor_split::zone_at(const QPoint& pos) const
     {
         return e_drop_zone::tabs;
     }
-    // The reference splits the editor into four trapezoids along the edges, each reaching 20 % into the editor,
-    // and a centre rectangle; the right, left, bottom and top shapes are tested in that order.
     const QRectF body(rect());
     const double w = body.width();
     const double h = body.height();
@@ -930,7 +893,6 @@ void c_editor_split::show_drop_feedback(e_drop_zone zone, const QPoint& pos)
     default:
         break;
     }
-    // The highlight is clipped by the rounded corners of the editor island, a floating editor window is square.
     QRect corner_area = r;
     qreal radius = 0;
     if (window() == m_area->window())
@@ -947,14 +909,11 @@ void c_editor_split::show_drop_feedback(e_drop_zone zone, const QPoint& pos)
     }
     else if (!drag.active)
     {
-        // Files dropped from elsewhere get a line marker in the strip.
         m_tabs->set_drop_indicator(zone == e_drop_zone::tabs ? m_tabs->insertion_index(m_tabs->mapFrom(this, pos))
                                                              : -1);
     }
     else
     {
-        // A dragged tab gets an empty slot of its width: at the drop position while over the strip, and unfilled at
-        // the end of the strip while over the editor of another split. No slot is opened next to the tab itself.
         const int source = drag.source == this ? index_of(drag.editor) : -1;
         const int index = zone == e_drop_zone::tabs ? m_tabs->insertion_index(m_tabs->mapFrom(this, pos))
                           : source < 0              ? count()
@@ -980,7 +939,7 @@ void c_editor_split::dragMoveEvent(QDragMoveEvent* event)
     handle_drag(event, event->position().toPoint());
 }
 
-void c_editor_split::dragLeaveEvent(QDragLeaveEvent* /*event*/)
+void c_editor_split::dragLeaveEvent(QDragLeaveEvent* )
 {
     show_drop_feedback(e_drop_zone::none, {});
 }
@@ -1056,14 +1015,12 @@ bool c_editor_split::handle_drag(QDropEvent* event, const QPoint& pos)
     {
         return false;
     }
-    // Ctrl keeps the tab open in its split, like the reference's copy drop.
     const bool copy = event->modifiers().testFlag(Qt::ControlModifier);
     const e_drop_zone zone = m_area->drop_zone(this, pos, mime, copy);
     const bool is_drop = event->type() == QEvent::Drop;
     show_drop_feedback(is_drop ? e_drop_zone::none : zone, pos);
     if (zone == e_drop_zone::none)
     {
-        // A drag enter must be accepted to receive the move events that may reach a valid zone.
         if (event->type() == QEvent::DragEnter)
         {
             event->acceptProposedAction();
@@ -1100,19 +1057,20 @@ void c_editor_split::show_tab_menu(const QPoint& pos)
     QAction* others = menu.addAction(tr("Close Other Tabs"));
     QAction* all = menu.addAction(tr("Close All Tabs"));
     bool any_pinned = false;
+    bool any_unpinned = false;
     for (int i = 0; i < m_tabs->count(); ++i)
     {
-        any_pinned = any_pinned || is_pinned(editor_at(i));
+        const bool pinned = is_pinned(editor_at(i));
+        any_pinned = any_pinned || pinned;
+        any_unpinned = any_unpinned || !pinned;
     }
-    // The reference offers "Close All but Pinned" only while a tab is pinned.
-    QAction* all_but_pinned = any_pinned ? menu.addAction(tr("Close All but Pinned")) : nullptr;
+    QAction* all_but_pinned = any_pinned && any_unpinned ? menu.addAction(tr("Close All but Pinned")) : nullptr;
     menu.addSeparator();
     QAction* pin = menu.addAction(is_pinned(editor) ? tr("Unpin Tab") : tr("Pin Tab"));
     pin->setEnabled(editor);
     menu.addSeparator();
     QAction* copy_path = menu.addAction(tr("Copy Path"));
     menu.addSeparator();
-    // The reference's tab menu split actions: "Split" keeps the tab, "Split and Move" moves it.
     QAction* split_right = menu.addAction(tr("Split Right"));
     QAction* split_down = menu.addAction(tr("Split Down"));
     QAction* move_right = menu.addAction(tr("Split and Move Right"));
@@ -1141,8 +1099,6 @@ void c_editor_split::show_tab_menu(const QPoint& pos)
     }
     else if (chosen == all || chosen == others || (all_but_pinned && chosen == all_but_pinned))
     {
-        // Closing the last tab may remove this split, so the loop works on a copy of the editor list. Close Other
-        // Tabs and Close All but Pinned keep the pinned tabs, like the reference.
         QList<c_code_editor*> victims;
         for (int i = m_tabs->count() - 1; i >= 0; --i)
         {
@@ -1174,7 +1130,6 @@ void c_editor_split::show_tab_menu(const QPoint& pos)
     }
 }
 
-// --- c_editor_window ---
 
 c_editor_window::c_editor_window(c_editor_area* area) : QWidget(area, Qt::Window), m_area(area)
 {

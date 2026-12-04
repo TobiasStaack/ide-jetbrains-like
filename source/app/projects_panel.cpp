@@ -97,7 +97,7 @@ public:
      * @param index  Unused.
      * @return Size hint.
      */
-    QSize sizeHint(const QStyleOptionViewItem& /*option*/, const QModelIndex& /*index*/) const override
+    QSize sizeHint(const QStyleOptionViewItem& , const QModelIndex& ) const override
     {
         return { 200, 52 };
     }
@@ -112,7 +112,6 @@ c_projects_panel::c_projects_panel(QWidget* parent) : QWidget(parent)
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    // Header: title with chevron, kebab menu, minimise.
     auto* header = new QHBoxLayout();
     header->setContentsMargins(4, 4, 8, 4);
     auto* title = new c_flat_button(e_icon::none, QStringLiteral("Projects and Files"), e_button_style::ghost, this);
@@ -131,7 +130,6 @@ c_projects_panel::c_projects_panel(QWidget* parent) : QWidget(parent)
     header->addWidget(hide);
     root->addLayout(header);
 
-    // Action buttons.
     auto* actions = new QVBoxLayout();
     actions->setContentsMargins(20, 8, 20, 26);
     actions->setSpacing(8);
@@ -150,7 +148,6 @@ c_projects_panel::c_projects_panel(QWidget* parent) : QWidget(parent)
             [this, create]() { emit new_requested(create->mapToGlobal(QPoint(0, create->height() + 4))); });
     connect(clone, &QAbstractButton::clicked, this, &c_projects_panel::clone_requested);
 
-    // Search row (icon is painted in paintEvent, the edit is offset).
     auto* search_row = new QHBoxLayout();
     search_row->setContentsMargins(44, 0, 20, 0);
     m_search = new QLineEdit(this);
@@ -169,7 +166,6 @@ c_projects_panel::c_projects_panel(QWidget* parent) : QWidget(parent)
     root->addLayout(search_row);
     connect(m_search, &QLineEdit::textChanged, this, &c_projects_panel::filter);
 
-    // Recent projects.
     m_recent = new QListWidget(this);
     m_recent->setItemDelegate(new c_recent_delegate(m_recent));
     m_recent->setFrameShape(QFrame::NoFrame);
@@ -198,7 +194,6 @@ c_projects_panel::c_projects_panel(QWidget* parent) : QWidget(parent)
                 }
             });
 
-    // Pre-compute separator positions from the fixed row heights.
     m_separator_top = k_header_height + 8 + 3 * 34 + 2 * 8 + 26;
     m_separator_bottom = m_separator_top + k_search_height;
 }
@@ -226,7 +221,7 @@ void c_projects_panel::filter()
     update();
 }
 
-void c_projects_panel::paintEvent(QPaintEvent* /*event*/)
+void c_projects_panel::paintEvent(QPaintEvent* )
 {
     const palette_t& pal = get_palette();
     QPainter painter(this);

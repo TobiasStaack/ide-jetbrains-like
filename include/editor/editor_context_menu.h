@@ -34,6 +34,7 @@ struct editor_menu_context_t
     QString github_url;         ///< "https://github.com/owner/repo" when the repository has a GitHub remote.
     bool has_selection = false; ///< The editor has a non-empty selection.
     bool runnable = false;      ///< The file defines an entry point the run action can start.
+    bool rich_copy = true;      ///< Copy puts rich text on the clipboard ("Copy as Rich Text" is then hidden).
 };
 
 /**

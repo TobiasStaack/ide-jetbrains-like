@@ -37,7 +37,6 @@ editor_options_t editor_options_t::load()
         return s.value(QLatin1String(key), QVariant::fromValue(fallback)).template value<T>();
     };
     o.font_family = get("font_family", o.font_family);
-    // Older builds stored the size in "editor/font_size".
     o.font_size =
         s.value(QStringLiteral("font_size"), QSettings().value(QStringLiteral("editor/font_size"), o.font_size))
             .toDouble();
@@ -113,7 +112,6 @@ void editor_options_t::save() const
     s.setValue(QStringLiteral("tab_width"), tab_width);
     s.setValue(QStringLiteral("clang_format"), clang_format);
     s.endGroup();
-    // Keep the legacy keys in sync (ide_settings_t reads them).
     s.setValue(QStringLiteral("editor/font_size"), qRound(font_size));
     s.setValue(QStringLiteral("editor/line_numbers"), line_numbers);
     cache() = *this;
@@ -173,7 +171,6 @@ bool editor_options_t::soft_wraps(const QString& file_name) const
 QString editor_options_t::clean_on_save(const QString& text, int caret_line) const
 {
     QStringList lines = text.split(QLatin1Char('\n'));
-    // "Modified lines" needs VCS knowledge; like "All" for files we cannot diff cheaply.
     if (strip_trailing_enabled && strip_trailing != QLatin1String("None"))
     {
         static const QRegularExpression trailing(QStringLiteral("[ \t]+$"));
@@ -219,9 +216,6 @@ QString editor_options_t::clang_format_yaml() const
     return y;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// File templates
-// ---------------------------------------------------------------------------------------------------------------
 
 namespace file_templates
 {
@@ -281,7 +275,6 @@ const builtin_t* find(const QString& name)
 
 QString strip_ext(QString name)
 {
-    // #parse("C File Header.h") refers to the include by name + extension.
     if (!find(name))
     {
         const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
@@ -313,7 +306,6 @@ QString substitute(const QString& line, const QMap<QString, QString>& vars)
 
 QString render_impl(const QString& text, const QMap<QString, QString>& vars, int depth)
 {
-    // Protect #[[ … ]]# literals first.
     QStringList literals;
     QString src = text;
     static const QRegularExpression literal(QStringLiteral(R"(#\[\[(.*?)\]\]#)"),
@@ -328,7 +320,7 @@ QString render_impl(const QString& text, const QMap<QString, QString>& vars, int
         QStringLiteral(R"(^\s*#if\s*\(\s*\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\s*\)\s*$)"));
     static const QRegularExpression parse_re(QStringLiteral(R"re(^\s*#parse\s*\(\s*"([^"]+)"\s*\)\s*$)re"));
     QString out;
-    std::vector<std::pair<bool, bool>> stack; // (active, branch taken)
+    std::vector<std::pair<bool, bool>> stack;
     auto active = [&stack]()
     {
         for (const auto& s : stack)
@@ -467,7 +459,6 @@ QString render_text(const QString& text, const QMap<QString, QString>& variables
         vars.insert(QStringLiteral("HEADER_COMMENTS"), QStringLiteral("true"));
     }
     QString out = render_impl(text, vars, 0);
-    // Velocity leaves blank lines where directives were; collapse runs of 3+ newlines like the reference' output.
     static const QRegularExpression blank(QStringLiteral("\n{3,}"));
     out.replace(blank, QStringLiteral("\n\n"));
     while (out.startsWith(QLatin1Char('\n')))

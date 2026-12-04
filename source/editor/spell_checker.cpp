@@ -78,7 +78,7 @@ protected:
      * @brief Paints a wave under every visible typo.
      * @param event Paint event.
      */
-    void paintEvent(QPaintEvent* /*event*/) override
+    void paintEvent(QPaintEvent* ) override
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
@@ -95,7 +95,6 @@ protected:
             {
                 continue;
             }
-            // The reference EffectType.WAVE_UNDERSCORE: a 2 px high zigzag with a 4 px period.
             QPainterPath wave;
             const double y = a.bottom() - 1.5;
             wave.moveTo(a.left(), y);
@@ -129,7 +128,6 @@ QString c_spell_checker::dictionary()
     {
         return found;
     }
-    // hunspell's own search path first, then dictionaries of installed flatpak runtimes.
     QStringList roots = { QDir::homePath() + QStringLiteral("/.local/share/hunspell"),
                           QStringLiteral("/usr/local/share/hunspell"), QStringLiteral("/usr/share/hunspell"),
                           QStringLiteral("/usr/share/myspell"), QStringLiteral("/usr/share/myspell/dicts") };
@@ -144,7 +142,6 @@ QString c_spell_checker::dictionary()
             }
         }
     }
-    // Flatpak runtimes: <root>/<runtime>/<arch>/<branch>/active/files/share/hunspell.
     for (const QString& base : { QStringLiteral("/var/lib/flatpak/runtime"),
                                  QDir::homePath() + QStringLiteral("/.local/share/flatpak/runtime") })
     {
@@ -216,7 +213,6 @@ QStringList c_spell_checker::suggestions(const QString& word)
     process.write(word.toUtf8() + '\n');
     process.closeWriteChannel();
     process.waitForFinished(5000);
-    // "& word count offset: s1, s2, ..." (ispell pipe format).
     for (const QString& line : QString::fromUtf8(process.readAllStandardOutput()).split(QLatin1Char('\n')))
     {
         if (line.startsWith(QLatin1Char('&')))
@@ -269,7 +265,6 @@ c_spell_checker::c_spell_checker(QPlainTextEdit* editor) : QObject(editor), m_ed
     m_timer->setInterval(800);
     connect(m_timer, &QTimer::timeout, this, &c_spell_checker::check_now);
     connect(editor->document(), &QTextDocument::contentsChanged, m_timer, qOverload<>(&QTimer::start));
-    // Positions shift with edits until the next check runs.
     connect(editor->document(), &QTextDocument::contentsChange, this,
             [this](int position, int removed, int added)
             {
@@ -293,7 +288,6 @@ c_spell_checker::c_spell_checker(QPlainTextEdit* editor) : QObject(editor), m_ed
 
 QVector<typo_t> c_spell_checker::collect_words() const
 {
-    // Comments and string literals, like the reference's default "Process comments / literals" spellchecking.
     static const QRegularExpression c_regions(
         QStringLiteral(R"(//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n]){2,}')"));
     static const QRegularExpression c_hash_comment(
@@ -308,7 +302,6 @@ QVector<typo_t> c_spell_checker::collect_words() const
         while (it.hasNext())
         {
             const QRegularExpressionMatch word = it.next();
-            // Skip words glued to digits, underscores or URL/path characters (identifiers, paths, hex numbers).
             const int s = static_cast<int>(word.capturedStart());
             const int e = static_cast<int>(word.capturedEnd());
             const auto glued = [&region](int i)
@@ -349,7 +342,6 @@ QVector<typo_t> c_spell_checker::collect_words() const
     while (it.hasNext())
     {
         const QRegularExpressionMatch region = it.next();
-        // '#' comments only count in languages that use them; C-like files keep '#' for the preprocessor.
         if (text.contains(QLatin1String("#include")) || text.contains(QLatin1String("#define")))
         {
             break;
@@ -409,7 +401,6 @@ bool c_spell_checker::show_quick_fix()
     }
     const typo_t target = *typo;
     std::vector<list_popup_item_t> items;
-    // The reference Typo quick fixes: "Change to..." expands to the suggestions, then "Save 'x' to dictionary".
     for (const QString& suggestion : suggestions(target.word).mid(0, 8))
     {
         list_popup_item_t item;

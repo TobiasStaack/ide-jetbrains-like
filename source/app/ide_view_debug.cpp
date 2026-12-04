@@ -47,7 +47,6 @@ void c_ide_view::build_debug_window()
             [this](const QString& path, int line, int column) { open_file(path, line, column); });
     connect(m_debug_view, &c_debug_view::session_started, this, [this]() { activate_tool(e_tool_window::debug); });
 
-    // Follow the execution point like the reference does when a session suspends or a frame is selected.
     auto last = std::make_shared<QPair<QString, int>>();
     connect(c_debug_service::instance(), &c_debug_service::execution_point_changed, this,
             [this, last]()

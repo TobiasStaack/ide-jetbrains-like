@@ -269,7 +269,6 @@ QString statement_at(const QString& text, int pos, int* offset = nullptr)
     int end = text.size();
     for (int e : statement_ends(text))
     {
-        // A caret right after a semicolon still belongs to the statement it ends (the reference behaviour).
         if (e < pos - 1)
         {
             start = e + 1;
@@ -283,7 +282,6 @@ QString statement_at(const QString& text, int pos, int* offset = nullptr)
     const QString statement = text.mid(start, end - start);
     if (clean_statement(statement).isEmpty() && start > 0)
     {
-        // Caret on an empty line after the last statement: run the previous one.
         return statement_at(text, start - 1, offset);
     }
     if (offset)
@@ -379,12 +377,9 @@ void c_database_tools::set_project(const QString& root)
     refresh_changes();
 }
 
-// --- Explorer ---
 
 void c_database_tools::build_explorer()
 {
-    // The reference DatabaseViewToolbar: New, Data Source Properties | Refresh, Deactivate | Jump to Query Console,
-    // Edit Data, Go to DDL, Compare Schema Structure | View Options.
     m_explorer_window = new c_tool_window(tr("Database"), false, m_parent);
     c_flat_button* add = m_explorer_window->add_action(e_icon::plus, tr("New"), QStringLiteral("Alt+Insert"));
     c_flat_button* properties =
@@ -402,14 +397,13 @@ void c_database_tools::build_explorer()
     c_flat_button* ddl = m_explorer_window->add_action(e_icon::edit, tr("Go to DDL"), QStringLiteral("Ctrl+B"));
     c_flat_button* diff =
         m_explorer_window->add_action(e_icon::diff, tr("Compare Schema Structure"), QStringLiteral("Ctrl+D"));
-    m_explorer_window->set_action_available(diff, false); // TODO: schema diff is not implemented.
+    m_explorer_window->set_action_available(diff, false);
     c_flat_button* view_options = m_explorer_window->add_action(e_icon::none, tr("View Options"));
     view_options->set_svg(QStringLiteral("show"));
     m_actions = { properties, refresh, deactivate, console, data, ddl };
 
     m_explorer_pages = new QStackedWidget(m_explorer_window);
 
-    // Empty state: the reference DatabaseView promotion "No data sources" / "Create data source…".
     auto* empty = new QWidget(m_explorer_pages);
     auto* empty_layout = new QVBoxLayout(empty);
     empty_layout->addStretch();
@@ -533,7 +527,6 @@ void c_database_tools::build_explorer()
                 menu.exec(view_options->mapToGlobal(QPoint(0, view_options->height())));
             });
 
-    // Keyboard shortcuts of the header actions while the tree has focus.
     const auto shortcut = [this](const QString& keys, QAbstractButton* button)
     {
         auto* s = new QShortcut(QKeySequence(keys), m_tree, nullptr, nullptr, Qt::WidgetShortcut);
@@ -551,7 +544,6 @@ void c_database_tools::build_explorer()
 
 void c_database_tools::fill_new_menu(QMenu* menu)
 {
-    // The reference "New" popup: Data Source › products, Query Console.
     QMenu* sources = menu->addMenu(c_icon_painter::svg_icon(QStringLiteral("db_dbms")), tr("Data Source"));
     for (const QString& kind : c_data_source_store::available_kinds())
     {
@@ -576,7 +568,6 @@ void c_database_tools::fill_new_menu(QMenu* menu)
 
 void c_database_tools::add_explorer_options(QMenu* menu)
 {
-    // The reference DatabaseViewOptions: Filter, then the view options.
     QMenu* filter = menu->addMenu(c_icon_painter::svg_icon(QStringLiteral("filter")), tr("Filter"));
     for (const auto& [kind, title] : filter_kinds())
     {
@@ -828,7 +819,7 @@ void c_database_tools::load_children(QTreeWidgetItem* item)
             {
                 if (row.value(1) == QLatin1String("SEQUENCE"))
                 {
-                    sequence(row.value(0), {}); // MariaDB lists its sequences as tables.
+                    sequence(row.value(0), {});
                     continue;
                 }
                 object(row.value(0), row.value(1).contains(QLatin1String("VIEW")));
@@ -908,7 +899,6 @@ void c_database_tools::load_children(QTreeWidgetItem* item)
     }
     else if (kind == QLatin1String("table") || kind == QLatin1String("view"))
     {
-        // Columns with their types; the primary-key columns get the gold key icon.
         QSet<QString> key_columns;
         const QSqlIndex primary = db.primaryIndex(hidden_qualified);
         for (int i = 0; i < primary.count(); ++i)
@@ -1068,7 +1058,6 @@ void c_database_tools::load_children(QTreeWidgetItem* item)
         }
         if (!m_hidden_kinds.contains(QStringLiteral("trigger")))
         {
-            // Triggers with their timing and events ("after insert").
             QList<QStringList> triggers;
             if (sqlite)
             {
@@ -1128,12 +1117,12 @@ void c_database_tools::update_actions()
         const QString name = c_data_source_store::connection_name(*s);
         connected = QSqlDatabase::contains(name) && QSqlDatabase::database(name, false).isOpen();
     }
-    m_actions[0]->setEnabled(true);                 // Properties.
-    m_actions[1]->setEnabled(!m_sources.isEmpty()); // Refresh.
-    m_actions[2]->setEnabled(connected);            // Deactivate.
-    m_actions[3]->setEnabled(source);               // Console.
-    m_actions[4]->setEnabled(object);               // Edit Data.
-    m_actions[5]->setEnabled(object || kind == QLatin1String("routine") || kind == QLatin1String("trigger")); // DDL.
+    m_actions[0]->setEnabled(true);
+    m_actions[1]->setEnabled(!m_sources.isEmpty());
+    m_actions[2]->setEnabled(connected);
+    m_actions[3]->setEnabled(source);
+    m_actions[4]->setEnabled(object);
+    m_actions[5]->setEnabled(object || kind == QLatin1String("routine") || kind == QLatin1String("trigger"));
 }
 
 void c_database_tools::show_context_menu(const QPoint& pos)
@@ -1235,7 +1224,6 @@ void c_database_tools::edit_sources(const QString& selected, const QString& add_
         {
             m_session_passwords.insert(s.id, passwords.value(s.id));
         }
-        // "Save password" off forgets any stored password; on stores the newly typed one.
         if (!s.save_password)
         {
             c_data_source_store::set_password(m_root, s.id, {});
@@ -1250,7 +1238,6 @@ void c_database_tools::edit_sources(const QString& selected, const QString& add_
     emit activate_requested(e_window::explorer);
 }
 
-// --- Consoles ---
 
 QStringList c_database_tools::consoles_of(const data_source_t& s) const
 {
@@ -1271,7 +1258,6 @@ void c_database_tools::jump_to_console(const data_source_t& s, QWidget* anchor)
         open_console(s);
         return;
     }
-    // The reference "Jump to Query Console…" popup: the data source's consoles, then a new one.
     QMenu menu(anchor);
     const data_source_t copy = s;
     for (const QString& path : consoles)
@@ -1292,8 +1278,6 @@ void c_database_tools::open_console(const data_source_t& s, QString path)
     {
         return;
     }
-    // The reference keeps consoles as scratch files "console", "console_1", …; here they live in the project's
-    // .tside/consoles/<data source id> folder, so attach_editor() recognises them however they are opened.
     if (path.isEmpty())
     {
         const QString dir = QDir(m_root).filePath(QStringLiteral(".tside/consoles/") + s.id);
@@ -1382,7 +1366,6 @@ void c_database_tools::execute_console(c_code_editor* editor)
                       QFileInfo(editor->file_path()).completeBaseName());
         return;
     }
-    // The reference "Ask what to execute": subqueries around the caret, the statement, and the whole script.
     const QString text = editor->toPlainText();
     int offset = 0;
     const QString raw = statement_at(text, cursor.position(), &offset);
@@ -1471,7 +1454,6 @@ bool c_database_tools::run_statement(const data_source_t& source, QString sql, c
     else
     {
         log(tr("%n row(s) affected in %1 ms", nullptr, qMax(0, query.numRowsAffected())).arg(timer.elapsed()));
-        // DDL may have changed the tree.
         static const QRegularExpression ddl(QStringLiteral(R"(^\s*(create|drop|alter)\b)"),
                                             QRegularExpression::CaseInsensitiveOption);
         if (ddl.match(sql).hasMatch())
@@ -1485,7 +1467,6 @@ bool c_database_tools::run_statement(const data_source_t& source, QString sql, c
     return ok;
 }
 
-// --- Data editor and DDL ---
 
 void c_database_tools::edit_data(QTreeWidgetItem* item)
 {
@@ -1505,13 +1486,11 @@ void c_database_tools::edit_data(QTreeWidgetItem* item)
     }
     const QString schema = item->data(0, role_schema).toString();
     const QString name = item->data(0, role_name).toString();
-    // Reuse an open editor of the same table.
     const bool read_only = s->read_only || kind == QLatin1String("view");
     const QString connection = c_data_source_store::connection_name(*s);
     const QString table_schema = s->kind == QLatin1String("sqlite") ? QString() : schema;
     const QString id = s->id;
     QString error;
-    // The reference opens table data in an editor tab; the pseudo path keeps one tab per table.
     const auto create = [&]() -> QWidget*
     {
         auto* page = new c_db_result_page();
@@ -1627,7 +1606,6 @@ void c_database_tools::go_to_ddl(QTreeWidgetItem* item)
     }
     if (ddl.isEmpty())
     {
-        // Generic CREATE TABLE built from the record, for drivers without a DDL source.
         const QSqlRecord record = db.record(schema.isEmpty() ? name : schema + QLatin1Char('.') + name);
         QStringList columns;
         for (int i = 0; i < record.count(); ++i)
@@ -1655,7 +1633,6 @@ void c_database_tools::go_to_ddl(QTreeWidgetItem* item)
     }
 }
 
-// --- Output ---
 
 void c_database_tools::build_output()
 {
@@ -1748,11 +1725,9 @@ void c_database_tools::log(const QString& text, bool error)
     m_log->ensureCursorVisible();
 }
 
-// --- Changes ---
 
 void c_database_tools::build_changes()
 {
-    // The reference Database Changes header: Submit (Ctrl+K) and Roll back (Ctrl+Alt+Z).
     m_changes_window = new c_tool_window(tr("Database Changes"), false, m_parent);
     m_submit = m_changes_window->add_action(e_icon::none, tr("Submit"), QStringLiteral("Ctrl+K"),
                                             tr("Submit changes to database"));
@@ -1774,7 +1749,6 @@ void c_database_tools::build_changes()
     m_changes_pages->addWidget(m_changes);
     m_changes_window->set_content(m_changes_pages);
 
-    // Pages whose changes the selected items cover (all pages when nothing is selected).
     const auto selected_pages = [this]()
     {
         QList<c_db_result_page*> pages;

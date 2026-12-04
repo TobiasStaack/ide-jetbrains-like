@@ -82,7 +82,6 @@ c_find_in_files::c_find_in_files(QWidget* parent) : QFrame(parent, Qt::Popup | Q
     root->setContentsMargins(10, 8, 10, 10);
     root->setSpacing(6);
 
-    // Header: title, scope tabs, file mask.
     auto* header = new QHBoxLayout();
     m_title = new QLabel(tr("Find in Files"), this);
     QFont bold = m_title->font();
@@ -117,7 +116,6 @@ c_find_in_files::c_find_in_files(QWidget* parent) : QFrame(parent, Qt::Popup | Q
     m_directory->hide();
     root->addWidget(m_directory);
 
-    // Search field with the match case / words / regex toggles at its right end.
     auto* query_row = new QHBoxLayout();
     m_query = new QLineEdit(this);
     m_query->setMinimumHeight(30);
@@ -140,7 +138,6 @@ c_find_in_files::c_find_in_files(QWidget* parent) : QFrame(parent, Qt::Popup | Q
     replace_row->addWidget(m_replace, 1);
     root->addWidget(m_replace_row);
 
-    // Results above the preview, like the reference splitter.
     auto* splitter = new QSplitter(Qt::Vertical, this);
     m_results = new QTreeWidget(splitter);
     m_results->setRootIsDecorated(false);
@@ -318,7 +315,6 @@ QStringList c_find_in_files::candidate_files() const
     {
         return files;
     }
-    // The reference file mask: comma separated wildcards, "!" excludes.
     QList<QRegularExpression> include;
     QList<QRegularExpression> exclude;
     for (QString part : m_mask->text().split(QLatin1Char(','), Qt::SkipEmptyParts))
@@ -359,7 +355,7 @@ QString c_find_in_files::read(const QString& path) const
     const QByteArray data = file.readAll();
     if (data.left(8000).contains('\0'))
     {
-        return QString(); // Binary file.
+        return QString();
     }
     return QString::fromUtf8(data);
 }
@@ -420,7 +416,6 @@ int c_find_in_files::replace_all()
         done << hit.path;
         QString text = read(hit.path);
         const int before = static_cast<int>(text.count(re));
-        // With Regex on, "$1" in the replacement refers to groups like the reference; otherwise it is literal.
         if (m_regex->isChecked())
         {
             QString replacement = m_replace->text();
@@ -469,7 +464,6 @@ void c_find_in_files::update_results()
         item->setData(0, Qt::UserRole, i);
         item->setForeground(1, get_palette().text_muted);
     }
-    // "N matches in M files" (the reference shows "1000+" when the limit was hit).
     m_count->setText(m_query->text().isEmpty() ? QString()
                                                : tr("%1%2 matches in %3 files")
                                                      .arg(m_hits.size())
@@ -501,7 +495,6 @@ void c_find_in_files::update_preview()
         m_preview->setProperty("path", hit.path);
     }
     m_preview_path->setText(QDir(m_root).relativeFilePath(hit.path));
-    // Highlight every match of the file and centre the current one.
     const QRegularExpression re = pattern();
     QList<QTextEdit::ExtraSelection> selections;
     QTextCharFormat format;

@@ -27,7 +27,6 @@ c_file_transfer_dialog::c_file_transfer_dialog(e_file_transfer kind, const QStri
     setWindowTitle(move ? tr("Move") : tr("Copy"));
     setMinimumWidth(480);
 
-    // The headline names the single entry like the reference ("Move file main.cpp").
     QString headline;
     if (sources.size() == 1)
     {
@@ -42,7 +41,6 @@ c_file_transfer_dialog::c_file_transfer_dialog(e_file_transfer kind, const QStri
     }
 
     auto* layout = new QVBoxLayout(this);
-    // The reference DialogWrapper content insets; the style default left the buttons touching the bottom edge.
     layout->setContentsMargins(16, 12, 16, 16);
     layout->setSpacing(10);
     auto* label = new QLabel(headline, this);
@@ -86,7 +84,6 @@ c_file_transfer_dialog::c_file_transfer_dialog(e_file_transfer kind, const QStri
 
     if (m_name)
     {
-        // The reference preselects the base name so typing replaces it but keeps the extension.
         const QString base = QFileInfo(sources.first()).completeBaseName();
         m_name->setFocus();
         m_name->setSelection(0, base.isEmpty() ? m_name->text().size() : base.size());

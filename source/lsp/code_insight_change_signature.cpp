@@ -184,7 +184,6 @@ QString format_parameters(const std::vector<parameter_t>& parameters, bool defau
         {
             text += QLatin1Char(' ') + p.name;
         }
-        // New parameters use the default value column for the call sites only (the reference behaviour).
         if (defaults && p.original >= 0 && !p.default_value.isEmpty())
         {
             text += QStringLiteral(" = ") + p.default_value;
@@ -246,7 +245,6 @@ void c_code_insight::change_signature(signature_fn then)
                                  true);
                         return;
                     }
-                    // Parse the signature from the first declaration.
                     const location_t& first = targets->front();
                     const QString text = file_text(m_editors, first.path);
                     const int at = offset_of(text, first.line, first.column);
@@ -414,7 +412,6 @@ void c_code_insight::change_signature_dialog(const QString& name, const QString&
     connect(down, &QPushButton::clicked, &dialog, [=]() { move(1); });
     if (qEnvironmentVariableIsSet("TS_IDE_CHANGE_SIGNATURE_TEST"))
     {
-        // Test hook: swap the parameters, add one and grab the dialog.
         add->click();
         table->setCurrentCell(0, 0);
         move(1);
@@ -437,7 +434,6 @@ void c_code_insight::apply_signature(const QString& name, const QString& return_
                                      const std::vector<location_t>& declarations, const std::vector<location_t>& usages,
                                      const QHash<QString, QJsonArray>& extra)
 {
-    // Rewrite declarations (with default values only when there is a separate definition) and call sites.
     QHash<QString, QJsonArray> changes = extra;
     const bool separate = declarations.size() > 1;
     auto edit = [&changes](const QString& path, const QString& text, int from, int to, const QString& replacement)
@@ -502,7 +498,6 @@ void c_code_insight::apply_signature(const QString& name, const QString& return_
                         ? args.at(p.original)
                         : (p.default_value.isEmpty() ? p.name : p.default_value));
         }
-        // Trailing arguments that equal the default value can stay implicit; new ones are written out.
         edit(loc.path, text, open + 1, close, out.join(QStringLiteral(", ")));
     }
     QJsonObject map;

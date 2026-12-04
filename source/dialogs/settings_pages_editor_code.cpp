@@ -286,7 +286,6 @@ QWidget* c_editor_settings_pages::color_scheme_row()
     auto* h = new QHBoxLayout(row_widget);
     h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(8);
-    // TODO: only "Islands Dark (Theme default)" is visible in the captures; the others are our bundled schemes.
     auto* scheme = ed::combo({ tr("Islands Dark  Theme default"), QStringLiteral("Classic Light"),
                                QStringLiteral("Darcula"), QStringLiteral("High contrast"), QStringLiteral("Light") },
                              {});
@@ -344,7 +343,7 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
     {
         if (raw == QLatin1String("..."))
         {
-            continue; // TODO: the list continues beyond the captured viewport.
+            continue;
         }
         QString entry = raw;
         QString key;
@@ -375,7 +374,6 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
         auto* item = new QTreeWidgetItem(tree, { entry });
         item->setData(0, Qt::UserRole, key);
     }
-    // Tree entries are drawn in their own scheme colour, like the reference.
     auto colour_tree = [tree]()
     {
         const preview::scheme_t& s = c_preview_hub::instance().scheme();
@@ -421,7 +419,6 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
     auto* effects = new QCheckBox(tr("Effects"));
     auto* effect_value = new QLineEdit();
     effect_value->setFixedWidth(80);
-    // TODO: only "Underscored" is visible in the captures; the other effect names are kept for the preview wiring.
     auto* effect = ed::combo({ tr("Bordered"), tr("Underscored"), tr("Bold Underscored"), tr("Underwaved"),
                                tr("Strikeout"), tr("Dotted line") },
                              tr("Underscored"));
@@ -467,7 +464,6 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
         effect->setEnabled(a.effect >= 0);
         *loading = false;
     };
-    // Any property edit goes straight into the hub, so every preview re-highlights at once.
     auto push = [=]()
     {
         if (*loading || current->isEmpty())
@@ -508,7 +504,6 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
             {
                 *current = item ? item->data(0, Qt::UserRole).toString() : QString();
                 fill();
-                // reference marks the occurrences of the selected attribute in the preview.
                 c_preview_hub::instance().set_focus_attr(*current);
             });
     connect(&hub, &c_preview_hub::scheme_changed, w,
@@ -521,8 +516,6 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
             });
     split->addWidget(top);
 
-    // Preview: the beginning of the reference sample (as captured; the rest of the sample is below the captured
-    // viewport).
     QWidget* code = nullptr;
     if (cmake || cpp)
     {
@@ -586,7 +579,6 @@ QWidget* c_editor_settings_pages::build_color_child(const QString& name)
     }
     else
     {
-        // TODO: the language samples of the other pages were not transcribed.
         code = new preview::c_code_preview(preview::e_preview_language::text);
     }
     split->addWidget(code);
@@ -679,7 +671,6 @@ Around other definitions and declarations=0
 Before access specifier=1
 After access specifier=0)";
 
-// TODO: the table continues below the captured viewport.
 const char* k_tab_wrapping = R"(>General
 Line feed at end of file=on
 >Place on new line
@@ -719,7 +710,6 @@ Wrap formal parameters=Simple wrap
 Prefer to wrap before '(' in declaration=off
 Prefer to wrap after '(' in declaration=off)";
 
-// TODO: the table continues below the captured viewport.
 const char* k_tab_spaces = R"(>In declarations
 Before ptr in declaration of variable=on
 After ptr in declaration of variable=off
@@ -760,7 +750,6 @@ After comma in template arguments=on
 Before comma in template arguments=off
 Between closing angle brackets in template arguments=on)";
 
-// TODO: the table continues below the captured viewport.
 const char* k_tab_indentation = R"(>Indentation
 Continuous line indent=Double
 Use continuous line indent in function declaration and invocation parentheses=off
@@ -1161,7 +1150,6 @@ QWidget* c_editor_settings_pages::build_code_style()
     auto* gv = new QVBoxLayout(general);
     gv->setContentsMargins(8, 12, 8, 8);
     gv->setAlignment(Qt::AlignTop);
-    // TODO: only "System-Dependent" is visible in the captures; the other separators are kept for the wiring.
     m_line_separator = combo(
         { tr("System-Dependent"), tr("Unix and macOS (\\n)"), tr("Windows (\\r\\n)"), tr("Classic Mac OS (\\r)") },
         m_options.line_separator);
@@ -1222,8 +1210,6 @@ QWidget* c_editor_settings_pages::build_code_style()
 
 QWidget* c_editor_settings_pages::style_split(QWidget* options, const QString& prefix, const QString& sample)
 {
-    // C/C++ previews are rendered from the options (update_style_preview); start empty so the first render is not
-    // highlighted as a change.
     auto* code = code_preview(prefix == QLatin1String("cpp_style/") ? QString() : sample, QStringLiteral("a.cpp"));
     code->set_show_whitespace(true);
     code->set_right_margin(120);
@@ -1240,9 +1226,8 @@ QWidget* c_editor_settings_pages::style_split(QWidget* options, const QString& p
     int options_width = 440;
     if (auto* tree = qobject_cast<QTreeWidget*>(options))
     {
-        // Wide enough for the whole title and value columns, as the reference sizes its option table.
         tree->ensurePolished();
-        const QAbstractItemView* view = tree; // sizeHintForColumn() is only public on the base class.
+        const QAbstractItemView* view = tree;
         options_width = qMax(options->minimumWidth(), view->sizeHintForColumn(0) + view->sizeHintForColumn(1) + 10 +
                                                           2 * tree->frameWidth() +
                                                           tree->style()->pixelMetric(QStyle::PM_ScrollBarExtent));
@@ -1263,13 +1248,10 @@ QWidget* c_editor_settings_pages::style_option_tab(const QString& prefix, const 
     tree->setHeaderHidden(true);
     tree->setIndentation(20);
     tree->setSelectionMode(QAbstractItemView::SingleSelection);
-    // The reference fixes the title column to the widest title (plus 10 px) and never elides it; a narrow pane
-    // scrolls horizontally instead.
     tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     tree->header()->setStretchLastSection(true);
     tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    // Full-width rows like the reference: the selection covers the branch area too and has no rounded corners.
     on_theme_changed(tree,
                      [=]()
                      {
@@ -1296,7 +1278,6 @@ QWidget* c_editor_settings_pages::style_option_tab(const QString& prefix, const 
         QString value;
         if (line.startsWith(QLatin1Char('<')))
         {
-            // A value on the group row itself ("Extends/implements/permits list   Do not wrap").
             item = parent;
             name = parent ? parent->text(0) : QString();
             value = line.mid(1);
@@ -1320,7 +1301,6 @@ QWidget* c_editor_settings_pages::style_option_tab(const QString& prefix, const 
         {
             continue;
         }
-        // C/C++ keys predate the groups (and are unique); other languages repeat names across groups.
         const QString group = parent && item != parent && prefix != QLatin1String("cpp_style/")
                                   ? parent->text(0) + QLatin1Char('/')
                                   : QString();
@@ -1351,7 +1331,6 @@ QWidget* c_editor_settings_pages::style_option_tab(const QString& prefix, const 
         }
         else if (value.startsWith(QLatin1Char('~')))
         {
-            // Inline default values ("Default: 120") are grey text until edited in the reference.
             auto* l = new QLabel(value.mid(1));
             QFont f = l->font();
             f.setPixelSize(qMax(10, (f.pixelSize() > 0 ? f.pixelSize() : 13) - 2));
@@ -1374,12 +1353,10 @@ QWidget* c_editor_settings_pages::style_option_tab(const QString& prefix, const 
             }
             auto* cb = static_cast<settings_ui::c_menu_combo*>(ed::combo(items, current));
             cb->set_flat(true);
-            // The global combo minimum height (26 px) would make value rows taller than the 24 px check box rows.
             cb->setStyleSheet(QStringLiteral("QComboBox { min-height: 0px; }"));
             cb->setFixedHeight(20);
             editor = cb;
         }
-        // Editing a value selects its row, as clicking the row text does.
         if (auto* c = qobject_cast<QCheckBox*>(editor))
         {
             connect(c, &QCheckBox::pressed, tree, [tree, item]() { tree->setCurrentItem(item); });
@@ -1416,7 +1393,7 @@ QWidget* c_editor_settings_pages::style_form_tab(const QString& prefix, const QS
     v->setContentsMargins(4, 4, 12, 8);
     v->setSpacing(4);
     QCheckBox* last_top_check = nullptr;
-    QList<QPair<QLabel*, int>> labels; // Number field labels with their indent.
+    QList<QPair<QLabel*, int>> labels;
     for (const QString& raw : spec.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
     {
         const bool nested = raw.startsWith(QLatin1String("  "));
@@ -1481,7 +1458,6 @@ QWidget* c_editor_settings_pages::style_form_tab(const QString& prefix, const QS
         }
     }
     v->addStretch(1);
-    // The reference aligns all number fields of a form in one column, right of the longest label.
     int column = 0;
     for (const auto& [label, indent] : labels)
     {
@@ -1506,12 +1482,10 @@ QWidget* c_editor_settings_pages::build_cpp_style()
     auto* w = new QWidget();
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(16, 8, 16, 8);
-    // TODO: the "Set from..." popup was not captured.
     v->addLayout(code_style_scheme_row(link(tr("Set from..."))));
     v->addLayout(indents_detection_row());
 
     auto* tabs = new settings_ui::c_wrapping_tab_widget();
-    // General: formatting engine.
     {
         auto* general = new QWidget();
         QVBoxLayout* gv = new QVBoxLayout(general);
@@ -1600,7 +1574,6 @@ QWidget* c_editor_settings_pages::build_cpp_style()
     tabs->addTab(style_form_tab(QStringLiteral("cpp_style/"), tr("Tabs and Indents"), QString::fromUtf8(k_tab_tabs),
                                 QString::fromUtf8(k_cpp_sample)),
                  tr("Tabs and Indents"));
-    // Tabs and Indents drives the editor (editor_options_t) besides the preview.
     m_indent_style =
         qobject_cast<QCheckBox*>(m_style_widgets.value(QStringLiteral("cpp_style/Tabs and Indents/Use tab character")));
     m_indent_size = qobject_cast<QSpinBox*>(m_style_widgets.value(QStringLiteral("cpp_style/Tabs and Indents/Indent")));
@@ -1614,7 +1587,6 @@ QWidget* c_editor_settings_pages::build_cpp_style()
         m_tab_width->setValue(m_options.tab_width);
     }
 
-    // Naming: inspection switch, header guard, rule table.
     {
         auto* tab = new QWidget();
         auto* nv = new QVBoxLayout(tab);
@@ -1708,7 +1680,6 @@ QWidget* c_editor_settings_pages::build_cpp_style()
                                   QString::fromUtf8(k_tab_indentation), QString::fromUtf8(k_cpp_sample)),
                  tr("Indentation and Alignment"));
 
-    // New File Extensions: extension pairs list + editor.
     {
         auto* tab = new QWidget();
         auto* h = new QHBoxLayout(tab);
@@ -1769,7 +1740,6 @@ QWidget* c_editor_settings_pages::build_java_style()
     tabs->addTab(style_form_tab(prefix, tr("Blank Lines"), QString::fromUtf8(k_java_blank),
                                 QString::fromUtf8(k_java_sample_blank)),
                  tr("Blank Lines"));
-    // TODO: JavaDoc, Imports, Arrangement, Code Generation and Java EE Names were not transcribed yet.
     for (const QString& name :
          { tr("JavaDoc"), tr("Imports"), tr("Arrangement"), tr("Code Generation"), tr("Java EE Names") })
     {
@@ -1804,7 +1774,6 @@ void c_editor_settings_pages::update_java_preview()
     const int step = indent ? indent->value() : 4;
     for (preview::c_code_preview* p : m_java_previews)
     {
-        // The samples are written with 4-column indents; scale each level to the configured indent.
         QStringList lines = p->property("sample").toString().split(QLatin1Char('\n'));
         for (QString& line : lines)
         {
@@ -1861,7 +1830,6 @@ preview::cpp_style_t c_editor_settings_pages::current_cpp_style() const
         auto* cb = qobject_cast<QComboBox*>(widget(tab, name));
         return cb ? cb->currentText() : fallback;
     };
-    // "At the end of line (K&R style)" → 0, "At next line (BSD style)" → 1.
     auto brace = [&](const QString& name)
     { return text(tr("Braces Layout"), name, {}).startsWith(QLatin1String("At next line")) ? 1 : 0; };
     if (m_indent_style)
@@ -1877,7 +1845,6 @@ preview::cpp_style_t c_editor_settings_pages::current_cpp_style() const
     st.continuation = text(indentation, tr("Continuous line indent"), {}) == QLatin1String("Double")
                           ? 2 * st.indent_size
                           : st.indent_size;
-    // reference naming styles → the preview renderer's conventions.
     auto convention = [this](const QString& rule, const QString& fallback)
     {
         if (!m_naming_table)
@@ -1986,8 +1953,6 @@ QWidget* c_editor_settings_pages::build_inspections()
     auto* tree = new QTreeWidget();
     tree->setColumnCount(1);
     tree->setHeaderHidden(true);
-    // Top-level groups as captured (043_1); the list continues below the viewport and the groups' children were
-    // not captured (TODO).
     const QList<QPair<QString, QStringList>> groups = {
         { tr("User defined"), {} },
         { tr("AI Agent Specifications"), {} },
@@ -2075,7 +2040,6 @@ QWidget* c_editor_settings_pages::build_inspections()
     sh->addStretch();
     rv->addWidget(sev_row);
     sev_row->setVisible(false);
-    // C/C++ › Clang-Tidy options as in the reference: the checks used without a .clang-tidy file.
     auto* tidy_options = new QWidget();
     {
         auto* tv = new QVBoxLayout(tidy_options);
@@ -2137,7 +2101,6 @@ QWidget* c_editor_settings_pages::build_inspections()
                     g->setExpanded(!text.isEmpty());
                 }
             });
-    // Persist check states through the stored-option mechanism: mirror into hidden checkboxes.
     for (int i = 0; i < tree->topLevelItemCount(); ++i)
     {
         QTreeWidgetItem* g = tree->topLevelItem(i);
@@ -2328,7 +2291,6 @@ QWidget* c_editor_settings_pages::build_file_types()
     v->setContentsMargins(16, 8, 16, 8);
     auto* tabs = new settings_ui::c_wrapping_tab_widget();
 
-    // Recognized File Types.
     {
         auto* tab = new QWidget();
         auto* th = new QHBoxLayout(tab);
@@ -2339,8 +2301,6 @@ QWidget* c_editor_settings_pages::build_file_types()
         lv->addLayout(toolbar({ tool(QStringLiteral("+"), tr("Add")), tool(QStringLiteral("−"), tr("Remove")),
                                 tool(QStringLiteral("✎"), tr("Edit")) }));
         auto* types = new QListWidget();
-        // Captured list (146_0); it continues below the viewport (TODO). Patterns were captured only for the
-        // selected .dockerignore entry.
         const QList<QPair<QString, QString>> known = {
             { QStringLiteral(".dockerignore (DockerIgnore)"), QStringLiteral("*.dockerignore") },
             { QStringLiteral(".gitignore (GitIgnore)"), {} },
@@ -2422,7 +2382,6 @@ QWidget* c_editor_settings_pages::build_file_types()
         types->setCurrentRow(0);
         tabs->addTab(tab, tr("Recognized File Types"));
     }
-    // Ignored Files and Folders.
     {
         auto* tab = new QWidget();
         auto* tv = new QVBoxLayout(tab);
@@ -2502,7 +2461,6 @@ QWidget* c_editor_settings_pages::build_inlay_hints()
     rv->addWidget(desc);
     auto* hint_view = new preview::c_code_preview(preview::e_preview_language::cpp);
     rv->addWidget(hint_view, 1);
-    // The preview shows exactly the hints that are currently checked (unapplied), drawn as inlays.
     auto render = [tree, hint_view]()
     {
         auto checked = [tree](const QString& group, const QString& name)

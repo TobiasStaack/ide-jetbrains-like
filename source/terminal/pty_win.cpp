@@ -35,7 +35,6 @@ c_pty::~c_pty()
     }
     if (m_console)
     {
-        // Closing the console breaks the output pipe, which ends the reader thread.
         ::ClosePseudoConsole(static_cast<HPCON>(m_console));
     }
     if (m_input)
@@ -121,7 +120,6 @@ bool c_pty::start(const QStringList& command, const QString& directory, int colu
     HPCON console = nullptr;
     const COORD size { static_cast<SHORT>(qMax(columns, 2)), static_cast<SHORT>(qMax(rows, 2)) };
     const HRESULT hr = ::CreatePseudoConsole(size, in_read, out_write, 0, &console);
-    // ConPTY duplicated these; our copies must go so EOF propagates.
     ::CloseHandle(in_read);
     ::CloseHandle(out_write);
     if (FAILED(hr))
@@ -153,11 +151,9 @@ bool c_pty::start(const QStringList& command, const QString& directory, int colu
     const std::wstring dir =
         QDir::toNativeSeparators(QDir(directory).exists() ? directory : QDir::homePath()).toStdWString();
 
-    // Inherited environment plus the terminal identification IntelliJ sets.
     qputenv("TERM_PROGRAM", "ts-ide");
     qputenv("TERMINAL_EMULATOR", "TS-IDE");
     qputenv("COLORTERM", "truecolor");
-    // Settings › Tools › Terminal › Environment variables ("KEY=value;KEY2=value2").
     for (const QString& pair : terminal::environment().split(QLatin1Char(';'), Qt::SkipEmptyParts))
     {
         const int eq = pair.indexOf(QLatin1Char('='));
@@ -225,7 +221,6 @@ bool c_pty::start(const QStringList& command, const QString& directory, int colu
         });
     m_reader->start();
 
-    // ConPTY keeps the output pipe open after the shell exits; close the console when it does.
     QThread* watcher = QThread::create([process]() { ::WaitForSingleObject(process, INFINITE); });
     connect(watcher, &QThread::finished, this,
             [this]()
@@ -272,7 +267,7 @@ void c_pty::resize(int columns, int rows)
 
 QString c_pty::current_directory() const
 {
-    return {}; // Another process's cwd is not cheaply observable on Windows.
+    return {};
 }
 
 bool c_pty::has_running_command() const
@@ -287,4 +282,4 @@ qint64 c_pty::pid() const
 
 } // namespace ts_ide
 
-#endif // _WIN32
+#endif

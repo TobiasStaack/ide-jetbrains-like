@@ -80,7 +80,7 @@ protected:
      * @brief Paints the image.
      * @param event Unused paint event.
      */
-    void paintEvent(QPaintEvent* /*event*/) override
+    void paintEvent(QPaintEvent* ) override
     {
         QPainter painter(this);
         painter.drawPixmap(0, 0, m_image);
@@ -129,7 +129,7 @@ c_editor_area::c_editor_area(QWidget* parent) : c_island(parent)
             {
                 if (!now)
                 {
-                    return; // Window deactivated: keep the state, like the reference.
+                    return;
                 }
                 for (c_editor_split* split : m_splits)
                 {
@@ -151,6 +151,11 @@ c_code_editor* c_editor_area::open_file(const QString& path)
 c_code_editor* c_editor_area::current_editor() const
 {
     return m_current ? m_current->current_editor() : nullptr;
+}
+
+int c_editor_area::current_tab_count() const
+{
+    return m_current ? m_current->count() : 0;
 }
 
 QList<c_code_editor*> c_editor_area::editors() const
@@ -200,7 +205,6 @@ bool c_editor_area::close_editor(c_code_editor* editor)
     {
         return false;
     }
-    // Another view of the same file keeps the document alive, so only the last view asks to save.
     c_code_editor* twin = twin_of(editor);
     if (!twin && editor->document()->isModified())
     {
@@ -255,7 +259,6 @@ QStringList c_editor_area::recent_files() const
 
 void c_editor_area::reload_from_disk()
 {
-    // Views that share a document reload it once.
     QSet<const QTextDocument*> reloaded;
     for (c_code_editor* editor : editors())
     {
@@ -293,8 +296,6 @@ void c_editor_area::apply_options()
 
 void c_editor_area::enforce_tab_limit()
 {
-    // Settings › Editor › Editor Tabs › Tab limit, per split like the reference: close the oldest unmodified
-    // tabs (never the current one).
     const int limit = qMax(1, editor_options_t::current().tab_limit);
     for (c_editor_split* split : QList<c_editor_split*>(m_splits))
     {
@@ -400,7 +401,6 @@ c_code_editor* c_editor_area::create_editor(const QString& path, c_code_editor* 
             [this, editor](const QPoint& pos) { emit run_marker_clicked(editor->file_path(), pos); });
     connect(editor->document(), &QTextDocument::modificationChanged, editor,
             [this, editor]() { update_tab_title(editor); });
-    // A second view of an open file shares the first view's document, which already has code insight attached.
     if (!share_with)
     {
         emit editor_created(editor);
@@ -424,7 +424,6 @@ c_code_editor* c_editor_area::open_page(const QString& key, const std::function<
     {
         return nullptr;
     }
-    // A page tab is an empty read-only editor covered by the page, so tab handling stays the same as for files.
     auto* editor = new c_code_editor(this);
     editor->hide();
     editor->set_file_path(key);
@@ -547,7 +546,6 @@ c_editor_split* c_editor_area::split_at(c_editor_split* target, e_drop_zone zone
     auto* parent = qobject_cast<QSplitter*>(target->parentWidget());
     if (parent && parent->orientation() == orientation)
     {
-        // Same direction as the enclosing splitter: halve the target and insert the new split next to it.
         const int index = parent->indexOf(target);
         QList<int> sizes = parent->sizes();
         const int half = sizes[index] / 2;
@@ -597,8 +595,6 @@ void c_editor_area::replace_node(QWidget* old, QWidget* replacement)
 
 void c_editor_area::remove_empty_splits()
 {
-    // Splits disappear when their last tab leaves, like the reference; the main window keeps its last split
-    // for the empty state. Nothing is removed while a tab drag runs because the dragged tab bar is on the stack.
     if (m_drag.active)
     {
         return;
@@ -639,7 +635,6 @@ void c_editor_area::remove_empty_splits()
     }
     if (!m_current)
     {
-        // Prefer a split of the main window, which always keeps one.
         for (c_editor_split* split : m_splits)
         {
             if (split->window() == window())
@@ -661,7 +656,6 @@ void c_editor_area::move_editor(c_code_editor* editor, c_editor_split* to, int i
     set_current_split(to);
     if (from == to)
     {
-        // Reordering inside one strip; a copy into the same split would be a duplicate tab, so it reorders too.
         const int current = from->index_of(editor);
         if (index >= 0 && index != current && index != current + 1)
         {
@@ -672,7 +666,6 @@ void c_editor_area::move_editor(c_code_editor* editor, c_editor_split* to, int i
     }
     if (const int existing = to->index_of_path(editor->file_path()); existing >= 0)
     {
-        // The target already shows the file (sharing the document): activate it and close the source view.
         to->set_current(existing);
         if (!copy)
         {
@@ -711,8 +704,6 @@ void c_editor_area::start_tab_drag(c_editor_split* split, int index)
     mime->setData(k_tab_mime, editor->file_path().toUtf8());
     m_drag = { split, editor, false, true, split->tab_bar()->tabRect(index).width() };
 
-    // The reference shows a snapshot of the editor scaled to 220 px outside the editors, and the tab label while
-    // the cursor is over an editor split, both centred on the cursor in a slightly translucent window.
     const QPixmap snapshot = editor->grab();
     const QSize logical = snapshot.deviceIndependentSize().toSize();
     if (!logical.isEmpty())
@@ -735,7 +726,6 @@ void c_editor_area::start_tab_drag(c_editor_split* split, int index)
     connect(&follow, &QTimer::timeout, this, &c_editor_area::update_drag_image);
     follow.start();
 
-    // The system drag only carries the data; its own image stays empty because the window above draws it.
     auto* drag = new QDrag(split->tab_bar());
     drag->setMimeData(mime);
     QPixmap empty(1, 1);
@@ -748,7 +738,6 @@ void c_editor_area::start_tab_drag(c_editor_split* split, int index)
     m_drag_label = QPixmap();
     const tab_drag_t done = m_drag;
     m_drag = {};
-    // Released outside every window of the application: the reference opens the tab in a new editor window.
     if (!done.dropped && done.editor && !QApplication::topLevelAt(QCursor::pos()))
     {
         float_editor(done.editor, QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ControlModifier));
@@ -790,8 +779,6 @@ e_drop_zone c_editor_area::drop_zone(c_editor_split* split, const QPoint& pos, c
     {
         return zone;
     }
-    // Dropping a tab back onto its own editor changes nothing, and splitting off the only tab of a split
-    // would leave an empty split behind.
     if (m_drag.source == split &&
         (zone == e_drop_zone::center || (zone != e_drop_zone::tabs && split->count() == 1 && !copy)))
     {
@@ -817,7 +804,6 @@ void c_editor_area::drop(c_editor_split* split, e_drop_zone zone, int index, con
         move_editor(m_drag.editor, target, index, copy);
         return;
     }
-    // Files from the project view or other applications (or a tab of another TS IDE instance).
     QStringList paths;
     if (mime->hasFormat(k_tab_mime))
     {

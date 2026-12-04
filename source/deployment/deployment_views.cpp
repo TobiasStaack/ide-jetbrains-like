@@ -8,6 +8,7 @@
 #include "core/theme.h"
 #include "dialogs/settings_dialog.h"
 #include "vcs/commit_view.h"
+#include "widgets/action_state.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -244,9 +245,6 @@ void compare_with_deployed(QWidget* parent, const deploy_server_t& s, const QStr
 
 } // namespace
 
-// -------------------------------------------------------------------------------------------------------------
-// Remote Host
-// -------------------------------------------------------------------------------------------------------------
 
 c_remote_host_view::c_remote_host_view(QWidget* parent) : QWidget(parent)
 {
@@ -376,7 +374,6 @@ void c_remote_host_view::show_context_menu(const QPoint& pos)
         }
     };
 
-    // The reference RemoteHostViewPopupMenu, in order.
     QMenu menu(this);
     QAction* upload = menu.addAction(c_icon_painter::svg_icon(QStringLiteral("upload")), tr("Upload Here"), this,
                                      [server, remote, target_dir, this]()
@@ -444,7 +441,6 @@ void c_remote_host_view::show_context_menu(const QPoint& pos)
     menu.addAction(tr("Change Permissions\u2026"), this,
                    [this, server, remote, first, dir, after]()
                    {
-                       // WDBundle "set.permissions.dialog.title.single" / ".multiple".
                        const QString title =
                            remote.size() == 1
                                ? (dir ? tr("Folder '%1' Permissions") : tr("File '%1' Permissions")).arg(first->text(0))
@@ -566,7 +562,6 @@ void c_remote_host_view::show_context_menu(const QPoint& pos)
     menu.addAction(tr("Copy Paths"), this,
                    [remote]() { QApplication::clipboard()->setText(remote.join(QLatin1Char('\n'))); })
         ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
-    // WDBundle "exclude.path.action.title" / "remove.path.from.excluded.action.title".
     const bool excluded = service->is_excluded(server.name, remote.first());
     menu.addAction(excluded ? tr("Remove Path From Excluded") : tr("Exclude Path"), this,
                    [server, remote, excluded, self]()
@@ -598,7 +593,6 @@ void c_remote_host_view::reload_servers()
     }
     if (servers.empty())
     {
-        // WDBundle "empty.server".
         m_servers->addItem(tr("<None>"));
     }
     int index = m_servers->findData(wanted);
@@ -678,7 +672,6 @@ void c_remote_host_view::load(QTreeWidgetItem* item, std::function<void()> then)
     const QString server_name = s->name;
     const deploy_server_t server = *s;
     QPointer<c_remote_host_view> self(this);
-    // Items may be deleted by a refresh while the listing runs; look the node up by path afterwards.
     c_deployment_service::instance()->list(
         server, path,
         [self, path, server_name, server, then](const std::vector<remote_entry_t>& entries, const QString& error)
@@ -727,7 +720,6 @@ void c_remote_host_view::load(QTreeWidgetItem* item, std::function<void()> then)
                 {
                     set_themed_foreground(row, c, &palette_t::text_muted);
                 }
-                // "Highlight Symlinks" (italic) and "Highlight Mappings" (mapped paths in the success colour).
                 if (self->m_highlight_symlinks && e.symlink)
                 {
                     QFont f = row->font(0);
@@ -750,6 +742,43 @@ void c_remote_host_view::load(QTreeWidgetItem* item, std::function<void()> then)
         });
 }
 
+c_remote_host_view::~c_remote_host_view()
+{
+    release_view_states(this);
+}
+
+void c_remote_host_view::bind_header_actions(QAbstractButton* refresh, QAbstractButton* locate,
+                                             QAbstractButton* collapse, std::function<QString()> current_file)
+{
+    QPointer<QAbstractButton> refresh_ptr(refresh);
+    QPointer<QAbstractButton> locate_ptr(locate);
+    m_update_header = [this, refresh_ptr, locate_ptr, current_file]()
+    {
+        const deploy_server_t* server = current();
+        if (refresh_ptr)
+        {
+            refresh_ptr->setEnabled(server != nullptr);
+        }
+        if (locate_ptr)
+        {
+            const QString file = current_file ? current_file() : QString();
+            locate_ptr->setEnabled(server && !file.isEmpty() &&
+                                   !c_deployment_service::instance()->remote_path(*server, file).isEmpty());
+        }
+    };
+    connect(m_servers, &QComboBox::currentIndexChanged, this, [this]() { update_header_actions(); });
+    bind_tree_expander(m_tree, nullptr, collapse);
+    update_header_actions();
+}
+
+void c_remote_host_view::update_header_actions()
+{
+    if (m_update_header)
+    {
+        m_update_header();
+    }
+}
+
 void c_remote_host_view::select_local(const QString& local)
 {
     const deploy_server_t* s = current();
@@ -762,7 +791,6 @@ void c_remote_host_view::select_local(const QString& local)
     {
         return;
     }
-    // Expand folder by folder, loading each level on demand.
     auto step = std::make_shared<std::function<void(QTreeWidgetItem*)>>();
     QPointer<c_remote_host_view> self(this);
     *step = [self, remote, step](QTreeWidgetItem* node)
@@ -812,7 +840,6 @@ void c_remote_host_view::select_local(const QString& local)
 
 void c_remote_host_view::show_view_options(const QPoint& global_pos)
 {
-    // WDBundle "server.browser.view.options.label" and "toolwindow.*".
     QMenu menu(this);
     menu.addSection(tr("View Options"));
     auto add = [&](const QString& text, bool* flag, const QString& key)
@@ -840,9 +867,6 @@ void c_remote_host_view::show_view_options(const QPoint& global_pos)
     menu.exec(global_pos);
 }
 
-// -------------------------------------------------------------------------------------------------------------
-// File Transfer
-// -------------------------------------------------------------------------------------------------------------
 
 c_file_transfer_view::c_file_transfer_view(QWidget* parent) : QWidget(parent)
 {
@@ -857,7 +881,6 @@ c_file_transfer_view::c_file_transfer_view(QWidget* parent) : QWidget(parent)
     connect(m_text, &QWidget::customContextMenuRequested, this,
             [this](const QPoint& pos)
             {
-                // FileTransferToolWindow CopyAction and ClearAllAction.
                 QMenu menu(this);
                 QAction* copy =
                     menu.addAction(c_icon_painter::make_icon(e_icon::copy), tr("Copy"), m_text, &QPlainTextEdit::copy);
@@ -898,16 +921,12 @@ void c_file_transfer_view::append(const transfer_log_t& entry)
 {
     const palette_t& pal = get_palette();
     const QColor color = entry.kind == 2 ? pal.error : entry.kind == 1 ? pal.success : pal.editor_text;
-    // "[12/4/26, 10:15 AM] Upload to server completed in 120 ms: 1 file transferred".
     const QString stamp = QLocale(QLocale::English).toString(entry.time, QStringLiteral("[M/d/yy, h:mm AP]"));
     m_text->appendHtml(QStringLiteral("<span style=\"color:%1\">%2</span> <span style=\"color:%3\">%4</span>")
                            .arg(pal.text_muted.name(), stamp.toHtmlEscaped(), color.name(),
                                 entry.text.toHtmlEscaped().replace(QLatin1Char('\n'), QLatin1String("<br>"))));
 }
 
-// -------------------------------------------------------------------------------------------------------------
-// Settings page
-// -------------------------------------------------------------------------------------------------------------
 
 c_deployment_page::c_deployment_page(QWidget* parent) : QWidget(parent)
 {
@@ -1264,9 +1283,6 @@ void register_deployment_page(c_settings_dialog* dialog, const QString& path)
     dialog->register_page(path, page, o);
 }
 
-// -------------------------------------------------------------------------------------------------------------
-// Tools › Deployment
-// -------------------------------------------------------------------------------------------------------------
 
 bool run_deployment_action(QWidget* parent, const QString& id, const QString& path)
 {

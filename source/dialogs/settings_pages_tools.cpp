@@ -77,7 +77,6 @@ QToolButton* tool_button(QWidget* parent, e_icon icon, const QString& tip)
     return b;
 }
 
-// --- Actions on Save -------------------------------------------------------------------------------------------
 
 QWidget* make_actions_on_save_page(const binder_ptr& b)
 {
@@ -96,8 +95,6 @@ QWidget* make_actions_on_save_page(const binder_ptr& b)
                              QStringLiteral("QTreeWidget { border: 1px solid %1; }").arg(pal.separator.name()));
                      });
 
-    // Rows as in the reference (capture 320): check box (or plain text for integrations that are off), grey comment
-    // below, option links on the right, "Any save" in the second column.
     auto add = [&](const QString& text, const QString& key, const QString& comment, const QString& links, bool has_box)
     {
         auto* item = new QTreeWidgetItem(tree);
@@ -172,7 +169,6 @@ QWidget* make_actions_on_save_page(const binder_ptr& b)
     return page;
 }
 
-// --- External Tools --------------------------------------------------------------------------------------------
 
 /** @brief "Create Tool" / "Edit Tool" dialog. */
 bool edit_tool(external_tool_t& tool, QWidget* parent, bool create)
@@ -207,7 +203,6 @@ bool edit_tool(external_tool_t& tool, QWidget* parent, bool create)
                       settings_ui::browse_field(&directory, QObject::tr("Working Directory"), true, &dialog));
     directory->setText(tool.working_directory);
     v->addLayout(tool_form);
-    // Macro insertion like the reference' "Insert Macro..." buttons.
     auto* macros = new QToolButton(&dialog);
     macros->setText(QObject::tr("Insert Macro..."));
     macros->setPopupMode(QToolButton::InstantPopup);
@@ -433,7 +428,6 @@ QWidget* make_external_tools_page(settings_page_options_t& options)
     return page;
 }
 
-// --- Terminal --------------------------------------------------------------------------------------------------
 
 QWidget* make_terminal_page(const binder_ptr& b, const QString& project_root)
 {

@@ -103,7 +103,6 @@ void add_comment_row(QFormLayout* form, QWidget* parent, const QString& text)
     auto* box = new QWidget(parent);
     auto* v = new QVBoxLayout(box);
     v->setContentsMargins(0, 0, 0, 2);
-    // The reference wraps comments at DEFAULT_COMMENT_WIDTH (70 characters); explicit breaks are kept.
     QStringList lines;
     for (const QString& paragraph : text.split(QLatin1Char('\n')))
     {
@@ -122,7 +121,6 @@ void add_comment_row(QFormLayout* form, QWidget* parent, const QString& text)
     QLabel* l = hint_label(box, lines.join(QLatin1Char('\n')));
     l->setWordWrap(false);
     l->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    // Take back the form spacing (normalised to 8 px by the settings dialog) so the comment hugs the field.
     l->setContentsMargins(0, -2, 0, 0);
     v->addWidget(l);
     form->addRow(QString(), box);
@@ -207,8 +205,6 @@ list_toolbar_t list_toolbar_t::create(QWidget* parent)
     return t;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Toolchains
 
 c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items(c_toolchains::load())
 {
@@ -237,7 +233,6 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
     form->setVerticalSpacing(6);
     root->addWidget(m_form, 1);
 
-    // Name + "Add environment ▾"
     auto* name_row = new QWidget(m_form);
     auto* nh = new QHBoxLayout(name_row);
     nh->setContentsMargins(0, 0, 0, 0);
@@ -341,7 +336,6 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
 
     m_debugger = new QComboBox(m_form);
     m_debugger->setEditable(true);
-    // The reference order: bundled debuggers, the GDB found on PATH, then the custom entries.
     m_debugger->addItems({ QStringLiteral("Bundled GDB"), QStringLiteral("Bundled LLDB") });
     if (const QString gdb = QStandardPaths::findExecutable(QStringLiteral("gdb")); !gdb.isEmpty())
     {
@@ -377,7 +371,6 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
         form->addRow(QString(), deprecated);
     }
 
-    // Master list toolbar.
     auto* add_menu = new QMenu(bar.add);
     for (e_toolchain_kind kind : toolchain_t::all_kinds())
     {
@@ -586,7 +579,6 @@ void c_toolchains_page::refresh_hints()
     toolchain_t current = t;
     current.debugger = m_debugger->currentText().trimmed();
     show_version(m_debugger_hint, c_toolchains::tool_version(c_toolchains::debugger_program(current)));
-    // The reference shows "Let CMake detect" for an empty build tool and "Detect automatically" for empty compilers.
     m_build_tool->setPlaceholderText(tr("Let CMake detect"));
     m_cc->setPlaceholderText(tr("Detect automatically"));
     m_cxx->setPlaceholderText(tr("Detect automatically"));
@@ -629,8 +621,6 @@ void c_toolchains_page::revert()
     emit changed();
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// CMake profiles
 
 c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_toolchains_page* toolchains,
                                              QWidget* parent)
@@ -639,7 +629,6 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
 {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 8, 0, 0);
-    // "Revert changes" is shown by the settings dialog header (c_settings_dialog).
     m_reload =
         new QCheckBox(tr("Reload CMake project on editing CMakeLists.txt or other CMake configuration files"), this);
     m_reload->setChecked(m_project.reload_on_edit);
@@ -678,7 +667,6 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     form->setHorizontalSpacing(12);
     form->setVerticalSpacing(6);
     body->addWidget(m_form, 1);
-    // Empty states of the reference master-details panel.
     m_form_empty = new QLabel(this);
     m_form_empty->setAlignment(Qt::AlignCenter);
     on_theme_changed(
@@ -760,7 +748,6 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     m_options = new QLineEdit(m_form);
     form->addRow(attach_expand_button(m_options, tr("CMake options")));
 
-    // Cache variables (collapsible).
     m_cache_toggle = new QToolButton(m_form);
     m_cache_toggle->setText(tr("Cache variables"));
     m_cache_toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -891,12 +878,10 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
                     tr("Additional variables for CMake generation and build. The values "
                        "are added to system and toolchain variables."));
 
-    // Toolbar.
     connect(bar.add, &QToolButton::clicked, this,
             [this]()
             {
                 store_form();
-                // The reference collects CMAKE_CONFIGURATION_TYPES from the loaded profiles' caches.
                 QStringList registered;
                 for (const cmake_profile_t& existing : m_project.profiles)
                 {
@@ -985,7 +970,6 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     {
         connect(e, &QLineEdit::textChanged, this, [this]() { store_form(); });
     }
-    // The reference renames a profile whose name is still the generated "<build type>[-<toolchain>]".
     for (QComboBox* c : { m_build_type, m_toolchain })
     {
         connect(c, &QComboBox::currentTextChanged, this,
@@ -1024,7 +1008,6 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
         connect(c, &QComboBox::currentTextChanged, this,
                 [this]()
                 {
-                    // Filling the generator combo in refresh_placeholders() must not re-enter it.
                     if (m_loading)
                     {
                         return;
@@ -1065,7 +1048,6 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
         }
     }
     m_list->setCurrentRow(selected);
-    // The list may already be at the row (no signal): show it explicitly, -1 when there are no profiles.
     show_item(m_project.profiles.empty() ? -1 : selected);
     setEnabled(!m_root.isEmpty());
 }
@@ -1220,7 +1202,6 @@ void c_cmake_profiles_page::refresh_placeholders()
     const toolchain_t fallback;
     const toolchain_t& tc = t ? *t : fallback;
 
-    // Generator combo: "Use default <gen>", "Let CMake decide", then the supported generators.
     const bool was_loading = m_loading;
     m_loading = true;
     const QString current = m_generator->currentData().toString();
@@ -1237,11 +1218,10 @@ void c_cmake_profiles_page::refresh_placeholders()
     m_generator->setCurrentIndex(gi < 0 ? 0 : gi);
     m_loading = was_loading;
 
-    // CMake options placeholder: the effective command line, like the reference' greyed text.
     cmake_profile_t shown = p;
     shown.options.clear();
     QStringList args = c_cmake::configure_arguments(shown, tc, m_root);
-    args = args.mid(4); // drop -S <root> -B <dir>
+    args = args.mid(4);
     args.removeAll(QStringLiteral("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"));
     for (int i = 0; i + 1 < args.size(); ++i)
     {

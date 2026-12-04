@@ -31,6 +31,8 @@ struct debug_launch_t
     QStringList arguments;           ///< Program arguments.
     QString directory;               ///< Working directory.
     QProcessEnvironment environment; ///< Extra environment (empty = inherit).
+    qint64 pid = 0;                  ///< Process to attach to (0 = launch the program).
+    QString core_file;               ///< Core dump to open instead of running the program (GDB only).
 };
 
 /**

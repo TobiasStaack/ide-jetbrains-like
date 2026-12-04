@@ -100,6 +100,33 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
+    /** @brief Returns the settings key of the managed pom.xml list of this project. */
+    QString managed_key() const;
+
+    /**
+     * @brief Returns the managed pom.xml files (the reference MavenProjectsManager managed files).
+     * @return Absolute paths, the root pom.xml by default.
+     */
+    QStringList managed_files() const;
+
+    /**
+     * @brief Returns the pom.xml files of the selected project nodes.
+     * @return Absolute paths.
+     */
+    QStringList selected_project_files() const;
+
+    /**
+     * @brief Returns whether Unlink Maven Projects applies, like the reference RemoveManagedFilesAction.
+     * @return True if projects are selected and every selected module's managed aggregator is selected too.
+     */
+    bool can_remove_managed_files() const;
+
+    /** @brief Asks for a pom.xml and adds it to the managed files ("Add Maven Projects"). */
+    void add_managed_file();
+
+    /** @brief Removes the selected projects from the managed files ("Unlink Maven Projects"). */
+    void remove_managed_files();
+
     /**
      * @brief Builds the Maven tree from pom.xml (recursively for modules).
      * @param pom    pom.xml path.

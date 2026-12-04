@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include <functional>
+
 #include <QStringList>
 #include <QVector>
 #include <QWidget>
@@ -124,6 +126,7 @@ private:
     QStringList m_right;                    ///< Right lines.
     QVector<diff_chunk_t> m_chunks;         ///< Diff chunks.
     int m_current = -1;                     ///< Current difference index.
+    std::function<void()> m_update_navigation; ///< Enables Previous / Next Difference.
     QComboBox* m_mode = nullptr;            ///< Viewer selector.
     QLabel* m_status = nullptr;             ///< Difference count.
     QLabel* m_left_title = nullptr;         ///< Left title.

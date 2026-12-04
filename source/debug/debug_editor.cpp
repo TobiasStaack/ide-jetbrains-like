@@ -166,7 +166,6 @@ void install_debug_editor_hooks()
         QString exec_file;
         int exec_line = 0;
         s->execution_point(exec_file, exec_line);
-        // DEBUGGER_INLINED_VALUES: italic, grey; on the execution line the Islands scheme uses #849FBF.
         QFont font = editor->font();
         font.setItalic(true);
         painter.setFont(font);

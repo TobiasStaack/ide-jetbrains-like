@@ -7,6 +7,7 @@
 #include "core/menu_model.h"
 
 #include <QAction>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -34,6 +35,9 @@ public:
     using state_query_t = std::function<bool(e_menu_state state)>;
     /// Callback returning the current entries of a dynamic placeholder (id "dynamic:<name>").
     using dynamic_provider_t = std::function<std::vector<menu_entry_t>(const QString& id)>;
+    /// Callback refining the state of one action like the reference's AnAction.update(); it may only narrow the
+    /// enabled and visible flags computed from the entry's e_menu_state rules.
+    using action_query_t = std::function<void(const QString& id, bool& enabled, bool& visible)>;
 
     /**
      * @brief Creates the factory.
@@ -81,6 +85,34 @@ public:
      */
     void set_dynamic_provider(dynamic_provider_t provider);
 
+    /**
+     * @brief Sets the per-action update callback (the reference's AnAction.update() logic).
+     *
+     * It runs after the e_menu_state rules every time a menu opens and before a shortcut fires.
+     * @param query Update callback.
+     */
+    void set_action_query(action_query_t query);
+
+    /**
+     * @brief Computes the state of one action from its rules and the per-action update callback.
+     * @param id      Action id.
+     * @param state   Enablement rule.
+     * @param visible Visibility rule.
+     * @param enabled Receives whether the action is enabled.
+     * @param shown   Receives whether the action is visible.
+     */
+    void action_state(const QString& id, e_menu_state state, e_menu_state visible, bool& enabled, bool& shown) const;
+
+protected:
+    /**
+     * @brief Disables a shortcut action whose rule does not hold before Qt matches the key, so the key reaches the
+     *        focused widget, like the reference IdeKeyEventDispatcher.
+     * @param watched Object receiving the event.
+     * @param event   Event.
+     * @return Always false; the event is not consumed.
+     */
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     /**
      * @brief Recursively registers shortcuts of an entry list.
@@ -95,6 +127,9 @@ private:
     bool m_rebind_connected = false;  ///< Keymap change notifications are connected.
     state_query_t m_query;      ///< Enablement query.
     dynamic_provider_t m_dynamic; ///< Provider of dynamic entries.
+    action_query_t m_action_query;                        ///< Per-action update callback.
+    QHash<QAction*, std::function<bool()>> m_bound_rules; ///< Enablement rule of each shortcut action.
+    bool m_key_filter_installed = false; ///< The application event filter for shortcut keys is installed.
 };
 
 } // namespace ts_ide

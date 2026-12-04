@@ -109,7 +109,6 @@ public:
         const QRect rect = option.rect;
         if (option.state & QStyle::State_Selected)
         {
-            // List.selectionBackground with Popup.Selection.arc.
             painter->setPen(Qt::NoPen);
             painter->setBrush(pal.selection);
             painter->drawRoundedRect(rect, k_selection_arc / 2, k_selection_arc / 2);
@@ -175,14 +174,18 @@ public:
         layout->setContentsMargins(1 + k_list_border, 1 + k_list_border, 1 + k_list_border, 1 + k_list_border);
         layout->setSpacing(4);
 
-        // Speed search field of ListWithFilter, shown once the user types.
         m_search = new QLabel(this);
-        on_theme_changed(m_search, [=]() { const palette_t& pal = get_palette(); m_search->setStyleSheet(QStringLiteral("QLabel { color: %1; padding: 2px 6px; }").arg(pal.text.name())); });
+        on_theme_changed(m_search,
+                         [=]()
+                         {
+                             const palette_t& pal = get_palette();
+                             m_search->setStyleSheet(
+                                 QStringLiteral("QLabel { color: %1; padding: 2px 6px; }").arg(pal.text.name()));
+                         });
         m_search->hide();
         layout->addWidget(m_search);
 
         m_list = new QListWidget(this);
-        // Popup lists paint the focused selection while typing goes elsewhere (ALWAYS_PAINT_SELECTION_AS_FOCUSED).
         m_list->setProperty("ts_always_focused", true);
         m_list->setFrameShape(QFrame::NoFrame);
         m_list->setItemDelegate(new c_nav_popup_delegate(m_list));
@@ -210,7 +213,6 @@ public:
         {
             m_list->setCurrentRow(0);
         }
-        // A single click completes, as in the reference popup list.
         connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { complete(item); });
         const int rows = std::min<int>(children.size(), k_popup_max_rows);
         const int scroll = children.size() > k_popup_max_rows ? 12 : 0;
@@ -367,7 +369,6 @@ private:
         {
             m_list->setCurrentItem(first);
         }
-        // The popup sits above the status bar, so keep its bottom edge in place while it grows or shrinks.
         const int bottom = geometry().bottom();
         adjustSize();
         move(x(), bottom - height() + 1);
@@ -448,7 +449,6 @@ void c_nav_bar::layout_items()
         const item_t& item = m_items[i];
         const bool last = i + 1 == m_items.size();
         int width = (i == 0 ? 0 : k_chevron_size) + 2 * k_ipad_h + metrics.horizontalAdvance(item.name);
-        // The new UI shows an icon only for module content roots (8x8) and the last item.
         if (item.module_root)
         {
             width += 8 + k_icon_gap;
@@ -477,7 +477,6 @@ QSize c_nav_bar::minimumSizeHint() const
 
 int c_nav_bar::scroll_offset() const
 {
-    // The reference scrolls the panel so that the last item stays visible.
     const int total = sizeHint().width();
     return total > width() ? width() - total : 0;
 }
@@ -508,7 +507,6 @@ void c_nav_bar::paintEvent(QPaintEvent* event)
     painter.setRenderHint(QPainter::Antialiasing);
     painter.translate(scroll_offset(), 0);
     const QFontMetrics metrics(font());
-    // The rects were laid out for the current height; recentre them if the widget was resized since.
     const int dy = (height() - (metrics.height() + 2 * k_ipad_v)) / 2 - (m_rects.empty() ? 0 : m_rects[0].top());
     for (size_t i = 0; i < m_items.size(); ++i)
     {
@@ -527,16 +525,13 @@ void c_nav_bar::paintEvent(QPaintEvent* event)
         const bool selected = index == m_selected;
         if (hovered || selected)
         {
-            // StatusBar.Breadcrumbs.hoverBackground, equal to StatusBar.Widget.hoverBackground in every theme.
             painter.setPen(Qt::NoPen);
-            // The bar never takes the focus, so an item whose popup is open shows selectionInactiveBackground.
             painter.setBrush(selected ? pal.crumb_selection_inactive_bg : pal.status_widget_hover_bg);
             painter.drawRoundedRect(rect, k_highlight_arc / 2, k_highlight_arc / 2);
         }
         int x = rect.x() + k_ipad_h;
         if (item.module_root)
         {
-            // AllIcons.Nodes.Module8x8, painted one pixel lower than centred.
             c_icon_painter::draw_svg(painter, QRectF(x, rect.y() + (rect.height() - 8) / 2.0 + 1, 8, 8),
                                      QStringLiteral("node_module8"));
             x += 8 + k_icon_gap;
@@ -554,7 +549,6 @@ void c_nav_bar::paintEvent(QPaintEvent* event)
             }
             x += 16 + k_icon_gap;
         }
-        // StatusBar.Breadcrumbs.foreground / hoverForeground / selectionInactiveForeground.
         painter.setPen(hovered || selected ? pal.status_widget_hover_fg : pal.status_widget_fg);
         painter.drawText(QRect(x, rect.y(), rect.right() - x + 1, rect.height()), Qt::AlignVCenter | Qt::AlignLeft,
                          item.name);
@@ -633,7 +627,6 @@ void c_nav_bar::show_popup(int index, const QStringList& children, const QString
     const QStringList list = children.isEmpty() ? list_children(m_items[static_cast<size_t>(index)].path) : children;
     if (list.isEmpty())
     {
-        // Files and empty folders have no popup; the item just stays selected until the next click elsewhere.
         m_selected = -1;
         return;
     }
@@ -657,7 +650,6 @@ void c_nav_bar::show_popup(int index, const QStringList& children, const QString
         m_selected = -1;
         update();
     };
-    // Above the item, shifted left by navBarPopupOffset, as the reference does for a nav bar in the status bar.
     const QRect rect = m_rects[static_cast<size_t>(index)];
     QPoint pos = mapToGlobal(QPoint(rect.x() + scroll_offset() - (index == 0 ? 0 : k_popup_offset), k_panel_top));
     pos.ry() -= popup->height();
@@ -673,8 +665,6 @@ void c_nav_bar::show_popup(int index, const QStringList& children, const QString
 
 void c_nav_bar::complete(int index, const QString& child)
 {
-    // The reference autoExpand: a file (or an empty folder) navigates; a folder with a single child folder is
-    // expanded further; otherwise the bar is extended and the next popup lists the children.
     if (!QFileInfo(child).isDir())
     {
         m_selected = -1;
@@ -697,7 +687,6 @@ void c_nav_bar::complete(int index, const QString& child)
     {
         if (children.isEmpty() || (children.size() == 1 && !QFileInfo(children.first()).isDir()))
         {
-            // A leaf (or a single file): keep the previous state and offer the item itself.
             if (children.size() == 1)
             {
                 expanded.push_back(current);

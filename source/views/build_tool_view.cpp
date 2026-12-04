@@ -5,10 +5,12 @@
 #include "views/build_tool_view.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
+#include "widgets/action_state.h"
 #include "widgets/flat_button.h"
 #include "widgets/tool_window.h"
 
 #include <QDir>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
 #include <QMenu>
@@ -146,7 +148,7 @@ pom_t read_pom(const QString& path)
     QStringList stack;
     QString artifact;
     QString name;
-    QMap<QString, QString> current; // Fields of the dependency / plugin / profile being read.
+    QMap<QString, QString> current;
     while (!xml.atEnd())
     {
         xml.readNext();
@@ -235,7 +237,6 @@ c_build_tool_view::c_build_tool_view(e_build_tool tool, QWidget* parent) : QWidg
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    // MavenProjectBundle "maven.navigator.nothing.to.display"; the Gradle text is not in the reference bundles.
     m_tree = new c_empty_tree(tool == e_build_tool::maven ? tr("There are no Maven projects to display.")
                                                           : tr("There are no linked Gradle projects."),
                               this);
@@ -279,6 +280,7 @@ c_build_tool_view::c_build_tool_view(e_build_tool tool, QWidget* parent) : QWidg
 
 c_build_tool_view::~c_build_tool_view()
 {
+    release_view_states(this);
     if (m_process)
     {
         m_process->kill();
@@ -347,6 +349,92 @@ QString c_build_tool_view::command_for(const QStringList& tasks) const
     return parts.join(QLatin1Char(' '));
 }
 
+QString c_build_tool_view::managed_key() const
+{
+    return QStringLiteral("maven/managed_files/") + QString(m_root).replace(QLatin1Char('/'), QLatin1Char('|'));
+}
+
+QStringList c_build_tool_view::managed_files() const
+{
+    return store()
+        .value(managed_key(), QStringList { QDir(m_root).filePath(QStringLiteral("pom.xml")) })
+        .toStringList();
+}
+
+QStringList c_build_tool_view::selected_project_files() const
+{
+    QStringList files;
+    for (const QTreeWidgetItem* item : m_tree->selectedItems())
+    {
+        const QString path = item->data(0, k_path_role).toString();
+        if (path.endsWith(QLatin1String("pom.xml")))
+        {
+            files << path;
+        }
+    }
+    return files;
+}
+
+bool c_build_tool_view::can_remove_managed_files() const
+{
+    const QStringList selected = selected_project_files();
+    if (selected.isEmpty())
+    {
+        return false;
+    }
+    const QStringList managed = managed_files();
+    for (const QTreeWidgetItem* item : m_tree->selectedItems())
+    {
+        if (!item->data(0, k_path_role).toString().endsWith(QLatin1String("pom.xml")))
+        {
+            continue;
+        }
+        const QTreeWidgetItem* aggregator = item;
+        while (aggregator->parent())
+        {
+            aggregator = aggregator->parent();
+        }
+        const QString root_pom = aggregator->data(0, k_path_role).toString();
+        if (aggregator != item && managed.contains(root_pom) && !selected.contains(root_pom))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void c_build_tool_view::add_managed_file()
+{
+    const QString path =
+        QFileDialog::getOpenFileName(this, tr("Select Maven Projects"), m_root, QStringLiteral("pom.xml (pom.xml)"));
+    if (path.isEmpty())
+    {
+        return;
+    }
+    QStringList managed = managed_files();
+    if (!managed.contains(path))
+    {
+        managed << path;
+        store().setValue(managed_key(), managed);
+    }
+    reload();
+}
+
+void c_build_tool_view::remove_managed_files()
+{
+    if (!can_remove_managed_files())
+    {
+        return;
+    }
+    QStringList managed = managed_files();
+    for (const QString& path : selected_project_files())
+    {
+        managed.removeAll(path);
+    }
+    store().setValue(managed_key(), managed);
+    reload();
+}
+
 void c_build_tool_view::reload()
 {
     m_tree->clear();
@@ -357,9 +445,19 @@ void c_build_tool_view::reload()
     }
     if (m_tool == e_build_tool::maven)
     {
-        add_maven_project(QDir(m_root).filePath(QStringLiteral("pom.xml")), nullptr);
+        for (const QString& pom : managed_files())
+        {
+            if (QFileInfo::exists(pom))
+            {
+                add_maven_project(pom, nullptr);
+            }
+        }
     }
-    else
+    else if (!store()
+                  .value(QStringLiteral("gradle/detached/") +
+                             QString(m_root).replace(QLatin1Char('/'), QLatin1Char('|')),
+                         false)
+                  .toBool())
     {
         build_gradle_tree();
     }
@@ -377,7 +475,6 @@ void c_build_tool_view::add_maven_project(const QString& pom_path, QTreeWidgetIt
     }
     project->setData(0, k_path_role, pom_path);
 
-    // MavenProjectBundle "view.node.*".
     QTreeWidgetItem* lifecycle = add_item(project, tr("Lifecycle"), QStringLiteral("folder"));
     for (const char* phase :
          { "clean", "validate", "compile", "test", "package", "verify", "install", "site", "deploy" })
@@ -474,7 +571,6 @@ void c_build_tool_view::build_gradle_tree()
     auto* project = new QTreeWidgetItem(m_tree, { name });
     project->setIcon(0, c_icon_painter::svg_icon(QStringLiteral("gradle")));
     project->setData(0, k_path_role, first_existing(dir, c_gradle_scripts + c_gradle_settings));
-    // The reference ExternalSystemBundle node names.
     m_tasks = add_item(project, tr("Tasks"), QStringLiteral("folder"));
     add_item(m_tasks, m_loaded ? tr("No tasks") : tr("Loading\u2026"), QString())->setDisabled(true);
     add_gradle_dependencies(first_existing(dir, c_gradle_scripts), project);
@@ -488,7 +584,6 @@ void c_build_tool_view::build_gradle_tree()
     project->setExpanded(true);
     m_tasks->setExpanded(true);
 
-    // Tasks come from Gradle itself, which may download its distribution, so they load only once the view is shown.
     if (!isVisible())
     {
         return;
@@ -551,7 +646,6 @@ void c_build_tool_view::add_gradle_dependencies(const QString& script, QTreeWidg
     {
         return;
     }
-    // Dependency declarations: configuration("group:name:version") or configuration 'group:name:version'.
     static const QRegularExpression c_dependency(
         QStringLiteral("^\\s*(\\w+)\\s*\\(?\\s*[\"']([^\"'\\s]+:[^\"'\\s]+)[\"']"),
         QRegularExpression::MultilineOption);
@@ -586,7 +680,6 @@ void c_build_tool_view::apply_gradle_tasks(const QString& output)
         return;
     }
     qDeleteAll(m_tasks->takeChildren());
-    // "Build tasks" followed by a dashed line starts a group; "name - description" lines are tasks.
     const QStringList lines = output.split(QLatin1Char('\n'));
     QTreeWidgetItem* group = nullptr;
     for (int i = 0; i < lines.size(); ++i)
@@ -683,15 +776,38 @@ void c_build_tool_view::install_actions(c_tool_window* window)
         QObject::connect(button, &QAbstractButton::toggled, button, [key](bool on) { store().setValue(key, on); });
         return button;
     };
-    // The reference ExternalSystemView.ActionsToolbar (Gradle) and Maven.NavigatorActionsToolbar, in order.
     if (gradle)
     {
         connect(add(QString(), e_icon::refresh, tr("Sync All Gradle Projects")), &QAbstractButton::clicked, this,
-                &c_build_tool_view::reload);
+                [this]()
+                {
+                    store().remove(QStringLiteral("gradle/detached/") +
+                                   QString(m_root).replace(QLatin1Char('/'), QLatin1Char('|')));
+                    reload();
+                });
         connect(
             add(QStringLiteral("download"), e_icon::none, tr("Download Sources")), &QAbstractButton::clicked, this,
             [this]()
             { emit run_requested(tr("Download Sources"), command_for({ QStringLiteral("dependencies") }), m_root); });
+        c_flat_button* detach = add(QString(), e_icon::remove, tr("Unlink Gradle Project"));
+        connect(detach, &QAbstractButton::clicked, this,
+                [this]()
+                {
+                    store().setValue(QStringLiteral("gradle/detached/") +
+                                         QString(m_root).replace(QLatin1Char('/'), QLatin1Char('|')),
+                                     true);
+                    reload();
+                });
+        bind_view_state(m_tree,
+                        [this, detach]()
+                        {
+                            bool project = false;
+                            for (const QTreeWidgetItem* item : m_tree->selectedItems())
+                            {
+                                project = project || item->parent() == nullptr;
+                            }
+                            detach->setEnabled(project);
+                        });
         connect(add(QStringLiteral("run_anything"), e_icon::none, tr("Execute Gradle Task")), &QAbstractButton::clicked,
                 this, &c_build_tool_view::execute_dialog);
         toggle(QStringLiteral("offline_mode"), tr("Toggle Offline Mode"), QStringLiteral("gradle/offline"));
@@ -716,7 +832,23 @@ void c_build_tool_view::install_actions(c_tool_window* window)
                     emit run_requested(tr("Download Sources"), command_for({ QStringLiteral("dependency:sources") }),
                                        m_root);
                 });
-        connect(add(QString(), e_icon::run, tr("Run Maven Build")), &QAbstractButton::clicked, this,
+        connect(add(QString(), e_icon::plus, tr("Add Maven Projects")), &QAbstractButton::clicked, this,
+                &c_build_tool_view::add_managed_file);
+        c_flat_button* remove_managed = add(QString(), e_icon::remove, tr("Unlink Maven Projects"));
+        connect(remove_managed, &QAbstractButton::clicked, this, &c_build_tool_view::remove_managed_files);
+        bind_view_state(m_tree, [this, remove_managed]() { remove_managed->setEnabled(can_remove_managed_files()); });
+        c_flat_button* run_build = add(QString(), e_icon::run, tr("Run Maven Build"));
+        bind_view_state(m_tree,
+                        [this, run_build]()
+                        {
+                            bool goals = false;
+                            for (const QTreeWidgetItem* item : m_tree->selectedItems())
+                            {
+                                goals = goals || !item->data(0, k_run_role).toString().isEmpty();
+                            }
+                            run_build->setEnabled(goals);
+                        });
+        connect(run_build, &QAbstractButton::clicked, this,
                 [this]()
                 {
                     QTreeWidgetItem* item = m_tree->currentItem();

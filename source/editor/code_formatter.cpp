@@ -105,13 +105,10 @@ QString c_code_formatter::clang_style_argument(const QString& file_path, bool do
     const QString directory = QFileInfo(file_path).absolutePath();
     if (!find_upwards(directory, { QStringLiteral(".clang-format"), QStringLiteral("_clang-format") }))
     {
-        // The fallback style has a column limit, so it never keeps line breaks.
         return QStringLiteral("--style=") + fallback_clang_style();
     }
     if (do_not_keep_breaks && keeps_line_breaks(file_path))
     {
-        // A column limit of 0 makes clang-format keep the input's line breaks; the reference's right margin
-        // (120) lets it recompute them. The rest of the style is inherited from the .clang-format file.
         return QStringLiteral("--style={BasedOnStyle: InheritParentConfig, ColumnLimit: 120}");
     }
     return QStringLiteral("--style=file");
@@ -183,7 +180,6 @@ format_result_t c_code_formatter::format(const QString& file_path, const QString
     const e_language language = c_syntax_highlighter::detect_language(file_path);
     format_result_t result;
 
-    // Code cleanup runs first; the ranges then follow its edits.
     QString text = input;
     std::vector<line_range_t> lines = request.lines;
     QStringList tools_used;
@@ -233,8 +229,6 @@ format_result_t c_code_formatter::format(const QString& file_path, const QString
         return r;
     };
 
-    // Each candidate: program + arguments; the first installed one is used. native_ranges tells whether the
-    // arguments already restrict the formatter to the requested lines.
     struct candidate_t
     {
         QString program;
@@ -274,7 +268,6 @@ format_result_t c_code_formatter::format(const QString& file_path, const QString
                              true };
     if (!lines.empty())
     {
-        // Prettier takes one character range: the start of the first line to the end of the last one.
         int start = 0;
         for (int i = 0; i < range_min && i < all_lines.size(); ++i)
         {
@@ -352,7 +345,6 @@ format_result_t c_code_formatter::format(const QString& file_path, const QString
         break;
     }
 
-    // Keeps only the hunks of a whole-text result that touch the requested lines.
     const auto restrict_to_lines = [&](const QString& formatted)
     {
         if (lines.empty())
@@ -399,7 +391,6 @@ format_result_t c_code_formatter::format(const QString& file_path, const QString
         QString error;
         if (request.optimize_imports && candidate.program == QLatin1String("ruff"))
         {
-            // Python "Optimize imports": isort rules and unused imports, as ruff's fixes.
             QString sorted;
             if (run_filter(QStringLiteral("ruff"),
                            { QStringLiteral("check"), QStringLiteral("--select"), QStringLiteral("I,F401"),
@@ -422,7 +413,6 @@ format_result_t c_code_formatter::format(const QString& file_path, const QString
         return result;
     }
 
-    // No external tool: built-in re-indenter for brace languages, otherwise leave text alone.
     result.ok = true;
     result.tool = QStringLiteral("built-in");
     const bool braces = language == e_language::cpp || language == e_language::java ||
@@ -445,7 +435,6 @@ void c_code_formatter::cleanup(const QString& file_path, const QString& text, co
     QString error;
     if (c_syntax_highlighter::detect_language(file_path) == e_language::python)
     {
-        // ruff's safe fixes are the Python counterpart of the reference's cleanup inspections.
         result.ok = run_filter(QStringLiteral("ruff"),
                                { QStringLiteral("check"), QStringLiteral("--fix"), QStringLiteral("--exit-zero"),
                                  QStringLiteral("--quiet"), QStringLiteral("--stdin-filename"), info.fileName(),
@@ -457,7 +446,6 @@ void c_code_formatter::cleanup(const QString& file_path, const QString& text, co
         return;
     }
 
-    // clang-tidy reads files only: fix a temporary copy with the compile flags of the real file.
     result.tool = QStringLiteral("clang-tidy");
     QTemporaryDir temp;
     if (!temp.isValid())
@@ -476,8 +464,6 @@ void c_code_formatter::cleanup(const QString& file_path, const QString& text, co
         out.write(text.toUtf8());
     }
 
-    // Compile flags: the compilation database entry of the file, else of a source with the same base name or
-    // in the same directory (headers), else plain C++17.
     QStringList flags;
     QDir dir(directory);
     for (int depth = 0; depth < 40 && flags.isEmpty(); ++depth)
@@ -503,10 +489,10 @@ void c_code_formatter::cleanup(const QString& file_path, const QString& text, co
                 const QJsonObject entry = value.toObject();
                 const QFileInfo source(QDir(entry.value(QStringLiteral("directory")).toString())
                                            .absoluteFilePath(entry.value(QStringLiteral("file")).toString()));
-                const int score = source.absoluteFilePath() == info.absoluteFilePath()           ? 4
-                                  : source.completeBaseName() == info.completeBaseName()         ? 3
-                                  : source.absolutePath() == info.absolutePath()                 ? 2
-                                                                                                 : 1;
+                const int score = source.absoluteFilePath() == info.absoluteFilePath()   ? 4
+                                  : source.completeBaseName() == info.completeBaseName() ? 3
+                                  : source.absolutePath() == info.absolutePath()         ? 2
+                                                                                         : 1;
                 if (score > best_score)
                 {
                     best = entry;
@@ -539,13 +525,11 @@ void c_code_formatter::cleanup(const QString& file_path, const QString& text, co
                          !(QFileInfo(argument).isAbsolute() && QFileInfo(argument) == QFileInfo(source)) &&
                          !argument.startsWith(QLatin1String("-M")) && argument != QLatin1String("--"))
                 {
-                    // Relative include paths are relative to the entry's directory.
                     if (argument.startsWith(QLatin1String("-I")) && argument.size() > 2 &&
                         QDir::isRelativePath(argument.mid(2)))
                     {
-                        flags << QStringLiteral("-I") +
-                                     QDir(best.value(QStringLiteral("directory")).toString())
-                                         .absoluteFilePath(argument.mid(2));
+                        flags << QStringLiteral("-I") + QDir(best.value(QStringLiteral("directory")).toString())
+                                                            .absoluteFilePath(argument.mid(2));
                     }
                     else
                     {
@@ -564,7 +548,6 @@ void c_code_formatter::cleanup(const QString& file_path, const QString& text, co
     {
         flags << QStringLiteral("-std=c++17");
     }
-    // Quoted includes of the real file resolve next to it, not next to the temporary copy.
     flags << QStringLiteral("-iquote") << directory;
     const QString suffix = info.suffix().toLower();
     if (suffix == QLatin1String("h") || suffix == QLatin1String("hpp") || suffix == QLatin1String("hh") ||
@@ -593,7 +576,6 @@ void c_code_formatter::cleanup(const QString& file_path, const QString& text, co
     }
     else
     {
-        // Without a project configuration: fixes that only remove redundancy, like the reference's cleanup set.
         args << QStringLiteral("--checks=-*,readability-redundant-*,modernize-use-nullptr,modernize-use-override,"
                                "modernize-redundant-void-arg,readability-simplify-boolean-expr");
     }
@@ -606,7 +588,8 @@ void c_code_formatter::cleanup(const QString& file_path, const QString& text, co
         }
         const QJsonArray filter { QJsonObject { { QStringLiteral("name"), info.fileName() },
                                                 { QStringLiteral("lines"), ranges } } };
-        args << QStringLiteral("--line-filter=") + QString::fromUtf8(QJsonDocument(filter).toJson(QJsonDocument::Compact));
+        args << QStringLiteral("--line-filter=") +
+                    QString::fromUtf8(QJsonDocument(filter).toJson(QJsonDocument::Compact));
     }
     args << copy << QStringLiteral("--") << flags;
 
@@ -619,7 +602,6 @@ void c_code_formatter::cleanup(const QString& file_path, const QString& text, co
         result.error = QObject::tr("clang-tidy did not finish");
         return;
     }
-    // A non-zero exit code only reports remaining diagnostics or compile errors; the fixes are in the copy.
     QFile in(copy);
     if (!in.open(QIODevice::ReadOnly))
     {
@@ -700,12 +682,10 @@ std::vector<diff_hunk_t> c_code_formatter::diff_lines(const QString& before, con
     }
     if (rows == 0 || cols == 0 || static_cast<qint64>(rows + 1) * (cols + 1) > 16'000'000)
     {
-        // Pure insertion / deletion, or too large for the table: one hunk.
         hunks.push_back({ prefix, rows, prefix, cols });
         return hunks;
     }
 
-    // Longest common subsequence of the middle part, then walk it to collect the hunks.
     std::vector<quint16> table(static_cast<size_t>(rows + 1) * (cols + 1), 0);
     const auto at = [&](int i, int j) -> quint16& { return table[static_cast<size_t>(i) * (cols + 1) + j]; };
     for (int i = rows - 1; i >= 0; --i)
@@ -816,7 +796,6 @@ QString c_code_formatter::reindent(const QString& text)
         }
         if (!comment_line && !trimmed.startsWith(QLatin1String("//")))
         {
-            // Count brackets outside of string literals.
             bool in_string = false;
             QChar quote;
             for (int i = 0; i < trimmed.size(); ++i)

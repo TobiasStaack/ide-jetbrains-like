@@ -53,7 +53,6 @@ protected:
     void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
     {
         QStyledItemDelegate::initStyleOption(option, index);
-        // The reference selection follows the view's keyboard focus, not the window activation.
         const bool focused = view_has_focus(option->widget);
         if (focused)
         {
@@ -307,7 +306,6 @@ bool has_control_ring(const QWidget* widget)
     }
     if (const auto* edit = qobject_cast<const QLineEdit*>(widget))
     {
-        // Line edits inside spin boxes and combo boxes share the ring of their owner.
         const QWidget* parent = edit->parentWidget();
         return edit->hasFrame() && !qobject_cast<const QAbstractSpinBox*>(parent) &&
                !qobject_cast<const QComboBox*>(parent);
@@ -498,10 +496,9 @@ int c_ide_style::pixelMetric(PixelMetric metric, const QStyleOption* option, con
         return 0;
     case PM_ButtonShiftHorizontal:
     case PM_ButtonShiftVertical:
-        // The reference never shifts a pressed button's icon or text; Fusion would move it by one pixel.
         return 0;
     case PM_MenuVMargin:
-        return 5; // Menu.borderInsets top / bottom 6 including the 1 px panel.
+        return 5;
     case PM_MenuPanelWidth:
         return 1;
     case PM_SmallIconSize:
@@ -528,8 +525,6 @@ QRect c_ide_style::subElementRect(SubElement element, const QStyleOption* option
     case SE_CheckBoxLayoutItem:
     case SE_RadioButtonLayoutItem:
     {
-        // The icon cell starts with transparent space (CheckBox.borderInsets left); layouts with a margin align the
-        // visible box, like the visual paddings of the reference. The 24 px cell counts as 22 px in vertical layouts.
         const check_metrics_t metrics = button_metrics(element == SE_RadioButtonLayoutItem);
         const int vertical = qMax(0, (metrics.cell - 22) / 2);
         return option->rect.adjusted(box_at_edge(widget) ? 0 : metrics.inset, vertical, 0, -vertical);
@@ -537,7 +532,6 @@ QRect c_ide_style::subElementRect(SubElement element, const QStyleOption* option
     case SE_CheckBoxIndicator:
     case SE_RadioButtonIndicator:
     {
-        // The icon cell at the left edge (shifted left by the inset when the box sits at the edge), centred vertically.
         const check_metrics_t metrics = button_metrics(element == SE_RadioButtonIndicator);
         const QRect& r = option->rect;
         const int x = r.left() - (box_at_edge(widget) ? metrics.inset : 0);
@@ -547,7 +541,6 @@ QRect c_ide_style::subElementRect(SubElement element, const QStyleOption* option
     case SE_CheckBoxContents:
     case SE_RadioButtonContents:
     {
-        // The text after the cell and CheckBox.textIconGap / RadioButton.iconTextGap.
         const bool radio = element == SE_RadioButtonContents;
         const check_metrics_t metrics = button_metrics(radio);
         const QRect indicator = subElementRect(radio ? SE_RadioButtonIndicator : SE_CheckBoxIndicator, option, widget);
@@ -566,7 +559,6 @@ void c_ide_style::polish(QWidget* widget)
     if (auto* view = qobject_cast<QAbstractItemView*>(widget);
         view && view->itemDelegate() && view->itemDelegate()->metaObject() == &QStyledItemDelegate::staticMetaObject)
     {
-        // Views with the default delegate get one that keeps the item colours on selected rows.
         view->setItemDelegate(new c_row_text_delegate(view));
     }
     if (auto* view = qobject_cast<QAbstractItemView*>(widget))
@@ -585,7 +577,6 @@ void c_ide_style::polish(QWidget* widget)
     }
     if (widget->inherits("QCheckBox") || widget->inherits("QRadioButton"))
     {
-        // Edge-aligned buttons (Settings) need their focus ring painted into the gutter.
         widget->removeEventFilter(c_focus_ring_tracker::instance());
         widget->installEventFilter(c_focus_ring_tracker::instance());
     }
@@ -601,11 +592,10 @@ void c_ide_style::drawPrimitive(PrimitiveElement element, const QStyleOption* op
 {
     if (element == PE_FrameMenu)
     {
-        return; // drawn together with the panel
+        return;
     }
     if (element == PE_PanelMenu || (element == PE_Widget && qobject_cast<const QMenu*>(widget)))
     {
-        // Popup.background / Popup.borderColor with the 8 px Component.arc of the Islands theme.
         const palette_t& pal = get_palette();
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
@@ -618,8 +608,6 @@ void c_ide_style::drawPrimitive(PrimitiveElement element, const QStyleOption* op
     if (element == PE_IndicatorCheckBox || element == PE_IndicatorRadioButton ||
         element == PE_IndicatorItemViewItemCheck)
     {
-        // LafIconLookup "checkBox*" / "radio*" icons; item views paint them like the reference renderer check box,
-        // which never has the focus.
         const Qt::CheckState state = (option->state & State_NoChange) ? Qt::PartiallyChecked
                                      : (option->state & State_On)     ? Qt::Checked
                                                                       : Qt::Unchecked;
@@ -637,8 +625,6 @@ QSize c_ide_style::sizeFromContents(ContentsType type, const QStyleOption* optio
 {
     if (type == CT_CheckBox || type == CT_RadioButton)
     {
-        // Icon cell, gap and text (no gap without text); the cell's leading inset is outside when the box is at the
-        // edge.
         const check_metrics_t metrics = button_metrics(type == CT_RadioButton);
         const auto* button = qstyleoption_cast<const QStyleOptionButton*>(option);
         const bool has_text = button && (!button->text.isEmpty() || !button->icon.isNull());
@@ -666,7 +652,6 @@ QSize c_ide_style::sizeFromContents(ContentsType type, const QStyleOption* optio
     const QString label = tab >= 0 ? text.left(tab) : text;
     const QString shortcut = tab >= 0 ? text.mid(tab + 1) : QString();
     int width = k_text_x + metrics.horizontalAdvance(QString(label).remove(QLatin1Char('&'))) + k_right_margin;
-    // QMenu adds the widest shortcut (reservedShortcutWidth) to every row itself, so only the gap is added here.
     if (!shortcut.isEmpty() || item->menuItemType == QStyleOptionMenuItem::SubMenu)
     {
         width += k_shortcut_gap;
@@ -681,7 +666,6 @@ void c_ide_style::drawControl(ControlElement element, const QStyleOption* option
     const auto* button = qstyleoption_cast<const QStyleOptionButton*>(option);
     if ((element == CE_CheckBox || element == CE_RadioButton) && button)
     {
-        // The icon (with its own focus ring) and the label; the reference paints no focus rectangle around the text.
         const bool radio = element == CE_RadioButton;
         QStyleOptionButton sub = *button;
         sub.rect = subElementRect(radio ? SE_RadioButtonIndicator : SE_CheckBoxIndicator, button, widget);
@@ -716,12 +700,10 @@ void c_ide_style::drawControl(ControlElement element, const QStyleOption* option
     if (selected)
     {
         QPainterPath path;
-        // IdeaMenuUI.paintRoundSelection: PopupMenu.Selection.outerInsets (1, 7) and arc diameter 8.
         path.addRoundedRect(QRectF(r.adjusted(k_selection_inset, 1, -k_selection_inset, -1)), 4, 4);
         painter->fillPath(path, pal.selection);
     }
 
-    // Icon (or check mark for checkable entries without icon).
     const QRect icon_rect(r.left() + k_icon_x, r.top() + (r.height() - 16) / 2, 16, 16);
     if (!item->icon.isNull())
     {
@@ -729,7 +711,6 @@ void c_ide_style::drawControl(ControlElement element, const QStyleOption* option
     }
     else if (item->checkType != QStyleOptionMenuItem::NotCheckable && item->checked)
     {
-        // e_icon::check maps to the commit icon; menus need the plain check mark.
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
         painter->setPen(QPen(enabled ? pal.text : pal.text_disabled, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
@@ -738,12 +719,10 @@ void c_ide_style::drawControl(ControlElement element, const QStyleOption* option
         painter->restore();
     }
 
-    // Label (with mnemonic underline, like IntelliJ) and right-aligned shortcut.
     const qsizetype tab = item->text.indexOf(QLatin1Char('\t'));
     const QString label = tab >= 0 ? item->text.left(tab) : item->text;
     const QString shortcut = tab >= 0 ? item->text.mid(tab + 1) : QString();
     painter->setFont(item->font);
-    // BegMenuItemUI: MenuItem.selectionForeground on the armed row.
     painter->setPen(!enabled ? pal.text_disabled : selected ? pal.selection_text : pal.text);
     const QRect text_rect(r.left() + k_text_x, r.top(), r.width() - k_text_x - k_right_margin, r.height());
     painter->drawText(text_rect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextShowMnemonic, label);
@@ -751,17 +730,14 @@ void c_ide_style::drawControl(ControlElement element, const QStyleOption* option
     if (item->menuItemType == QStyleOptionMenuItem::SubMenu)
     {
         const QRectF chevron(r.right() - k_right_margin - 6, r.top() + (r.height() - 16) / 2.0, 16, 16);
-        // IconUtil.paintSelectionAwareIcon only patches the old icon colours (iconColorsOnSelection); the new UI
-        // chevron keeps its colour on the armed row.
         c_icon_painter::draw_svg(*painter, chevron, QStringLiteral("chevron_right"));
     }
     else if (!shortcut.isEmpty())
     {
-        // MenuItem.acceleratorForeground, MenuItem.acceleratorSelectionForeground on the armed row.
         painter->setPen(!enabled ? pal.text_disabled : selected ? pal.accelerator_selected : pal.accelerator);
         painter->drawText(text_rect, Qt::AlignVCenter | Qt::AlignRight, shortcut);
     }
     painter->restore();
 }
 
-} // namespace ts_i
+} // namespace ts_ide

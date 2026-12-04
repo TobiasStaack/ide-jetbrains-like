@@ -62,7 +62,6 @@ c_syntax_highlighter::c_syntax_highlighter(QTextDocument* document, e_language l
         build_rules();
     };
     load_colours();
-    // The formats bake the palette colours in; rebuild them when the theme changes.
     connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, this,
             [this, load_colours]()
             {
@@ -323,8 +322,6 @@ void c_syntax_highlighter::build_rules()
         break;
     case e_language::sql:
     {
-        // The reference SQL attributes (SQL_KEYWORD, SQL_TYPE, SQL_NUMBER, SQL_STRING, SQL_LINE_COMMENT) fall back to
-        // the scheme's DEFAULT_* keys, so the palette's syntax colours apply. Keywords are case-insensitive.
         const QString sql_words = QStringLiteral(
             "select from where and or not in is null like ilike between exists as on join inner left right "
             "full outer cross natural using group by order having limit offset fetch first next rows only "
@@ -388,7 +385,6 @@ void c_syntax_highlighter::highlightBlock(const QString& text)
     default:
         break;
     }
-    // Inline hints: widen the character before each hint so the text leaves room for it.
     if (editor_hooks_t::inline_hint_gaps)
     {
         for (const QPair<int, int>& gap : editor_hooks_t::inline_hint_gaps(document(), currentBlock()))

@@ -9,6 +9,9 @@
 
 #include <QWidget>
 
+#include <functional>
+
+class QAbstractButton;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -38,6 +41,9 @@ public:
      */
     explicit c_remote_host_view(QWidget* parent = nullptr);
 
+    /** @brief Releases the toolbar state bindings before the child widgets are destroyed. */
+    ~c_remote_host_view() override;
+
     /** @brief Reloads the selected server's root. */
     void refresh();
 
@@ -49,6 +55,22 @@ public:
      * @param local Absolute local path.
      */
     void select_local(const QString& local);
+
+    /**
+     * @brief Keeps the header actions enabled like the reference WebServerToolWindowPanel.
+     *
+     * Refresh needs a server tree, Select Opened File a selected server and an editor file with a deployment path
+     * mapping, and Collapse All (a DefaultTreeExpander) rows in the tree.
+     * @param refresh      Refresh button.
+     * @param locate       Select Opened File in Remote Host button.
+     * @param collapse     Collapse All button.
+     * @param current_file Returns the file of the current editor (empty without one).
+     */
+    void bind_header_actions(QAbstractButton* refresh, QAbstractButton* locate, QAbstractButton* collapse,
+                             std::function<QString()> current_file);
+
+    /** @brief Re-applies the header action states, for example after the current editor changed. */
+    void update_header_actions();
 
     /**
      * @brief Shows the View Options menu (Show Date / Size / Permissions, Highlight Symlinks / Mappings).
@@ -101,6 +123,7 @@ private:
 
     QComboBox* m_servers = nullptr;   ///< Server selector.
     QTreeWidget* m_tree = nullptr;    ///< Remote file tree.
+    std::function<void()> m_update_header; ///< Applies the header action states.
     bool m_show_date = false;         ///< "Show Date".
     bool m_show_size = false;         ///< "Show Size".
     bool m_show_permissions = false;  ///< "Show Permissions".

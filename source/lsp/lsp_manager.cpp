@@ -116,7 +116,6 @@ const std::vector<lsp_server_t>& c_lsp_manager::servers()
 
 QStringList c_lsp_manager::resolve_command(const lsp_server_t& server)
 {
-    // Settings > Plugins: a disabled language server plugin is never started.
     if (!plugins::enabled(server.key))
     {
         return {};
@@ -129,7 +128,6 @@ QStringList c_lsp_manager::resolve_command(const lsp_server_t& server)
     {
         return QProcess::splitCommand(custom);
     }
-    // Servers downloaded by the IDE live in <data dir>/ts-ide/lsp/<key>/bin (the reference "Download" flow).
     const QString downloaded = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
                                QStringLiteral("/ts-ide/lsp/") + server.key + QStringLiteral("/bin/");
     for (const QStringList& candidate : server.commands)
@@ -146,7 +144,6 @@ QStringList c_lsp_manager::resolve_command(const lsp_server_t& server)
         if (!QStandardPaths::findExecutable(candidate.first()).isEmpty())
         {
             QStringList command = candidate;
-            // Settings > C/C++ > Clangd > "Use clang-tidy via clangd".
             if (server.key == QLatin1String("clangd") && !QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"))
                                                               .value(QStringLiteral("cpp/clangd_tidy"), true)
                                                               .toBool())
@@ -266,7 +263,6 @@ c_lsp_client* c_lsp_manager::client_for(const QString& path)
     auto* client = new c_lsp_client(server->display_name, command, root);
     if (server->key == QLatin1String("clangd"))
     {
-        // Settings > Languages & Frameworks > C/C++ > Clangd (diagnostic flags / show diagnostics).
         client->set_environment(c_cpp_settings_pages::clangd_environment());
     }
     connect(client, &c_lsp_client::diagnostics, this,
@@ -367,7 +363,6 @@ void c_lsp_manager::send_change(c_code_editor* editor)
     }
     const int version = m_versions.value(path) + 1;
     m_versions.insert(path, version);
-    // Full-document sync: simple and robust for files of IDE size.
     client->notify(
         QStringLiteral("textDocument/didChange"),
         QJsonObject { { "textDocument", QJsonObject { { "uri", c_lsp_client::uri(path) }, { "version", version } } },

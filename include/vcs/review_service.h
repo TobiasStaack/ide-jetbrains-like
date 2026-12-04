@@ -188,6 +188,14 @@ public:
                std::function<void(QString)> handler);
 
     /**
+     * @brief Changes the review state on the server, like the reference "Ready for Review" and "Reopen" actions.
+     * @param number  Number / IID.
+     * @param action  "ready" to mark a draft ready for review, "reopen" to reopen a closed review.
+     * @param handler Receives the error text (empty on success).
+     */
+    void set_state(int number, const QString& action, std::function<void(QString)> handler);
+
+    /**
      * @brief Parses a remote URL into host and "owner/name".
      * @param url        Remote URL (ssh, scp-like or https).
      * @param host       Receives the host name.

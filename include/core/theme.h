@@ -218,6 +218,13 @@ struct palette_t
     QColor advertiser_border { 0x26, 0x28, 0x2c }; ///< Popup footer top line (Popup.Advertiser.borderColor).
     QColor menu_bg { 0x26, 0x28, 0x2c };        ///< Popup menu background.
     QColor menu_border { 0x33, 0x35, 0x3b };    ///< Popup menu border.
+    QColor popup_bg { 0x26, 0x28, 0x2c };       ///< Popup.background (new UI progress dialog body).
+    QColor popup_border { 0x33, 0x35, 0x3b };   ///< Popup.borderColor.
+    QColor popup_header_bg { 0x26, 0x28, 0x2c }; ///< Popup.Header.activeBackground (progress dialog title).
+    QColor progress_track { 0x40, 0x43, 0x4a };  ///< ProgressBar.trackColor (remainder of the bar).
+    QColor progress_fill { 0x38, 0x71, 0xe1 };   ///< ProgressBar.progressColor (done part of the bar).
+    QColor progress_start { 0x92, 0xb7, 0xff };  ///< ProgressBar.indeterminateStartColor.
+    QColor progress_end { 0x36, 0x6a, 0xce };    ///< ProgressBar.indeterminateEndColor.
     QColor field_border { 0x40, 0x43, 0x4a };   ///< Text field, combo box, spin box and button border.
     QColor tooltip_bg { 0x33, 0x35, 0x3b };     ///< Tooltip background.
     QColor tooltip_text { 0xd1, 0xd3, 0xd9 };   ///< Tooltip text.

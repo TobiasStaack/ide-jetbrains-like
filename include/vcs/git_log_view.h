@@ -36,6 +36,7 @@ class c_console_view;
 class c_diff_viewer;
 class c_flat_button;
 class c_git_service;
+class c_git_operations;
 class c_log_table_model;
 
 /**
@@ -114,6 +115,13 @@ protected:
      * @return True if the event was consumed.
      */
     bool eventFilter(QObject* watched, QEvent* event) override;
+
+signals:
+    /**
+     * @brief Requests the commit tool window with a prepared message (the reference Fixup… and Squash Into…).
+     * @param message Commit message.
+     */
+    void commit_message_requested(const QString& message);
 
 private:
     /** @brief Builds the vertical branches toolbar and the branches tree panel. */
@@ -251,6 +259,7 @@ private:
     void run_and_refresh(const QStringList& args);
 
     c_git_service* m_git;                ///< Git service.
+    c_git_operations* m_operations;      ///< Dialog driven operations (rebase editing, protected branches).
     QStackedWidget* m_stack = nullptr;   ///< Log / console pages.
     c_console_view* m_console = nullptr; ///< Git console.
     bool m_console_scroll = true;        ///< Console scrolls to the end on new output.

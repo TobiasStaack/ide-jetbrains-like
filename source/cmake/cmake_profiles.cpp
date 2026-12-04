@@ -100,8 +100,6 @@ QString generated_name(const QString& build_type, const QString& toolchain)
 
 cmake_profile_t create_next(const cmake_project_t& project, const QStringList& registered_build_types)
 {
-    // The reference picks the first build type not used by any profile, from the types the CMake model registers
-    // (else Default, Debug, Release, RelWithDebInfo, MinSizeRel), never "Default" unless all are used.
     QStringList known = registered_build_types;
     if (known.isEmpty())
     {
@@ -122,7 +120,6 @@ cmake_profile_t create_next(const cmake_project_t& project, const QStringList& r
 
 cmake_profile_t copy_of(const cmake_project_t& project, const cmake_profile_t& source)
 {
-    // The reference copies every field (including an explicit build directory) and renames to "<base> (n)".
     cmake_profile_t p = source;
     p.name = unique_name(source.name, names(project));
     return p;

@@ -91,10 +91,9 @@ struct hint_options_t
     {
         QSettings settings;
         const QString root = QStringLiteral("editor_stored/spec/Editor/Inlay Hints|C/C++");
-        // The visibility combo of a section is stored as "<section>/combo<n>"; "Never" and "Push-to-Hint" hide it.
         auto visible = [&settings](const QString& group)
         {
-            settings.beginGroup(group); // QSettings folds "//" of the empty section into "/".
+            settings.beginGroup(group);
             QStringList keys = settings.childKeys();
             settings.endGroup();
             std::sort(keys.begin(), keys.end(), [](const QString& a, const QString& b)
@@ -270,7 +269,6 @@ void c_inlay_hints::request(c_code_editor* editor)
                 {
                     continue;
                 }
-                // Per-kind options (clangd kinds: 1 = type, 2 = parameter, none = designator).
                 const int kind = object.value("kind").toInt();
                 const bool designator = kind == 0 && label.startsWith(QLatin1Char('.'));
                 const bool return_type = kind == 1 && label.startsWith(QLatin1String("->"));
@@ -309,7 +307,6 @@ void c_inlay_hints::request(c_code_editor* editor)
             {
                 return;
             }
-            // Blocks whose hints changed are re-laid out so that their gaps match.
             QSet<int> changed;
             for (const hint_t& hint : old)
             {

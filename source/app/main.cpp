@@ -77,13 +77,9 @@ private:
  */
 int main(int argc, char* argv[])
 {
-    // Exact per-monitor scaling (125 %, 150 % …) instead of rounding to whole factors; all sizes in the
-    // code are logical pixels, so Qt scales fonts, metrics and SVG icons uniformly.
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("ts-ide"));
-    // The taskbar icon on Wayland comes from the ts-ide.desktop entry matching this app id; the window icon covers
-    // X11 and the dialogs, rendered from the product SVG at the sizes the reference provides (16 to 256 px).
     QGuiApplication::setDesktopFileName(QStringLiteral("ts-ide"));
     QIcon app_icon;
     for (const int size : { 16, 24, 32, 48, 64, 128, 256 })
@@ -92,15 +88,14 @@ int main(int argc, char* argv[])
                          QSize(size, size));
     }
     QApplication::setWindowIcon(app_icon);
-    QApplication::setStyle(new ts_ide::c_ide_style()); // Fusion + IntelliJ menu metrics
+    QApplication::setStyle(new ts_ide::c_ide_style());
 
     app.installEventFilter(new c_dialog_screen_fit(&app));
 
     ts_ide::load_fonts();
     QApplication::setFont(ts_ide::ui_font());
-    ts_ide::apply_custom_ui_font(); // Settings › Appearance › Use custom font
+    ts_ide::apply_custom_ui_font();
 
-    // The stored theme sets the palette, the application QPalette and the style sheet.
     ts_ide::apply_theme(ts_ide::stored_theme(), false);
 
     ts_ide::c_main_window window;
@@ -113,7 +108,6 @@ int main(int argc, char* argv[])
     }
     else if (ts_ide::ide_option(QStringLiteral("system/reopen_projects"), true).toBool())
     {
-        // Settings › System Settings › Reopen projects on startup: the most recent project that still exists.
         for (const QString& path : ts_ide::ide_option(QStringLiteral("recent_projects")).toStringList())
         {
             if (QFileInfo(path).isDir())

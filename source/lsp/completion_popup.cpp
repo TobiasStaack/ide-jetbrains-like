@@ -77,8 +77,6 @@ public:
         painter->setRenderHint(QPainter::Antialiasing);
         if (option.state & QStyle::State_Selected)
         {
-            // LookupCellRenderer: CompletionPopup.selectionBackground. The popup never takes the focus; the lookup
-            // itself is focused while the editor is, so the inactive variant is not used here.
             painter->setPen(Qt::NoPen);
             painter->setBrush(pal.completion_selection);
             painter->drawRoundedRect(QRectF(option.rect).adjusted(4, 0, -4, 0), 4, 4);
@@ -105,7 +103,6 @@ public:
         }
         if (!detail.isEmpty())
         {
-            // LookupCellRenderer.getGrayedForeground: the context help grey.
             painter->setPen(pal.info_text);
             const QString elided = fm.elidedText(detail, Qt::ElideRight, qMax(40, r.right() - x - 24));
             painter->drawText(QRect(x + 16, r.top(), r.right() - x - 26, r.height()), Qt::AlignVCenter | Qt::AlignRight,
@@ -157,7 +154,6 @@ QString expand_snippet(const QString& snippet, int& caret)
         }
         if (snippet.at(i + 1) == QLatin1Char('{'))
         {
-            // ${1:default} or ${1|a,b|}: keep the default text, put the caret before it.
             int depth = 0;
             int j = i + 1;
             for (; j < snippet.size(); ++j)
@@ -227,7 +223,6 @@ c_completion_popup::c_completion_popup(QWidget* parent) : QFrame(parent, Qt::Too
         {
             const palette_t& pal = get_palette();
             m_footer->setStyleSheet(
-                // JBUI.CurrentTheme.Advertiser: Popup.Advertiser colours and the new UI insets (6, 20).
                 QStringLiteral("color: %1; background: %2; padding: 6px 20px; border: none; border-top: 1px solid %3;")
                     .arg(pal.advertiser_fg.name(), pal.advertiser_bg.name(), pal.advertiser_border.name()));
         });
@@ -243,9 +238,6 @@ QString c_completion_popup::kind_icon(int kind, bool symbol)
 {
     if (symbol)
     {
-        // SymbolKind: 1 File 2 Module 3 Namespace 4 Package 5 Class 6 Method 7 Property 8 Field 9 Constructor 10 Enum
-        // 11 Interface 12 Function 13 Variable 14 Constant 15 String … 22 EnumMember 23 Struct 25 Operator 26
-        // TypeParameter
         switch (kind)
         {
         case 2:
@@ -279,9 +271,6 @@ QString c_completion_popup::kind_icon(int kind, bool symbol)
             return QStringLiteral("variable");
         }
     }
-    // CompletionItemKind: 1 Text 2 Method 3 Function 4 Constructor 5 Field 6 Variable 7 Class 8 Interface 9 Module
-    // 10 Property 11 Unit 12 Value 13 Enum 14 Keyword 15 Snippet 16 Color 17 File 18 Reference 19 Folder
-    // 20 EnumMember 21 Constant 22 Struct 23 Event 24 Operator 25 TypeParameter
     switch (kind)
     {
     case 2:
@@ -361,7 +350,6 @@ void c_completion_popup::refilter()
     const QString prefix = range.selectedText();
 
     m_list->clear();
-    // Prefix matches first, then fuzzy matches (IntelliJ ranks exact-start matches higher).
     std::vector<int> exact;
     std::vector<int> fuzzy;
     for (int i = 0; i < static_cast<int>(m_items.size()); ++i)
@@ -399,7 +387,6 @@ void c_completion_popup::refilter()
     }
     m_list->setCurrentRow(0);
 
-    // Geometry: below the caret, width fits the longest entry (IntelliJ grows the popup up to ~700 px).
     const QFontMetrics fm(editor_font());
     int width = 300;
     for (int i = 0; i < qMin(m_list->count(), 50); ++i)
@@ -468,7 +455,6 @@ bool c_completion_popup::eventFilter(QObject* watched, QEvent* event)
             {
                 return true;
             }
-            // Let the editor insert the character, then narrow the list.
             QTimer::singleShot(0, this, &c_completion_popup::refilter);
         }
         else if (event->type() == QEvent::FocusOut || event->type() == QEvent::MouseButtonPress)
@@ -490,7 +476,6 @@ void c_completion_popup::accept_current()
     const completion_item_t& item = m_items[static_cast<size_t>(row->data(k_item_role).toInt())];
     emit accepted(item, m_start);
 
-    // Range to replace: textEdit range if given, otherwise prefix start → end of the identifier at the caret.
     QTextCursor cursor = m_editor->textCursor();
     int from = m_start;
     int to = cursor.position();
@@ -520,7 +505,6 @@ void c_completion_popup::accept_current()
     }
     m_editor->setTextCursor(cursor);
 
-    // Additional edits (e.g. auto-inserted #include / import).
     std::vector<text_edit_t> extra;
     for (const QJsonValue& value : item.raw.value("additionalTextEdits").toArray())
     {

@@ -54,7 +54,6 @@ QString duration_text(qint64 ms)
  */
 QIcon state_icon(e_test_status state)
 {
-    // The reference runConfigurations/testPassed, testFailed and testIgnored icons.
     switch (state)
     {
     case e_test_status::passed:
@@ -106,9 +105,6 @@ void connect_navigation(QTreeWidget* tree, const open_location_fn& open)
 
 } // namespace
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_test_results_view
-// ---------------------------------------------------------------------------------------------------------------
 
 c_test_results_view::c_test_results_view(c_run_session* session, open_location_fn open, QWidget* parent)
     : QWidget(parent), m_session(session), m_open(std::move(open))
@@ -156,7 +152,6 @@ c_test_results_view::c_test_results_view(c_run_session* session, open_location_f
     m_tree->header()->setStretchLastSection(false);
     m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    // Like the reference, selecting a test filters the console to that test's output.
     connect(m_tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item)
             { emit test_output_selected(item ? item->data(0, Qt::UserRole + 5).toStringList() : QStringList()); });
     column->addWidget(m_tree, 1);
@@ -222,7 +217,7 @@ void c_test_results_view::rebuild()
         e_test_status state = test.state;
         if (m_finished && state == e_test_status::running)
         {
-            state = e_test_status::failed; // Crashed or terminated.
+            state = e_test_status::failed;
         }
         passed += state == e_test_status::passed;
         failed += state == e_test_status::failed;
@@ -280,7 +275,6 @@ void c_test_results_view::rebuild()
     root->setForeground(1, get_palette().text_muted);
     m_tree->expandAll();
 
-    // The reference status line: "Tests failed: 1, passed: 2, ignored: 1 of 4 tests – 5 ms".
     const int count = static_cast<int>(m_parser.tests().size());
     QStringList parts;
     if (failed > 0)
@@ -348,7 +342,6 @@ void c_test_results_view::rerun_failed()
     }
     else if (m_parser.kind() == c_test_output_parser::e_kind::junit_console)
     {
-        // The console launcher filters "pkg.Class#method" names inside the original selection.
         QStringList escaped;
         for (const QString& n : names)
         {
@@ -362,7 +355,6 @@ void c_test_results_view::rerun_failed()
              m_parser.kind() == c_test_output_parser::e_kind::junit ||
              m_parser.kind() == c_test_output_parser::e_kind::boost)
     {
-        // Catch takes a comma-separated test spec, doctest -tc=, Boost.Test --run_test=suite/case:...
         QStringList plain;
         for (const test_result_t& test : m_parser.tests())
         {
@@ -397,7 +389,6 @@ void c_test_results_view::rerun_failed()
     }
     if (steps.isEmpty())
     {
-        // Shell command session: run the same command line with the filter appended.
         QStringList quoted;
         for (const QString& f : filter)
         {
@@ -418,9 +409,6 @@ void c_test_results_view::rerun_failed()
     m_session->start();
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_sanitizer_view
-// ---------------------------------------------------------------------------------------------------------------
 
 c_sanitizer_view::c_sanitizer_view(open_location_fn open, QWidget* parent) : QWidget(parent), m_open(std::move(open))
 {
@@ -523,7 +511,6 @@ void c_sanitizer_view::add(const QList<sanitizer_report_t>& reports)
         }
         if (first_user_frame)
         {
-            // Activating the report itself jumps to the topmost frame with sources, like the reference.
             top->setData(0, k_role_file, first_user_frame->file);
             top->setData(0, k_role_line, first_user_frame->line);
             top->setData(0, k_role_column, first_user_frame->column);
@@ -541,9 +528,6 @@ void c_sanitizer_view::add(const QList<sanitizer_report_t>& reports)
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Wrapper
-// ---------------------------------------------------------------------------------------------------------------
 
 void install_run_page_tools(QVBoxLayout* layout, QWidget* console, c_run_session* session, open_location_fn open)
 {
@@ -553,7 +537,6 @@ void install_run_page_tools(QVBoxLayout* layout, QWidget* console, c_run_session
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
 
-    // "Console" / "Sanitizers" pills, shown once a report arrives.
     auto* tabs = new QWidget(wrapper);
     auto* tab_row = new QHBoxLayout(tabs);
     tab_row->setContentsMargins(6, 2, 6, 2);
@@ -576,7 +559,6 @@ void install_run_page_tools(QVBoxLayout* layout, QWidget* console, c_run_session
     auto* tests = new c_test_results_view(session, open, split);
     layout->replaceWidget(console, wrapper);
     split->addWidget(tests);
-    // The console and the selected test's own output share one slot of the splitter.
     auto* output_stack = new QStackedWidget(split);
     output_stack->addWidget(console);
     auto* test_output = new QPlainTextEdit(output_stack);
@@ -621,7 +603,7 @@ void install_run_page_tools(QVBoxLayout* layout, QWidget* console, c_run_session
                      {
                          tests->show();
                          split->setCollapsible(1, false);
-                         split->setSizes({ 1000, 2000 }); // Proportions: a third for the tree.
+                         split->setSizes({ 1000, 2000 });
                      });
     QObject::connect(sanitizers, &c_sanitizer_view::reports_detected, tabs,
                      [tabs, sanitizer_tab]()

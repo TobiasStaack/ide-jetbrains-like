@@ -210,7 +210,6 @@ struct braced_t
  */
 bool classify(const QString& text, const QString& mask, int open, braced_t& out)
 {
-    // Header text: the masked text from the previous statement boundary up to the brace.
     int start = open - 1;
     int parens = 0;
     for (; start >= 0; --start)
@@ -256,7 +255,6 @@ bool classify(const QString& text, const QString& mask, int open, braced_t& out)
     {
         return false;
     }
-    // Statement extent: if/else and try/catch chains, the "while (...);" tail of do.
     int end = out.close;
     for (;;)
     {
@@ -421,7 +419,6 @@ protected:
             const QRegularExpressionMatch match = word.match(before);
             if (match.hasMatch())
             {
-                // The templates of every group whose context matches the file (Settings | Editor | Live Templates).
                 for (const live_template_t& entry : live_templates_for_file(m_editor->file_path(), false))
                 {
                     if (entry.abbreviation == match.captured(1))
@@ -538,7 +535,6 @@ c_template_filter* template_filter(c_code_editor* editor)
 
 const std::vector<cpp_live_template_t>& cpp_live_templates()
 {
-    // The reference C/C++ live templates (Settings | Editor | Live Templates | C/C++).
     static const std::vector<cpp_live_template_t> templates = []
     {
         std::vector<cpp_live_template_t> list {
@@ -600,7 +596,6 @@ void cpp_expand_template(c_code_editor* editor, const cpp_live_template_t& entry
     const QString selection = cursor.selectedText().replace(QChar(0x2029), QLatin1Char('\n'));
     const QString indent = leading_ws(editor->document()->findBlock(cursor.selectionStart()).text());
     const QString unit = indent_unit(editor);
-    // Expand variables: the first occurrence of each is a tab stop, later ones mirror it.
     QString out;
     struct var_t
     {
@@ -684,7 +679,6 @@ void cpp_expand_template(c_code_editor* editor, const cpp_live_template_t& entry
 
 const std::vector<cpp_live_template_t>& cpp_surround_templates()
 {
-    // Live templates that use $SELECTION$ (Code | Surround with Live Template).
     static const std::vector<cpp_live_template_t> templates {
         { "cb", "Surround with /* */ comment", "/* $SELECTION$ */$END$" },
         { "cast", "Surround with static_cast", "static_cast<$TYPE:int$>($SELECTION$)$END$" },
@@ -745,8 +739,6 @@ bool cpp_introduce(c_code_editor* editor, e_cpp_introduce kind, QWidget* parent,
     const QString text = editor->toPlainText();
     const QString mask = code_mask(text);
     const int selection_start = cursor.selectionStart();
-    // Start of the top-level declaration around the selection: after the last ';', '}' or preprocessor line at
-    // depth 0.
     int boundary = 0;
     int depth = 0;
     int last_include_end = -1;
@@ -811,7 +803,6 @@ bool cpp_introduce(c_code_editor* editor, e_cpp_introduce kind, QWidget* parent,
     }
     else
     {
-        // The next non-empty line after the boundary.
         insert_at = boundary;
         while (insert_at < text.size() && text.at(insert_at).isSpace())
         {
@@ -892,8 +883,6 @@ void cpp_insert_live_template(c_code_editor* editor, QWidget* parent)
 
 void cpp_surround_with(c_code_editor* editor, QWidget* parent)
 {
-    // The reference C/C++ surrounders (CidrSurroundDescriptor): statements, braces, parentheses, preprocessor
-    // conditionals and folding region comments. "$S$" is the caret after surrounding.
     struct surrounder_t
     {
         const char* text;
@@ -962,7 +951,6 @@ void cpp_surround_with(c_code_editor* editor, QWidget* parent)
             range.setPosition(from);
             range.setPosition(to, QTextCursor::KeepAnchor);
             const QStringList lines = range.selectedText().split(QChar(0x2029));
-            // Common indent of the non-empty lines becomes the indent of the new statement.
             QString indent;
             bool have = false;
             for (const QString& line : lines)
@@ -1009,7 +997,6 @@ bool cpp_unwrap_remove(c_code_editor* editor, QWidget* parent)
     const QString mask = code_mask(text);
     const int caret = editor->textCursor().position();
     const QString unit = indent_unit(editor);
-    // Enclosing braces, innermost first; stops at the first function/class/namespace body.
     std::vector<braced_t> blocks;
     int depth = 0;
     for (int i = qMin(caret, static_cast<int>(mask.size())) - 1; i >= 0; --i)
@@ -1036,7 +1023,6 @@ bool cpp_unwrap_remove(c_code_editor* editor, QWidget* parent)
             }
         }
     }
-    // A caret on the header line of a statement also targets it (the reference uses the element at the caret).
     {
         const int start = line_start(text, caret);
         const int end = line_end(text, caret);
@@ -1057,7 +1043,6 @@ bool cpp_unwrap_remove(c_code_editor* editor, QWidget* parent)
     {
         const QString label = block.keyword == QLatin1String("{}") ? QStringLiteral("braces")
                                                                    : QStringLiteral("'%1...'").arg(block.keyword);
-        // Unwrap: the body replaces the statement (else: the "}" of the if stays).
         if (block.keyword != QLatin1String("catch") && block.keyword != QLatin1String("switch"))
         {
             list_popup_item_t unwrap;

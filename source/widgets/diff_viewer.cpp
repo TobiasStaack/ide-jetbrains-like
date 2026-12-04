@@ -76,7 +76,6 @@ std::vector<e_edit> myers(const QStringList& a, const QStringList& b)
         }
     }
     trace.push_back(v);
-    // Backtrack from the end through the saved frontiers.
     std::vector<e_edit> script;
     int x = n;
     int y = m;
@@ -185,7 +184,7 @@ protected:
      * @brief Paints the connectors.
      * @param event Paint event.
      */
-    void paintEvent(QPaintEvent* /*event*/) override
+    void paintEvent(QPaintEvent* ) override
     {
         QPainter painter(this);
         painter.fillRect(rect(), get_palette().editor_bg);
@@ -325,7 +324,6 @@ c_diff_viewer::c_diff_viewer(QWidget* parent) : QWidget(parent)
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(4);
 
-    // Toolbar: Previous / Next Difference, the viewer selector and the difference count.
     auto* toolbar = new QHBoxLayout();
     auto* previous = new QToolButton(this);
     previous->setText(QStringLiteral("↑"));
@@ -346,6 +344,22 @@ c_diff_viewer::c_diff_viewer(QWidget* parent) : QWidget(parent)
     root->addLayout(toolbar);
     connect(previous, &QToolButton::clicked, this, [this]() { go_to_difference(false); });
     connect(next, &QToolButton::clicked, this, [this]() { go_to_difference(true); });
+    m_update_navigation = [this, previous, next]()
+    {
+        bool before = false;
+        bool after = false;
+        for (int i = 0; i < m_chunks.size(); ++i)
+        {
+            if (m_chunks.at(i).kind != e_diff_kind::equal)
+            {
+                before = before || (m_current >= 0 && i < m_current);
+                after = after || i > m_current;
+            }
+        }
+        previous->setEnabled(before);
+        next->setEnabled(after);
+    };
+    m_update_navigation();
     connect(m_mode, &QComboBox::currentIndexChanged, this, [this](int index) { set_unified(index == 1); });
 
     m_stack = new QStackedWidget(this);
@@ -368,7 +382,6 @@ c_diff_viewer::c_diff_viewer(QWidget* parent) : QWidget(parent)
     m_stack->addWidget(m_unified);
     root->addWidget(m_stack, 1);
 
-    // Synchronized scrolling through the chunk mapping, like the reference SyncScrollSupport.
     const auto sync = [this](QPlainTextEdit* from, QPlainTextEdit* to, bool left)
     {
         connect(from->verticalScrollBar(), &QScrollBar::valueChanged, this,
@@ -402,6 +415,7 @@ void c_diff_viewer::set_texts(const QString& left_title, const QString& left, co
     m_left_title->setText(left_title);
     m_right_title->setText(right_title);
     m_current = -1;
+    m_update_navigation();
     rebuild();
 }
 
@@ -440,7 +454,6 @@ void c_diff_viewer::highlight_side(QPlainTextEdit* view, bool left)
         {
             continue;
         }
-        // Inner fragments: the changed words of a modified chunk get a stronger background.
         const QString old_text = m_left.mid(chunk.left_start, chunk.left_count).join(QLatin1Char('\n'));
         const QString new_text = m_right.mid(chunk.right_start, chunk.right_count).join(QLatin1Char('\n'));
         const QStringList a = tokens(old_text);
@@ -482,7 +495,6 @@ void c_diff_viewer::highlight_side(QPlainTextEdit* view, bool left)
 
 void c_diff_viewer::build_unified()
 {
-    // The unified viewer interleaves the deleted (left) lines above the inserted (right) lines of each chunk.
     QStringList lines;
     QList<QPair<int, QColor>> backgrounds;
     m_unified_rows.clear();
@@ -550,6 +562,7 @@ bool c_diff_viewer::go_to_difference(bool forward)
         return false;
     }
     m_current = differences.at(target);
+    m_update_navigation();
     const diff_chunk_t& chunk = m_chunks.at(m_current);
     const auto place = [](QPlainTextEdit* view, int line)
     {
@@ -614,7 +627,6 @@ void show_text_diff_dialog(QWidget* parent, const QString& title, const QString&
 
 void show_unified_diff_dialog(QWidget* parent, const QString& title, const QString& diff)
 {
-    // Split the unified diff into files, and each file's hunks into an old and a new side.
     struct file_t
     {
         QString name;
@@ -646,7 +658,6 @@ void show_unified_diff_dialog(QWidget* parent, const QString& title, const QStri
         }
         if (line.startsWith(QLatin1String("@@")))
         {
-            // Hunk separators show as the reference's collapsed "unchanged lines" marker on both sides.
             if (!file.left.isEmpty() || !file.right.isEmpty())
             {
                 file.left << QStringLiteral("⋯");

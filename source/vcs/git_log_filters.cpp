@@ -87,7 +87,7 @@ void add_folder_children(QTreeWidgetItem* item, const QString& root)
         child->setCheckState(0, Qt::Unchecked);
         if (!QDir(dir.filePath(name)).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty())
         {
-            new QTreeWidgetItem(child); // Placeholder that makes the item expandable.
+            new QTreeWidgetItem(child);
         }
     }
 }
@@ -134,13 +134,10 @@ bool edit_filter_values(QWidget* anchor, QStringList& values, const QStringList&
                          cursor.insertText(line);
                      });
     layout->addWidget(edit, 1);
-    // The reference advertisement: "Select one or more values separated with new lines or |, use Ctrl+Enter to
-    // finish".
     auto* ad = new QLabel(QObject::tr("Select one or more values separated with new lines or |, use Ctrl+Enter to "
                                       "finish"),
                           &popup);
     layout->addWidget(ad);
-    // JBUI.CurrentTheme.Advertiser: Popup.Advertiser colours, a top line and the new UI insets (6, 20).
     const palette_t& pal = get_palette();
     popup.setStyleSheet(QStringLiteral("QDialog { background: %1; border: 1px solid %2; } QPlainTextEdit { background: "
                                        "%1; color: %3; } QLabel { color: %4; background: %5; padding: 6px 20px; "
@@ -149,8 +146,6 @@ bool edit_filter_values(QWidget* anchor, QStringList& values, const QStringList&
                                  pal.advertiser_bg.name(), pal.advertiser_border.name()));
     popup.move(anchor->mapToGlobal(QPoint(0, anchor->height() + 2)));
     edit->setFocus();
-    // A click outside closes the popup and applies the values like the reference (setCancelOnClickOutside(false)
-    // with the closing callback applying the text).
     popup.exec();
     QStringList result;
     static const QRegularExpression separators(QStringLiteral("[\\n|]"));
@@ -224,7 +219,6 @@ bool select_folders(QWidget* parent, const QString& root, QStringList& paths)
     top->setExpanded(true);
     QObject::connect(tree, &QTreeWidget::itemExpanded, tree,
                      [root](QTreeWidgetItem* item) { add_folder_children(item, root); });
-    // Expand and check the current selection.
     for (const QString& path : paths)
     {
         QTreeWidgetItem* item = top;
@@ -280,7 +274,7 @@ bool select_folders(QWidget* parent, const QString& root, QStringList& paths)
     }
     if (result.contains(QString()))
     {
-        result.clear(); // The root selects everything.
+        result.clear();
     }
     paths = result;
     return true;

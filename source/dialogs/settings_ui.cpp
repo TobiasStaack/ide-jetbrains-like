@@ -40,16 +40,16 @@ QFormLayout* form_layout()
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setRowWrapPolicy(QFormLayout::DontWrapRows);
     form->setHorizontalSpacing(12);
-    form->setVerticalSpacing(8); // reference: 8 px between rows
+    form->setVerticalSpacing(8);
     return form;
 }
 
 QWidget* titled_separator(const QString& title, QWidget* parent)
 {
     auto* widget = new QWidget(parent);
-    widget->setProperty("ts_section", true); // search filtering hides empty sections
+    widget->setProperty("ts_section", true);
     auto* row = new QHBoxLayout(widget);
-    row->setContentsMargins(0, 20, 0, 8); // reference titled separator
+    row->setContentsMargins(0, 20, 0, 8);
     row->setSpacing(8);
     auto* label = new QLabel(title, widget);
     row->addWidget(label);
@@ -86,8 +86,7 @@ QLabel* action_link(const QString& text, QWidget* parent)
             const bool underline = enabled && m_label->underMouse();
             const QColor colour = !enabled ? p.text_disabled : m_pressed ? p.link_pressed : p.link;
             m_label->setText(QStringLiteral("<a href=\"#\" style=\"color:%1; text-decoration:%2;\">%3</a>")
-                                 .arg(colour.name(),
-                                      underline ? QStringLiteral("underline") : QStringLiteral("none"),
+                                 .arg(colour.name(), underline ? QStringLiteral("underline") : QStringLiteral("none"),
                                       m_text.toHtmlEscaped()));
         }
 
@@ -141,7 +140,6 @@ QLabel* comment_label(const QString& text, QWidget* parent, int indent)
         {
             label->setStyleSheet(
                 QStringLiteral("color: %1; margin-left: %2px;").arg(get_palette().text_muted.name()).arg(indent));
-            // Links in comments take Link.activeForeground from the palette (the anchors carry no colour).
             QPalette palette = label->palette();
             palette.setColor(QPalette::Link, get_palette().link);
             label->setPalette(palette);
@@ -155,7 +153,7 @@ QWidget* checkbox_with_comment(const QString& text, const QString& comment, QChe
     auto* widget = new QWidget(parent);
     auto* column = new QVBoxLayout(widget);
     column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(4); // 4 px between control and its comment
+    column->setSpacing(4);
     auto* box = new QCheckBox(text, widget);
     column->addWidget(box);
     column->addWidget(comment_label(comment, widget, k_checkbox_indent));
@@ -219,27 +217,26 @@ QWidget* expandable_field(QLineEdit** out, const QString& dialog_title, QWidget*
     row->addWidget(edit, 1);
     QToolButton* expand = field_button(widget, QStringLiteral("⤢"), QObject::tr("Expand (Shift+Enter)"));
     row->addWidget(expand);
-    QObject::connect(expand, &QToolButton::clicked, widget,
-                     [edit, dialog_title]()
-                     {
-                         QDialog popup(edit->window());
-                         popup.setWindowTitle(dialog_title);
-                         popup.resize(qMax(420, edit->width()), 220);
-                         auto* layout = new QVBoxLayout(&popup);
-                         auto* text = new QPlainTextEdit(&popup);
-                         text->setPlainText(edit->text());
-                         layout->addWidget(text, 1);
-                         auto* buttons =
-                             new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &popup);
-                         layout->addWidget(buttons);
-                         QObject::connect(buttons, &QDialogButtonBox::accepted, &popup, &QDialog::accept);
-                         QObject::connect(buttons, &QDialogButtonBox::rejected, &popup, &QDialog::reject);
-                         if (popup.exec() == QDialog::Accepted)
-                         {
-                             edit->setText(text->toPlainText().split(QLatin1Char('\n'), Qt::SkipEmptyParts)
-                                               .join(QLatin1Char(' ')));
-                         }
-                     });
+    QObject::connect(
+        expand, &QToolButton::clicked, widget,
+        [edit, dialog_title]()
+        {
+            QDialog popup(edit->window());
+            popup.setWindowTitle(dialog_title);
+            popup.resize(qMax(420, edit->width()), 220);
+            auto* layout = new QVBoxLayout(&popup);
+            auto* text = new QPlainTextEdit(&popup);
+            text->setPlainText(edit->text());
+            layout->addWidget(text, 1);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &popup);
+            layout->addWidget(buttons);
+            QObject::connect(buttons, &QDialogButtonBox::accepted, &popup, &QDialog::accept);
+            QObject::connect(buttons, &QDialogButtonBox::rejected, &popup, &QDialog::reject);
+            if (popup.exec() == QDialog::Accepted)
+            {
+                edit->setText(text->toPlainText().split(QLatin1Char('\n'), Qt::SkipEmptyParts).join(QLatin1Char(' ')));
+            }
+        });
     if (out)
     {
         *out = edit;
@@ -268,7 +265,6 @@ static void normalize_layout(QLayout* layout, bool top)
     }
     if (top)
     {
-        // The page already sits inside the dialog's 16 px content margin; keep only bottom/right air.
         const QMargins m = layout->contentsMargins();
         layout->setContentsMargins(qMin(m.left(), 0), qMin(m.top(), 4), qMax(m.right(), 8), qMax(m.bottom(), 16));
     }
@@ -287,7 +283,6 @@ void normalize_metrics(QWidget* page)
     normalize_layout(page->layout(), true);
     for (QWidget* child : page->findChildren<QWidget*>())
     {
-        // Nested containers (sections, rows) – margins stay as designed, only spacing is normalised.
         if (child->layout() && !qobject_cast<QAbstractScrollArea*>(child->parentWidget()))
         {
             normalize_layout(child->layout(), false);
@@ -295,9 +290,6 @@ void normalize_metrics(QWidget* page)
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_menu_combo
-// ---------------------------------------------------------------------------------------------------------------
 
 c_menu_combo::c_menu_combo(QWidget* parent) : QComboBox(parent)
 {
@@ -345,7 +337,6 @@ void c_menu_combo::paintEvent(QPaintEvent* event)
     }
     if (!m_flat)
     {
-        // Frame and arrow from the style, then "Default" + grey "IDE" ourselves.
         QStylePainter painter(this);
         QStyleOptionComboBox opt;
         initStyleOption(&opt);
@@ -385,7 +376,7 @@ void c_menu_combo::showPopup()
             menu.addSection(m_sections.value(i));
         }
         QAction* a = menu.addAction(itemText(i));
-        a->setCheckable(!m_sections.contains(0)); // Sectioned popups (schemes) mark the current item by selection.
+        a->setCheckable(!m_sections.contains(0));
         a->setChecked(i == currentIndex());
         a->setData(i);
     }
@@ -402,14 +393,11 @@ void c_menu_combo::showPopup()
         }
     }
     menu.setActiveAction(current);
-    // Below the field (as in the reference); placing the current item under the cursor would let the release of the
-    // opening click trigger it right away.
     const QPoint at = mapToGlobal(QPoint(m_flat ? -8 : 0, height() + 2));
     if (QAction* chosen = menu.exec(at); chosen && chosen->data().isValid())
     {
         setCurrentIndex(chosen->data().toInt());
     }
-    // QComboBox::hidePopup() resets the pressed state of the style.
     QComboBox::hidePopup();
 }
 
@@ -494,7 +482,7 @@ int c_wrapping_tab_widget::tab_at(const QPoint& pos) const
     return -1;
 }
 
-void c_wrapping_tab_widget::paintEvent(QPaintEvent* /*event*/)
+void c_wrapping_tab_widget::paintEvent(QPaintEvent* )
 {
     const palette_t& pal = get_palette();
     QPainter painter(this);
@@ -502,7 +490,6 @@ void c_wrapping_tab_widget::paintEvent(QPaintEvent* /*event*/)
     for (int i = 0; i < m_rects.size(); ++i)
     {
         const QRectF r = QRectF(m_rects[i]).adjusted(0.5, 0.5, -0.5, -0.5);
-        // The reference's tabbed pane fills the hovered tab and marks the selected one with an underline only.
         painter.setPen(Qt::NoPen);
         if (i == m_hover)
         {

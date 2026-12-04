@@ -22,7 +22,6 @@ namespace ts_ide
 
 void c_ide_view::build_remote_tools()
 {
-    // --- Pull Requests / Merge Requests: the reference GHPRToolWindowFactory and GitLabToolWindowFactory ---
     auto make_review = [this](e_review_host host, c_tool_window** window, c_review_view** view)
     {
         const bool github = host == e_review_host::github;
@@ -31,13 +30,11 @@ void c_ide_view::build_remote_tools()
         (*window)->set_content(*view);
         (*window)->add_header_widget((*view)->tab_bar());
         c_review_view* v = *view;
-        // Title actions: "Create Pull Request…" / "Create Merge Request…" and the list refresh.
         c_flat_button* create =
             (*window)->add_action(e_icon::plus, github ? tr("Create Pull Request…") : tr("Create Merge Request…"));
         connect(create, &QAbstractButton::clicked, v,
                 [v, github]()
                 {
-                    // Opens the web compare page; nothing is created until the user submits it there.
                     c_review_service* s = v->service();
                     if (s->repository().isEmpty())
                     {
@@ -72,7 +69,6 @@ void c_ide_view::build_remote_tools()
     make_review(e_review_host::github, &m_pull_requests_window, &m_pull_requests);
     make_review(e_review_host::gitlab, &m_merge_requests_window, &m_merge_requests);
 
-    // --- File Transfer: the reference FileTransferToolWindow console ---
     m_file_transfer_window = new c_tool_window(tr("File Transfer"), false, this);
     auto* transfer = new c_file_transfer_view(m_file_transfer_window);
     m_file_transfer_window->set_content(transfer);
@@ -85,7 +81,6 @@ void c_ide_view::build_remote_tools()
                 menu.exec(pos);
             });
 
-    // --- Remote Host: the reference WebServerToolWindowPanel ---
     m_remote_host_window = new c_tool_window(tr("Remote Host"), false, this);
     m_remote_host = new c_remote_host_view(m_remote_host_window);
     m_remote_host_window->set_content(m_remote_host);
@@ -102,14 +97,17 @@ void c_ide_view::build_remote_tools()
             });
     c_flat_button* collapse = m_remote_host_window->add_action(e_icon::collapse_all, tr("Collapse All"), tr("Ctrl+-"));
     connect(collapse, &QAbstractButton::clicked, m_remote_host, &c_remote_host_view::collapse_all);
+    m_remote_host->bind_header_actions(refresh, locate, collapse,
+                                       [this]()
+                                       {
+                                           c_code_editor* editor = m_editors ? m_editors->current_editor() : nullptr;
+                                           return editor ? editor->file_path() : QString();
+                                       });
     connect(m_remote_host_window, &c_tool_window::options_requested, m_remote_host,
             &c_remote_host_view::show_view_options);
     connect(m_remote_host, &c_remote_host_view::open_local, this, [this](const QString& path) { open_file(path); });
 
-    // Automatic Upload and "Edit Remote File" upload on save.
-    connect(m_editors, &c_editor_area::file_saved, c_deployment_service::instance(), &c_deployment_service::file_saved);
 
-    // Transfer results show up in the File Transfer tool window, like the reference.
     connect(c_deployment_service::instance(), &c_deployment_service::log_added, this,
             [this](const transfer_log_t& entry)
             {
@@ -126,7 +124,6 @@ bool c_ide_view::handle_remote_action(const QString& id)
     {
         m_pull_requests->set_project(m_root);
         m_merge_requests->set_project(m_root);
-        // The reference factories register the tool windows only for projects with a matching remote.
         m_layout->set_available(static_cast<int>(e_tool_window::pull_requests),
                                 !m_pull_requests->service()->repository().isEmpty());
         m_layout->set_available(static_cast<int>(e_tool_window::merge_requests),
@@ -180,7 +177,6 @@ bool c_ide_view::handle_remote_action(const QString& id)
     const bool handled = run_deployment_action(this, id, path);
     if (handled)
     {
-        // Show the transfer log like the reference does for every deployment operation.
         activate_tool(e_tool_window::file_transfer);
     }
     return handled;

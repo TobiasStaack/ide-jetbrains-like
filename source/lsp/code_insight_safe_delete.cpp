@@ -115,7 +115,6 @@ void c_code_insight::safe_delete()
         return;
     }
     const QJsonObject position = position_params(editor);
-    // Collect the declaration and definition locations, then the usages.
     auto targets = std::make_shared<std::vector<location_t>>();
     auto run_delete = [this, targets, name]()
     {
@@ -173,8 +172,6 @@ void c_code_insight::safe_delete()
                              lsp->request(QStringLiteral("textDocument/references"), params,
                                           [this, targets, run_delete, name](const QJsonValue& result, const QString&)
                                           {
-                                              // Usages inside the deleted declarations themselves (recursion, the
-                                              // definition's own name) do not count.
                                               std::vector<location_t> usages;
                                               for (const location_t& loc : parse_locations(result))
                                               {

@@ -102,6 +102,10 @@ QString git_executable();
 
 /** @return Auto-detected git path (empty if not on PATH). */
 QString detected_git();
+
+/** @return Protected branch patterns of Settings › Version Control › Git (the reference
+ * FORCE_PUSH_PROHIBITED_PATTERNS). */
+QStringList protected_branch_patterns();
 } // namespace vcs
 
 /**

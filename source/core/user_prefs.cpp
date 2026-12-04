@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -25,7 +26,6 @@ c_prefs_notifier* c_prefs_notifier::instance()
     return &notifier;
 }
 
-// --- Keymap -----------------------------------------------------------------------------------------------------
 
 namespace keymap
 {
@@ -55,7 +55,7 @@ void set_overrides(const QHash<QString, QStringList>& map)
         obj.insert(it.key(), QJsonArray::fromStringList(it.value()));
     }
     store().setValue(k_key, QJsonDocument(obj).toJson(QJsonDocument::Compact));
-    emit c_prefs_notifier::instance()->keymap_changed();
+    emit c_prefs_notifier::instance() -> keymap_changed();
 }
 
 QStringList shortcuts(const QString& id, const QString& default_shortcut)
@@ -77,7 +77,6 @@ QStringList shortcuts(const QString& id, const QString& default_shortcut)
             return it.value();
         }
     }
-    // Menu defaults list alternative shortcuts separated by '|'; the first one is the displayed primary.
     return default_shortcut.isEmpty() ? QStringList() : default_shortcut.split(QLatin1Char('|'));
 }
 
@@ -118,7 +117,6 @@ void set_active_keymap(const QString& name)
 }
 } // namespace keymap
 
-// --- Plugins ----------------------------------------------------------------------------------------------------
 
 namespace plugins
 {
@@ -138,7 +136,6 @@ void set_disabled(const QStringList& keys)
 }
 } // namespace plugins
 
-// --- VCS --------------------------------------------------------------------------------------------------------
 
 namespace vcs
 {
@@ -152,16 +149,31 @@ QString git_executable()
     const QString custom = store().value(QStringLiteral("vcs/git_path")).toString().trimmed();
     return custom.isEmpty() ? QStringLiteral("git") : custom;
 }
+
+QStringList protected_branch_patterns()
+{
+    const QString text =
+        store().value(QStringLiteral("vcs/protected_branches"), QStringLiteral("master;main")).toString();
+    QStringList patterns;
+    for (const QString& part : text.split(QRegularExpression(QStringLiteral("[;,]")), Qt::SkipEmptyParts))
+    {
+        if (!part.trimmed().isEmpty())
+        {
+            patterns << part.trimmed();
+        }
+    }
+    return patterns;
+}
 } // namespace vcs
 
-// --- External tools ---------------------------------------------------------------------------------------------
 
 namespace external_tools
 {
 std::vector<external_tool_t> load()
 {
     std::vector<external_tool_t> tools;
-    const QJsonArray array = QJsonDocument::fromJson(store().value(QStringLiteral("tools/external")).toByteArray()).array();
+    const QJsonArray array =
+        QJsonDocument::fromJson(store().value(QStringLiteral("tools/external")).toByteArray()).array();
     for (const QJsonValue& v : array)
     {
         const QJsonObject o = v.toObject();
@@ -196,41 +208,75 @@ void save(const std::vector<external_tool_t>& tools)
                                    { QStringLiteral("open_console"), t.open_console } });
     }
     store().setValue(QStringLiteral("tools/external"), QJsonDocument(array).toJson(QJsonDocument::Compact));
-    emit c_prefs_notifier::instance()->external_tools_changed();
+    emit c_prefs_notifier::instance() -> external_tools_changed();
 }
 } // namespace external_tools
 
-// --- Terminal ---------------------------------------------------------------------------------------------------
 
 namespace terminal
 {
-QString shell_path() { return store().value(QStringLiteral("terminal/shell_path")).toString().trimmed(); }
+QString shell_path()
+{
+    return store().value(QStringLiteral("terminal/shell_path")).toString().trimmed();
+}
 QString tab_name()
 {
     const QString name = store().value(QStringLiteral("terminal/tab_name")).toString().trimmed();
     return name.isEmpty() ? QStringLiteral("Local") : name;
 }
-QString start_directory() { return store().value(QStringLiteral("terminal/start_directory")).toString().trimmed(); }
-QString environment() { return store().value(QStringLiteral("terminal/environment")).toString(); }
-bool close_on_exit() { return store().value(QStringLiteral("terminal/close_on_exit"), true).toBool(); }
-bool copy_on_selection() { return store().value(QStringLiteral("terminal/copy_on_selection"), false).toBool(); }
-bool paste_on_middle_click() { return store().value(QStringLiteral("terminal/paste_middle"), true).toBool(); }
-bool audible_bell() { return store().value(QStringLiteral("terminal/bell"), true).toBool(); }
+QString start_directory()
+{
+    return store().value(QStringLiteral("terminal/start_directory")).toString().trimmed();
+}
+QString environment()
+{
+    return store().value(QStringLiteral("terminal/environment")).toString();
+}
+bool close_on_exit()
+{
+    return store().value(QStringLiteral("terminal/close_on_exit"), true).toBool();
+}
+bool copy_on_selection()
+{
+    return store().value(QStringLiteral("terminal/copy_on_selection"), false).toBool();
+}
+bool paste_on_middle_click()
+{
+    return store().value(QStringLiteral("terminal/paste_middle"), true).toBool();
+}
+bool audible_bell()
+{
+    return store().value(QStringLiteral("terminal/bell"), true).toBool();
+}
 } // namespace terminal
 
-// --- Actions on save / commit / advanced ------------------------------------------------------------------------
 
 namespace actions_on_save
 {
-bool reformat() { return store().value(QStringLiteral("on_save/reformat"), false).toBool(); }
-bool optimize_imports() { return store().value(QStringLiteral("on_save/optimize_imports"), false).toBool(); }
+bool reformat()
+{
+    return store().value(QStringLiteral("on_save/reformat"), false).toBool();
+}
+bool optimize_imports()
+{
+    return store().value(QStringLiteral("on_save/optimize_imports"), false).toBool();
+}
 } // namespace actions_on_save
 
 namespace commit_prefs
 {
-bool clear_initial_message() { return store().value(QStringLiteral("commit/clear_message"), false).toBool(); }
-bool reformat_code() { return store().value(QStringLiteral("commit/reformat"), false).toBool(); }
-bool check_todo() { return store().value(QStringLiteral("commit/check_todo"), true).toBool(); }
+bool clear_initial_message()
+{
+    return store().value(QStringLiteral("commit/clear_message"), false).toBool();
+}
+bool reformat_code()
+{
+    return store().value(QStringLiteral("commit/reformat"), false).toBool();
+}
+bool check_todo()
+{
+    return store().value(QStringLiteral("commit/check_todo"), true).toBool();
+}
 } // namespace commit_prefs
 
 namespace advanced

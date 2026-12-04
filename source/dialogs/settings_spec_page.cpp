@@ -32,7 +32,7 @@ namespace
 {
 
 constexpr int k_indent = settings_ui::k_checkbox_indent;
-const QString k_sep = QStringLiteral(" ¦ "); // " ¦ "
+const QString k_sep = QStringLiteral(" ¦ ");
 
 struct builder_t
 {
@@ -42,9 +42,9 @@ struct builder_t
     binder_t bind;
     QButtonGroup* group = nullptr; ///< Current radio group (reset by any non-radio line).
     int group_indent = -1;
-    QTableWidget* table = nullptr; ///< Last table, for `row:` lines.
+    QTableWidget* table = nullptr;  ///< Last table, for `row:` lines.
     QPlainTextEdit* code = nullptr; ///< Current code block.
-    QString section;               ///< Current section title (part of keys).
+    QString section;                ///< Current section title (part of keys).
 
     QString key(const QString& label) const
     {
@@ -108,7 +108,6 @@ struct builder_t
                     item = item.mid(1);
                     current = i;
                 }
-                // "Value~hint~" shows a grey hint after the value (e.g. "reference default").
                 const int t = item.indexOf(QLatin1Char('~'));
                 c->addItem(t > 0 ? item.left(t) + QStringLiteral("  ") + item.mid(t).remove(QLatin1Char('~')) : item);
             }
@@ -186,7 +185,6 @@ struct builder_t
         for (int i = 0; i < cells.size(); ++i)
         {
             bool radio = false;
-            // Column-major like the reference check box grids.
             if (QWidget* w = segment(cells[i], indent, &radio))
             {
                 g->addWidget(w, i % rows, i / rows);
@@ -312,7 +310,6 @@ struct builder_t
         if (s.startsWith(QLatin1String("## ")))
         {
             section = s.mid(3).trimmed();
-            // Rows of a titled section are indented one level (reference layout).
             QWidget* sep = settings_ui::titled_separator(section);
             sep->setContentsMargins(indent * k_indent, 0, 0, 0);
             root->addWidget(sep);
@@ -336,7 +333,6 @@ struct builder_t
         }
         if (s.startsWith(QLatin1String("center: ")))
         {
-            // Centered group title between two lines (Gutter Icons, Inspections-style lists).
             auto* h = new QHBoxLayout();
             h->setContentsMargins(indent * k_indent, 6, 0, 2);
             h->setSpacing(8);

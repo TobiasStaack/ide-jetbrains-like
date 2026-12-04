@@ -4,7 +4,9 @@
  */
 #pragma once
 
+#include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <functional>
 #include <vector>
@@ -23,6 +25,19 @@ enum class e_change_kind
     renamed,   ///< Renamed / moved.
     untracked, ///< Not yet tracked by git.
     conflicted ///< Merge conflict.
+};
+
+/**
+ * @brief State of the repository, like the reference Repository.State.
+ */
+enum class e_repo_state
+{
+    normal,         ///< On a branch, no operation in progress.
+    detached,       ///< Detached HEAD.
+    merging,        ///< A merge is in progress (MERGE_HEAD).
+    rebasing,       ///< A rebase is in progress (rebase-merge / rebase-apply).
+    cherry_picking, ///< A cherry-pick is in progress (CHERRY_PICK_HEAD), the reference GRAFTING.
+    reverting       ///< A revert is in progress (REVERT_HEAD).
 };
 
 /**
@@ -98,6 +113,55 @@ public:
     const QStringList& ignored() const;
 
     /**
+     * @brief Returns the operation in progress, read from the git directory on every refresh.
+     * @return The repository state.
+     */
+    e_repo_state repo_state() const { return m_state; }
+
+    /**
+     * @brief Returns whether the repository has no commits yet (the reference Repository.isFresh()).
+     * @return True for a fresh repository.
+     */
+    bool is_fresh() const { return m_fresh; }
+
+    /**
+     * @brief Returns the configured remotes.
+     * @return Remote names from the repository configuration.
+     */
+    const QStringList& remotes() const { return m_remotes; }
+
+    /**
+     * @brief Returns whether a local branch has a tracking (upstream) branch configured.
+     * @param branch Local branch name.
+     * @return True if "branch.<name>.merge" is set.
+     */
+    bool has_upstream(const QString& branch) const { return m_upstreams.contains(branch); }
+
+    /**
+     * @brief Returns whether there are unmerged (conflicted) paths.
+     * @return True with conflicts.
+     */
+    bool has_conflicts() const;
+
+    /**
+     * @brief Returns whether there are changes of tracked files (what the reference rollback works on).
+     * @return True if any change is not an untracked file.
+     */
+    bool has_tracked_changes() const;
+
+    /**
+     * @brief Returns whether a fetch started by fetch() is still running.
+     * @return True while fetching.
+     */
+    bool is_fetch_running() const { return m_fetching; }
+
+    /**
+     * @brief Returns whether a commit started by commit() is still running.
+     * @return True while committing.
+     */
+    bool is_commit_running() const { return m_committing; }
+
+    /**
      * @brief Re-reads branch and status asynchronously; emits state_changed() afterwards.
      */
     void refresh();
@@ -109,6 +173,16 @@ public:
      * @param log     True to echo the command and its output to the console log.
      */
     void run(const QStringList& args, result_handler_t handler = {}, bool log = true);
+
+    /**
+     * @brief Runs a git command asynchronously with additional environment variables (e.g. GIT_SEQUENCE_EDITOR).
+     * @param args    Arguments after "git".
+     * @param env     Additional environment variables.
+     * @param handler Optional completion callback.
+     * @param log     True to echo the command and its output to the console log.
+     */
+    void run_with_env(const QStringList& args, const QHash<QString, QString>& env, result_handler_t handler = {},
+                      bool log = true);
 
     /**
      * @brief Initialises a new repository in the project root.
@@ -223,6 +297,19 @@ private:
     bool m_repository = false;           ///< Inside a work tree.
     QStringList m_ignored;               ///< Ignored paths (IntelliJ shows them orange).
     std::vector<git_change_t> m_changes; ///< Cached status.
+    QString m_git_dir;                   ///< Absolute git directory of the work tree (empty until resolved).
+    QString m_common_dir;                ///< Absolute common git directory (holds the configuration).
+    e_repo_state m_state = e_repo_state::normal; ///< Operation in progress.
+    bool m_fresh = false;                        ///< No commits yet.
+    QStringList m_remotes;                       ///< Configured remotes.
+    QSet<QString> m_upstreams;                   ///< Local branches with a configured upstream.
+    bool m_fetching = false;                     ///< fetch() is running.
+    bool m_committing = false;                   ///< commit() is running.
+
+    /**
+     * @brief Reads the repository state, remotes and upstreams from the git directory.
+     */
+    void read_git_dir();
 };
 
 } // namespace ts_ide

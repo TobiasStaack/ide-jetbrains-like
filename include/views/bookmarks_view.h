@@ -84,6 +84,19 @@ public:
     void select_location(const QString& file, int line);
 
     /**
+     * @brief Returns whether "Edit" applies, like the reference NodeEditAction: exactly one selected list or bookmark.
+     * @return True if the selection can be edited.
+     */
+    bool can_edit_selected() const;
+
+    /**
+     * @brief Returns whether a file is bookmarked, like the reference BookmarksSelectInTarget.canSelect().
+     * @param file Absolute file path.
+     * @return True if a bookmark of the file (or of a bookmarked ancestor directory) exists.
+     */
+    bool contains_file(const QString& file) const;
+
+    /**
      * @brief Appends the view's gear options (the reference "Bookmarks.ToolWindow.GearActions").
      * @param menu Options menu.
      */

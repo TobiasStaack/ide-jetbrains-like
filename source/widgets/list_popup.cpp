@@ -98,7 +98,6 @@ public:
         painter->setRenderHint(QPainter::Antialiasing);
         if (item.separator && !item.separator_text.isEmpty())
         {
-            // The reference new UI group header: a separator line (not on the first row) above a grey caption.
             if (index.row() > 0)
             {
                 painter->setPen(QPen(pal.menu_border, 1));
@@ -118,7 +117,6 @@ public:
         }
         if (item.separator)
         {
-            // Menu.separatorColor, one pixel stripe in the middle of the row.
             painter->setPen(QPen(pal.menu_border, 1));
             const qreal y = rect.center().y() + 0.5;
             painter->drawLine(QPointF(rect.left() + k_separator_indent - k_list_border, y),
@@ -146,26 +144,21 @@ public:
             }
             x += 16 + k_icon_gap;
         }
-        // QRect::right() is one pixel short of the row width that sizeHint() measured.
         int right = rect.x() + rect.width() - k_text_inset - (item.children ? 16 : 0);
         const bool selected = (option.state & QStyle::State_Selected) && item.enabled;
         if (selected && !item.inline_actions.empty())
         {
-            // The reference shows the inline actions only on the hovered / selected row, replacing the shortcut.
             for (int i = 0; i < static_cast<int>(item.inline_actions.size()); ++i)
             {
                 const QRect button = inline_rect(rect, item, i);
-                // A fixed 16 px icon centred with integer maths, like the reference's inline action buttons.
-                const QRect icon_rect(button.left() + (button.width() - 16) / 2, button.top() + (button.height() - 16) / 2,
-                                      16, 16);
+                const QRect icon_rect(button.left() + (button.width() - 16) / 2,
+                                      button.top() + (button.height() - 16) / 2, 16, 16);
                 item.inline_actions[i].icon.paint(painter, icon_rect);
             }
             right = inline_rect(rect, item, 0).left() - k_icon_gap;
         }
         else if (!item.shortcut.isEmpty())
         {
-            // The reference PopupListElementRenderer shortcut label: right aligned, MenuItem.acceleratorForeground
-            // (MenuItem.acceleratorSelectionForeground on the selected row).
             painter->setFont(option.font);
             painter->setPen(!item.enabled ? pal.text_disabled : selected ? pal.accelerator_selected : pal.accelerator);
             painter->drawText(QRect(x, rect.y(), right - x, rect.height()), Qt::AlignVCenter | Qt::AlignRight,
@@ -173,14 +166,12 @@ public:
             right -= option.fontMetrics.horizontalAdvance(item.shortcut) + k_shortcut_gap;
         }
         painter->setFont(option.font);
-        // List.selectionForeground on the selected row.
         painter->setPen(!item.enabled ? pal.text_disabled : selected ? pal.selection_text : pal.text);
         const QRect text_rect(x, rect.y(), right - x, rect.height());
         painter->drawText(text_rect, Qt::AlignVCenter | Qt::AlignLeft,
                           option.fontMetrics.elidedText(item.text, Qt::ElideRight, text_rect.width()));
         if (!item.hint.isEmpty())
         {
-            // The reference "&nbsp;&nbsp;<span style='color:gray'>" hint after the text.
             const int hint_x = x + option.fontMetrics.horizontalAdvance(item.text + QStringLiteral("  "));
             painter->setPen(pal.text_muted);
             painter->drawText(QRect(hint_x, rect.y(), std::max(0, right - hint_x), rect.height()),
@@ -213,7 +204,6 @@ public:
             }
             return QSize(0, k_separator_height);
         }
-        // Fractional advances are rounded up, otherwise elidedText() in paint() cuts the widest row.
         const QFontMetricsF metrics(option.font);
         int width = 2 * k_text_inset + static_cast<int>(std::ceil(metrics.horizontalAdvance(item.text)));
         if (!item.hint.isEmpty())
@@ -246,19 +236,29 @@ c_list_popup::c_list_popup(const QString& title, std::vector<list_popup_item_t> 
     layout->setContentsMargins(1, 1, 1, 1 + k_list_border);
     layout->setSpacing(0);
 
-    // Popup.Header: bold title with the 12,10,10,10 header insets of the new UI (no separate background).
     m_title = new QLabel(title, this);
     QFont bold = m_title->font();
     bold.setBold(true);
     m_title->setFont(bold);
-    on_theme_changed(m_title, [=]() { const palette_t& pal = get_palette(); m_title->setStyleSheet(QStringLiteral("QLabel { color: %1; padding: 8px 12px 6px 12px; }").arg(pal.text.name())); });
+    on_theme_changed(m_title,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_title->setStyleSheet(
+                             QStringLiteral("QLabel { color: %1; padding: 8px 12px 6px 12px; }").arg(pal.text.name()));
+                     });
     m_title->setVisible(!title.isEmpty());
     layout->addWidget(m_title);
 
-    // Speed search field shown once the user types.
     m_search = new QLabel(this);
-    on_theme_changed(m_search, [=]() { const palette_t& pal = get_palette(); m_search->setStyleSheet(QStringLiteral("QLabel { color: %1; padding: 4px 12px; border-bottom: 1px solid %2; }")
-                                .arg(pal.text.name(), pal.menu_border.name())); });
+    on_theme_changed(m_search,
+                     [=]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_search->setStyleSheet(
+                             QStringLiteral("QLabel { color: %1; padding: 4px 12px; border-bottom: 1px solid %2; }")
+                                 .arg(pal.text.name(), pal.menu_border.name()));
+                     });
     m_search->hide();
     layout->addWidget(m_search);
 
@@ -277,7 +277,6 @@ c_list_popup::c_list_popup(const QString& title, std::vector<list_popup_item_t> 
     layout->addLayout(list_row);
 
     populate();
-    // The reference popup preselects the first enabled row; hover moves the selection.
     connect(m_list, &QListWidget::itemEntered, this,
             [this](QListWidgetItem* row)
             {
@@ -329,7 +328,6 @@ void c_list_popup::set_items(std::vector<list_popup_item_t> items)
     set_filter(m_filter);
     if (isVisible())
     {
-        // Keep the top edge in place for popups below their anchor.
         const QPoint top_left = pos();
         adjustSize();
         move(top_left);
@@ -356,7 +354,6 @@ int c_list_popup::inline_action_at(QListWidgetItem* row, const QPoint& pos) cons
 
 void c_list_popup::close_chain_and_run(std::function<void()> action)
 {
-    // Close the whole chain (submenus close their parents), then run the action.
     QPointer<c_list_popup> top = this;
     while (top->m_parent_popup)
     {
@@ -384,7 +381,6 @@ void c_list_popup::show_above(QWidget* anchor)
 
 void c_list_popup::show_at(const QPoint& global_pos)
 {
-    // The style sheet font is only known after polishing, so the rows are measured again with it.
     ensurePolished();
     fit_list();
     adjustSize();
@@ -534,7 +530,6 @@ void c_list_popup::set_filter(const QString& filter)
     {
         QListWidgetItem* row = m_list->item(i);
         const list_popup_item_t& item = m_items[row->data(k_index_role).toInt()];
-        // Separators only make sense in the unfiltered list.
         const bool match = filter.isEmpty() ? true
                            : item.separator ? false
                                             : item.text.contains(filter, Qt::CaseInsensitive);
@@ -576,7 +571,6 @@ void c_list_popup::fit_list()
                          std::max(height, k_row_height));
     if (isVisible())
     {
-        // Keep the bottom edge in place; status bar popups sit above their widget.
         const int bottom = geometry().bottom();
         adjustSize();
         move(x(), bottom - this->height() + 1);
@@ -597,7 +591,6 @@ void c_list_popup::activate(QListWidgetItem* row)
     }
     if (item.keep_open)
     {
-        // The callback may replace the rows (set_items), so it is copied first.
         std::function<void()> action = item.on_triggered;
         if (action)
         {

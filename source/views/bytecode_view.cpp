@@ -31,12 +31,11 @@ bytecode_listing_t parse_javap_listing(const QString& javap, bool debug_info)
     static const QRegularExpression line_entry(QStringLiteral(R"(^\s+line (\d+): (\d+)\s*$)"));
     bytecode_listing_t listing;
     QStringList out;
-    std::map<int, int> pc_line;             // Program counter -> listing line of the current method.
-    std::vector<std::pair<int, int>> table; // (pc, source line) of the current method.
+    std::map<int, int> pc_line;
+    std::vector<std::pair<int, int>> table;
     bool in_debug_table = false;
     auto finish_method = [&]()
     {
-        // Each LineNumberTable entry covers the instructions up to the next entry's start.
         std::sort(table.begin(), table.end());
         for (size_t k = 0; k < table.size(); ++k)
         {
@@ -226,7 +225,6 @@ void c_bytecode_view::sync(const QString& source, int line)
         QTextCursor cursor(tab.editor->document());
         if (!lines.empty())
         {
-            // The reference selects the instructions of the caret's source line.
             const int first = *std::min_element(lines.begin(), lines.end());
             const int last = *std::max_element(lines.begin(), lines.end());
             cursor.setPosition(tab.editor->document()->findBlockByNumber(first).position());
@@ -235,7 +233,6 @@ void c_bytecode_view::sync(const QString& source, int line)
         }
         tab.editor->setTextCursor(cursor);
         tab.editor->ensureCursorVisible();
-        // Instructions start at the left edge; keep them visible instead of the end of the selection.
         tab.editor->horizontalScrollBar()->setValue(0);
         if (m_tabs->currentIndex() != static_cast<int>(k))
         {

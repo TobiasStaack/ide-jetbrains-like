@@ -58,7 +58,6 @@ QHash<QString, QString> palette_of(e_theme theme)
     case e_theme::islands_light:
     case e_theme::light:
     case e_theme::light_with_light_header:
-        // ManyIslandsLight; expUI_light names the same colours (Gray14, Gray8, Blue4, Gray9, Gray13, Gray11).
         return { { QStringLiteral("Checkbox.Background.Default"), QStringLiteral("#FFFFFF") },
                  { QStringLiteral("Checkbox.Border.Default"), QStringLiteral("#A8ADBD") },
                  { QStringLiteral("Checkbox.Foreground.Selected"), QStringLiteral("#FFFFFF") },
@@ -79,7 +78,6 @@ QHash<QString, QString> palette_of(e_theme theme)
                  { QStringLiteral("Checkbox.Border.Disabled"), QStringLiteral("#545556") },
                  { QStringLiteral("Checkbox.Foreground.Disabled"), QStringLiteral("#606060") } };
     case e_theme::high_contrast:
-        // The selected fill and border keep the blue of the SVG.
         return { { QStringLiteral("Checkbox.Background.Default"), QStringLiteral("#000000") },
                  { QStringLiteral("Checkbox.Border.Default"), QStringLiteral("#FFFFFF") },
                  { QStringLiteral("Checkbox.Foreground.Selected"), QStringLiteral("#FFFFFF") },
@@ -170,14 +168,10 @@ check_metrics_t check_metrics(e_check_kind kind)
     switch (active_theme())
     {
     case e_theme::darcula:
-        // darcula.theme.json: CheckBox.textIconGap 5, borderInsets 2,3,3,3 (radio 2,2,2,2); the default icon sizes
-        // are 18 (check box) and 19 (radio) and the default RadioButton.iconTextGap is 4.
         return kind == e_check_kind::check_box ? check_metrics_t { 18, 3, 5 } : check_metrics_t { 19, 2, 4 };
     case e_theme::intellij_light:
-        // intellijlaf.theme.json: CheckBox.iconSize 19, textIconGap 4; RadioButton.iconTextGap 3.
         return kind == e_check_kind::check_box ? check_metrics_t { 19, 3, 4 } : check_metrics_t { 19, 2, 3 };
     default:
-        // expUI: iconSize 24, borderInsets 4,4,4,4, textIconGap / iconTextGap 4.
         return { 24, 4, 4 };
     }
 }
@@ -185,7 +179,6 @@ check_metrics_t check_metrics(e_check_kind kind)
 void paint_check_icon(QPainter& painter, const QRect& cell, e_check_kind kind, Qt::CheckState state, bool focused,
                       bool enabled)
 {
-    // LafIconLookup: name, "Indeterminate" (check boxes), "Selected", then "Focused" or "Disabled".
     QString name = kind == e_check_kind::check_box ? QStringLiteral("checkBox") : QStringLiteral("radio");
     if (kind == e_check_kind::check_box && state == Qt::PartiallyChecked)
     {
@@ -205,7 +198,6 @@ void paint_check_icon(QPainter& painter, const QRect& cell, e_check_kind kind, Q
     }
     const e_theme theme = active_theme();
     QSvgRenderer* renderer = renderer_for(theme, name);
-    // The icon keeps its natural size (24, classic 19) and starts at the origin of the reference icon cell.
     const QSize size = renderer->defaultSize();
     const check_metrics_t metrics = check_metrics(kind);
     const QPointF origin(cell.left(), cell.top() + (cell.height() - metrics.cell) / 2);

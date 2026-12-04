@@ -316,7 +316,6 @@ void c_db_grid_model::delete_rows(QList<int> rows)
             beginRemoveRows({}, row, row);
             m_rows.removeAt(row);
             --m_inserted;
-            // Edits of later inserted rows move up by one.
             QMap<int, QMap<int, QVariant>> moved;
             for (auto it = m_edits.begin(); it != m_edits.end(); ++it)
             {
@@ -511,7 +510,6 @@ void c_db_grid_model::revert_changes()
     load_page(m_page);
 }
 
-// --- c_db_result_page ---
 
 c_db_result_page::c_db_result_page(QWidget* parent) : QWidget(parent), m_model(new c_db_grid_model(this))
 {
@@ -519,7 +517,6 @@ c_db_result_page::c_db_result_page(QWidget* parent) : QWidget(parent), m_model(n
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // The reference grid toolbar: paging, page size, reload, then the editing actions.
     auto* bar = new QHBoxLayout();
     bar->setContentsMargins(6, 2, 6, 2);
     bar->setSpacing(2);

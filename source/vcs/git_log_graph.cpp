@@ -67,7 +67,7 @@ public:
             {
                 if (parent.row >= 0 && parent.row <= row)
                 {
-                    continue; // Parents always come after their children in the log order.
+                    continue;
                 }
                 const int id = int(m_edges.size());
                 m_edges.push_back({ row, parent.row, parent.dashed || parent.row < 0 });
@@ -110,7 +110,6 @@ private:
                 has_child[edge.down] = 1;
             }
         }
-        // Heads: commits without loaded children plus every branch head, sorted by the branch layout order.
         std::vector<int> heads;
         for (int row = 0; row < m_count; ++row)
         {
@@ -359,7 +358,7 @@ private:
                     }
                     else if (row < edge.down - m_visible_part_size)
                     {
-                        row = edge.down - m_visible_part_size - 1; // Skip the hidden middle part.
+                        row = edge.down - m_visible_part_size - 1;
                     }
                 }
             }

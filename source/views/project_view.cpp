@@ -36,7 +36,6 @@ namespace ts_ide
 namespace
 {
 
-
 } // namespace
 
 namespace
@@ -160,7 +159,6 @@ public:
         m_text = text;
         m_matched = matched;
         const QFontMetrics fm(font());
-        // SearchField.getPreferredSize(): text width + 10 + margins, plus the 16 px icon and its 10 px gap.
         resize(1 + 6 + 16 + 10 + fm.horizontalAdvance(text) + 10 + 6 + 1, 28);
         update();
     }
@@ -203,8 +201,6 @@ public:
      */
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
-        // Background / selection from the style, icon and text painted with IntelliJ's metrics:
-        // icon 16 px, 2 px gap, text; muted hint 8 px after the name.
         QStyleOptionViewItem opt = option;
         initStyleOption(&opt, index);
         const QString text = opt.text;
@@ -222,7 +218,6 @@ public:
         painter->save();
         painter->setFont(opt.font);
         const QVariant fg = index.data(Qt::ForegroundRole);
-        // drawRow() paints the selection bar itself and clears State_Selected, so ask the view.
         const auto* tree = qobject_cast<const QTreeView*>(opt.widget);
         const bool selected =
             tree ? tree->selectionModel()->isSelected(index) : (opt.state & QStyle::State_Selected) != 0;
@@ -232,8 +227,6 @@ public:
         const QFontMetrics fm(opt.font);
         painter->drawText(QRect(text_x, r.top(), r.right() - text_x, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
                           text);
-        // Speed search matches as in the reference UIUtil.drawSearchMatch(): a rounded SearchMatch.startBackground
-        // fill from y 2 to height - 2 (arc 5) with the matched characters repainted in black on top.
         const auto* view = qobject_cast<const c_project_view*>(opt.widget);
         const QList<QPair<int, int>> fragments = view ? view->speed_search_fragments(text) : QList<QPair<int, int>>();
         for (const QPair<int, int>& fragment : fragments)
@@ -242,7 +235,7 @@ public:
             const int width = fm.horizontalAdvance(text.mid(fragment.first, fragment.second));
             painter->setRenderHint(QPainter::Antialiasing);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(get_palette().search_match_bg); // SearchMatch.startBackground.
+            painter->setBrush(get_palette().search_match_bg);
             painter->drawRoundedRect(QRectF(x1, r.top() + 2, width, r.height() - 4), 2.5, 2.5);
             painter->setPen(Qt::black);
             painter->drawText(QRect(x1, r.top(), width + 4, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
@@ -279,14 +272,10 @@ public:
 c_project_view::c_project_view(QWidget* parent) : QTreeWidget(parent)
 {
     setHeaderHidden(true);
-    // Settings › Appearance › Tree Views › Use smaller indents.
     setIndentation(ide_option(QStringLiteral("appearance/smaller_indents"), false).toBool() ? 12 : 19);
-    // Tree.border insets of the Islands theme (QTreeView resets viewport margins, so use QSS padding).
-    // Selection is painted by drawRow() as one rounded bar; the stylesheet must not add its own.
     setStyleSheet(QStringLiteral("QTreeView { padding: 4px 0px 0px 12px; }"
                                  "QTreeView::item:selected, QTreeView::branch:selected, QTreeView::item:hover,"
                                  " QTreeView::branch:hover { background: transparent; }"));
-    // Selection and hover are painted by drawRow() only; the style must not fill the branch column with Highlight.
     QPalette tree_palette = palette();
     tree_palette.setColor(QPalette::Highlight, Qt::transparent);
     setPalette(tree_palette);
@@ -295,7 +284,6 @@ c_project_view::c_project_view(QWidget* parent) : QTreeWidget(parent)
     setAnimated(false);
     setFrameShape(QFrame::NoFrame);
     setItemDelegate(new c_project_delegate(this));
-    // The file status colours are palette colours stored in the items.
     connect(c_theme_notifier::instance(), &c_theme_notifier::theme_changed, this,
             [this]()
             {
@@ -306,13 +294,11 @@ c_project_view::c_project_view(QWidget* parent) : QTreeWidget(parent)
             });
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
-    // Drag & drop is handled by the view itself; the model never rearranges items.
     setDragEnabled(true);
     setAcceptDrops(true);
     setDragDropMode(QAbstractItemView::DragDrop);
     setDefaultDropAction(Qt::MoveAction);
     setDropIndicatorShown(false);
-    // The reference tree neither auto-expands folders nor shows a drop indicator while dragging.
     setAutoExpandDelay(-1);
     setAutoScroll(true);
     setContextMenuPolicy(Qt::CustomContextMenu);
@@ -390,7 +376,7 @@ void c_project_view::set_root(const QString& root)
                                         : kind == QLatin1String("library") ? e_dir_mark::library
                                         : kind == QLatin1String("sources") ? e_dir_mark::sources
                                                                            : e_dir_mark::none;
-                m_marks.insert(QDir(m_root).filePath(it.key()), mark); // none = explicit "cancel exclusion"
+                m_marks.insert(QDir(m_root).filePath(it.key()), mark);
             }
         }
     }
@@ -403,7 +389,6 @@ void c_project_view::set_root(const QString& root)
     }
     root_item->setData(0, k_hint_role, hint);
     {
-        // IntelliJ's module icon (folder with blue square) for the project root.
         root_item->setIcon(0, c_icon_painter::svg_icon(QStringLiteral("node_module")));
     }
     QFont bold = font();
@@ -422,7 +407,6 @@ void c_project_view::refresh()
 {
     if (m_view_builder)
     {
-        // Alternative panes are rebuilt as a whole; expanded nodes are matched by their text path.
         QStringList expanded;
         const auto key = [](QTreeWidgetItem* item)
         {
@@ -451,7 +435,6 @@ void c_project_view::refresh()
         }
         return;
     }
-    // Remember expanded directories, then rebuild the affected subtrees.
     QStringList expanded;
     for (QTreeWidgetItemIterator it(this); *it; ++it)
     {
@@ -572,8 +555,6 @@ void c_project_view::expand_all_nodes()
 
 void c_project_view::expand_selected()
 {
-    // Depth-first like the reference TreeUtil.promiseExpandRecursively(): every directory below the selection is
-    // loaded and expanded. Virtual nodes (Scratches and Consoles) are not directories and stay as they are.
     const QList<QTreeWidgetItem*> selection = selectedItems();
     std::vector<QTreeWidgetItem*> pending(selection.cbegin(), selection.cend());
     while (!pending.empty())
@@ -584,7 +565,7 @@ void c_project_view::expand_selected()
         {
             continue;
         }
-        item->setExpanded(true); // Loads the children through populate().
+        item->setExpanded(true);
         for (int i = 0; i < item->childCount(); ++i)
         {
             pending.push_back(item->child(i));
@@ -619,7 +600,6 @@ bool c_project_view::open_directories_with_single_click() const
 void c_project_view::set_scratches_visible(bool visible)
 {
     m_show_scratches = visible;
-    // The scratches node is the last top-level item after the project root.
     for (int i = 1; i < topLevelItemCount(); ++i)
     {
         topLevelItem(i)->setHidden(!visible);
@@ -639,10 +619,6 @@ void c_project_view::drawRow(QPainter* painter, const QStyleOptionViewItem& opti
     const bool hovered = !selected && m_hover.isValid() && QModelIndex(m_hover) == index.siblingAtColumn(0);
     if (selected || hovered)
     {
-        // The reference DefaultTreeUI: selection-bg-active (#2A4371) while the tree has focus, selection-bg-inactive
-        // (#33353B) otherwise, and Tree.hoverBackground for the hovered row. The bar spans from the tree insets
-        // (where depth 1 chevrons start) to HORIZONTAL_SELECTION_OFFSET (12 px) before the right edge, with
-        // Tree.Selection.arc 8; adjacent selected rows join into one block with square inner corners.
         const QColor color = hovered ? (hasFocus() ? get_palette().row_hover : get_palette().row_hover_idle)
                                      : (hasFocus() ? get_palette().selection : get_palette().selection_idle);
         const QRect bar(viewport()->rect().left(), option.rect.top(), viewport()->width() - 12, option.rect.height());
@@ -669,18 +645,17 @@ void c_project_view::drawRow(QPainter* painter, const QStyleOptionViewItem& opti
             }
         }
         painter->restore();
-        opt.state &= ~QStyle::State_Selected; // the item itself must not paint a second background
+        opt.state &= ~QStyle::State_Selected;
     }
     opt.state &= ~QStyle::State_MouseOver;
     QTreeWidget::drawRow(painter, opt, index);
     if (drop_target)
     {
-        // The reference RECTANGLE highlighter lies above the tree: a square fill and a 1 px border on the node bounds.
         const QRect node = node_rect(index.siblingAtColumn(0));
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, false);
-        painter->fillRect(node, get_palette().drop_row_bg); // DragAndDrop.rowBackground.
-        painter->setPen(get_palette().drop_border);         // DragAndDrop.borderColor.
+        painter->fillRect(node, get_palette().drop_row_bg);
+        painter->setPen(get_palette().drop_border);
         painter->setBrush(Qt::NoBrush);
         painter->drawRect(node.adjusted(0, 0, -1, -1));
         painter->restore();
@@ -689,7 +664,6 @@ void c_project_view::drawRow(QPainter* painter, const QStyleOptionViewItem& opti
 
 QRect c_project_view::node_rect(const QModelIndex& index) const
 {
-    // Matches the delegate layout: 2 px pad, 16 px icon, 2 px gap, name, 8 px gap, hint, 2 px pad.
     const QRect r = visualRect(index);
     const QFontMetrics fm(font());
     int width = 2 + 16 + 2 + fm.horizontalAdvance(index.data(Qt::DisplayRole).toString()) + 2;
@@ -703,7 +677,6 @@ QRect c_project_view::node_rect(const QModelIndex& index) const
 
 QPixmap c_project_view::drag_pixmap(const QList<QTreeWidgetItem*>& items) const
 {
-    // The reference shows every node of a selection below 20, otherwise 11 nodes and an "and N more files" row.
     const int max_items = items.size() < 20 ? static_cast<int>(items.size()) : 10;
     const int shown = std::min(static_cast<int>(items.size()), max_items + 1);
     const int more = static_cast<int>(items.size()) - max_items;
@@ -729,7 +702,6 @@ QPixmap c_project_view::drag_pixmap(const QList<QTreeWidgetItem*>& items) const
     int y = 0;
     for (int i = 0; i < shown; ++i)
     {
-        // Rows are painted unselected and unfocused, so only the icon, the name and the hint appear.
         const QModelIndex index = indexFromItem(items[i]);
         QStyleOptionViewItem opt;
         initViewItemOption(&opt);
@@ -741,7 +713,6 @@ QPixmap c_project_view::drag_pixmap(const QList<QTreeWidgetItem*>& items) const
     }
     if (more_row)
     {
-        // The "more" label carries an empty 16 px icon so it lines up with the names above.
         painter.setPen(get_palette().text);
         painter.drawText(QRect(16 + 2, y, width, row_height), Qt::AlignVCenter | Qt::AlignLeft, more_text);
     }
@@ -755,7 +726,6 @@ void c_project_view::drawBranches(QPainter* painter, const QRect& rect, const QM
     {
         return;
     }
-    // Tree.collapsedIcon / Tree.expandedIcon of the Islands theme (expui chevrons, untinted).
     const QRectF arrow(rect.right() - 18, rect.top() + (rect.height() - 16) / 2, 16, 16);
     c_icon_painter::draw_svg(*painter, arrow,
                              item->isExpanded() ? QStringLiteral("tree_chevron_down")
@@ -777,7 +747,6 @@ void c_project_view::keyPressEvent(QKeyEvent* event)
         }
         return;
     }
-    // Speed search: typing in the tree opens the reference popup and selects the next visible matching row.
     const Qt::KeyboardModifiers mods = event->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier);
     if (!m_search.isEmpty())
     {
@@ -829,8 +798,6 @@ QList<QPair<int, int>> c_project_view::speed_search_fragments(const QString& nam
     {
         return fragments;
     }
-    // A contiguous match wins; otherwise the characters are matched in order and grouped into runs, which is how the
-    // reference matcher highlights "cmk" in "cmake".
     const int at = name.indexOf(m_search, 0, Qt::CaseInsensitive);
     if (at >= 0)
     {
@@ -876,7 +843,6 @@ void c_project_view::speed_search_find(const QModelIndex& from, int direction, b
     }
     if (!found.isValid() && inclusive)
     {
-        // Wraps around once, like the reference when typing.
         for (index = model()->index(0, 0); index.isValid() && index != from; index = indexBelow(index))
         {
             if (!speed_search_fragments(index.data(Qt::DisplayRole).toString()).isEmpty())
@@ -896,7 +862,6 @@ void c_project_view::speed_search_find(const QModelIndex& from, int direction, b
         m_search_popup = new c_speed_search_popup(window());
         m_search_popup->setFont(font());
     }
-    // The popup sits right above the visible part of the tree, aligned with its left edge.
     auto* popup = static_cast<c_speed_search_popup*>(m_search_popup);
     popup->set_text(m_search,
                     found.isValid() ||
@@ -961,7 +926,6 @@ bool c_project_view::viewportEvent(QEvent* event)
     }
     else if (event->type() == QEvent::ToolTip)
     {
-        // The reference expands a truncated node over the edge; a tooltip with the full name stands in for it.
         auto* help = static_cast<QHelpEvent*>(event);
         const QModelIndex index = indexAt(help->pos());
         if (index.isValid() && node_rect(index).right() > viewport()->width() - 12)
@@ -1022,13 +986,11 @@ void c_project_view::startDrag(Qt::DropActions supported_actions)
     }
     auto* drag = new QDrag(this);
     drag->setMimeData(data);
-    // The reference attaches the image with its top-left corner at the cursor hot spot.
     QList<QTreeWidgetItem*> items = selectedItems();
     std::sort(items.begin(), items.end(), [this](QTreeWidgetItem* a, QTreeWidgetItem* b)
               { return visualItemRect(a).top() < visualItemRect(b).top(); });
     drag->setPixmap(drag_pixmap(items));
     drag->setHotSpot(QPoint(0, 0));
-    // Rows are never removed here: the file system watcher reloads the tree after any external move.
     drag->exec(supported_actions, Qt::MoveAction);
 }
 
@@ -1051,7 +1013,6 @@ QStringList c_project_view::dropped_paths(const QMimeData* data)
             paths << path;
         }
     }
-    // A dragged folder already carries its dragged descendants along.
     QStringList result;
     for (const QString& path : paths)
     {
@@ -1072,7 +1033,6 @@ QTreeWidgetItem* c_project_view::drop_folder_at(const QPoint& pos) const
     {
         return nullptr;
     }
-    // Dropping onto a file targets the folder containing it, like the reference.
     if (!item->data(0, k_dir_role).toBool())
     {
         item = item->parent();
@@ -1088,12 +1048,10 @@ bool c_project_view::can_drop(const QStringList& sources, const QString& folder,
     }
     for (const QString& source : sources)
     {
-        // Nothing may go into itself or one of its own subfolders, and the project root never moves.
         if (is_same_or_inside(folder, source) || (move && source == m_root))
         {
             return false;
         }
-        // Moving into the folder it already lives in is a no-op the reference does not offer.
         if (move && QFileInfo(source).absolutePath() == folder)
         {
             return false;
@@ -1114,7 +1072,6 @@ void c_project_view::set_drop_target(QTreeWidgetItem* item)
 
 void c_project_view::dragEnterEvent(QDragEnterEvent* event)
 {
-    // The base class enters the dragging state that drives auto-scroll.
     QTreeWidget::dragEnterEvent(event);
     if (dropped_paths(event->mimeData()).isEmpty())
     {
@@ -1126,7 +1083,6 @@ void c_project_view::dragEnterEvent(QDragEnterEvent* event)
 
 void c_project_view::dragMoveEvent(QDragMoveEvent* event)
 {
-    // The base class auto-scrolls near the edges; acceptance is decided here.
     QTreeWidget::dragMoveEvent(event);
     const QStringList sources = dropped_paths(event->mimeData());
     const bool move = event->source() == this && !copy_modifier_held(event->modifiers());
@@ -1137,7 +1093,6 @@ void c_project_view::dragMoveEvent(QDragMoveEvent* event)
         event->ignore();
         return;
     }
-    // The reference highlights the hovered row itself, even when the drop goes into the folder of a file.
     set_drop_target(itemAt(event->position().toPoint()));
     event->setDropAction(move ? Qt::MoveAction : Qt::CopyAction);
     event->accept();
@@ -1151,7 +1106,6 @@ void c_project_view::dragLeaveEvent(QDragLeaveEvent* event)
 
 void c_project_view::dropEvent(QDropEvent* event)
 {
-    // The model must not rearrange items, so the base implementation is skipped and the drag state reset here.
     set_drop_target(nullptr);
     stopAutoScroll();
     setState(QAbstractItemView::NoState);
@@ -1163,11 +1117,9 @@ void c_project_view::dropEvent(QDropEvent* event)
         event->ignore();
         return;
     }
-    // The drag source must not delete anything itself, so the drop always reports a copy.
     event->setDropAction(Qt::CopyAction);
     event->accept();
     const QString target = folder->data(0, k_path_role).toString();
-    // The dialog opens after the platform drag loop has finished.
     QTimer::singleShot(0, this, [this, sources, target, move]() { transfer(sources, target, move); });
 }
 
@@ -1181,7 +1133,6 @@ void c_project_view::transfer(const QStringList& sources, const QString& folder,
     const QString title = move ? tr("Move") : tr("Copy");
     const QString directory = dialog.directory();
     const QString new_name = sources.size() == 1 ? dialog.new_name() : QString();
-    // A single copy may stay in its folder under a new name; everything else follows the drop rules.
     const bool renamed_copy = !move && !new_name.isEmpty() && new_name != QFileInfo(sources.first()).fileName();
     if (!can_drop(sources, directory, move) && !(renamed_copy && QFileInfo(directory).isDir()))
     {
@@ -1210,7 +1161,6 @@ void c_project_view::transfer(const QStringList& sources, const QString& folder,
             }
             if (!overwrite_all)
             {
-                // Name clash: ask like the reference's "File Already Exists" prompt.
                 QMessageBox box(
                     QMessageBox::Question, tr("File Already Exists"),
                     tr("File '%1' already exists in directory '%2'.").arg(name, QDir::toNativeSeparators(directory)),
@@ -1236,7 +1186,6 @@ void c_project_view::transfer(const QStringList& sources, const QString& folder,
                 }
                 overwrite_all = overwrite_rest && clicked == overwrite_rest;
             }
-            // The existing entry must not contain the source, or removing it would destroy the source too.
             if (is_same_or_inside(source, target) || !remove_entry(target))
             {
                 failed << name;
@@ -1342,7 +1291,6 @@ QTreeWidgetItem* c_project_view::create_item(QTreeWidgetItem* parent, const QStr
     {
         item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
         item->setIcon(0, c_icon_painter::make_icon(e_icon::folder));
-        // Build output folders are shown in orange like IntelliJ's excluded folders.
         const QString name = info.fileName();
         if (name == QLatin1String("build") || name == QLatin1String("node_modules") ||
             name == QLatin1String("target") || name == QLatin1String("out") || name == QLatin1String("dist") ||
@@ -1366,7 +1314,6 @@ e_dir_mark c_project_view::own_mark(const QString& path) const
     {
         return *it;
     }
-    // reference excludes its build directories automatically.
     const QFileInfo info(path);
     if (info.absolutePath() == m_root && info.fileName().startsWith(QLatin1String("cmake-build-")))
     {
@@ -1433,7 +1380,7 @@ void c_project_view::apply_vcs_color(QTreeWidgetItem* item) const
     QColor color = get_palette().text;
     if (!item->parent() && path == m_root)
     {
-        item->setForeground(0, color); // the project root is never VCS-coloured in IntelliJ
+        item->setForeground(0, color);
         return;
     }
     const auto it = m_vcs.constFind(path);
@@ -1461,18 +1408,16 @@ void c_project_view::apply_vcs_color(QTreeWidgetItem* item) const
     }
     else if (!path.isEmpty() && mark_of(path) == e_dir_mark::excluded)
     {
-        color = get_palette().vcs_ignored; // excluded roots, like the reference' cmake-build-* directories
+        color = get_palette().vcs_ignored;
     }
     else if (std::any_of(m_ignored.begin(), m_ignored.end(), [&path](const QString& ignored)
                          { return path == ignored || path.startsWith(ignored + QLatin1Char('/')); }))
     {
-        color = get_palette().vcs_ignored; // FILESTATUS_IDEA_FILESTATUS_IGNORED
+        color = get_palette().vcs_ignored;
     }
     else if (item->data(0, k_dir_role).toBool() &&
              ide_option(QStringLiteral("vcs/show_dirty_recursively"), false).toBool())
     {
-        // "Show directories with changed descendants" is off by default in the reference; when on, only directories
-        // containing modified (tracked) files are tinted blue.
         for (auto change = m_vcs.constBegin(); change != m_vcs.constEnd(); ++change)
         {
             if (change.value() != e_change_kind::untracked && change.key().startsWith(path + QLatin1Char('/')))

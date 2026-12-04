@@ -40,10 +40,8 @@ c_pty::~c_pty()
     }
     if (m_pid > 0)
     {
-        // Hang up like a closing terminal window: the shell and its jobs receive SIGHUP.
         ::kill(-static_cast<pid_t>(m_pid), SIGHUP);
         ::kill(static_cast<pid_t>(m_pid), SIGHUP);
-        // Reap asynchronously; escalate to SIGKILL if the shell ignores the hang-up.
         const pid_t pid = static_cast<pid_t>(m_pid);
         QTimer::singleShot(1500, qApp,
                            [pid]()
@@ -69,7 +67,6 @@ QString c_pty::login_shell()
     {
         return configured;
     }
-    // IntelliJ uses the account's shell, not the $SHELL inherited from whatever launched the IDE.
     if (const passwd* entry = ::getpwuid(::getuid()); entry && entry->pw_shell && *entry->pw_shell)
     {
         const QString shell = QFile::decodeName(entry->pw_shell);
@@ -100,7 +97,6 @@ bool c_pty::start(const QStringList& command, const QString& directory, int colu
     }
     const QByteArray program_bytes = QFile::encodeName(program);
     const QByteArray dir = QFile::encodeName(QDir(directory).exists() ? directory : QDir::homePath());
-    // Settings › Tools › Terminal › Environment variables, applied in the child.
     std::vector<std::pair<QByteArray, QByteArray>> extra_env;
     for (const QString& pair : terminal::environment().split(QLatin1Char(';'), Qt::SkipEmptyParts))
     {
@@ -123,7 +119,6 @@ bool c_pty::start(const QStringList& command, const QString& directory, int colu
     }
     if (pid == 0)
     {
-        // Child: environment as in IntelliJ's terminal, then exec an interactive login shell.
         ::setenv("TERM", "xterm-256color", 1);
         ::setenv("COLORTERM", "truecolor", 1);
         ::setenv("TERMINAL_EMULATOR", "TS-IDE", 1);
@@ -186,7 +181,6 @@ void c_pty::read_available()
         {
             break;
         }
-        // EOF / EIO: the shell is gone.
         if (!data.isEmpty())
         {
             emit received(data);
@@ -275,4 +269,4 @@ qint64 c_pty::pid() const
 
 } // namespace ts_ide
 
-#endif // !_WIN32
+#endif

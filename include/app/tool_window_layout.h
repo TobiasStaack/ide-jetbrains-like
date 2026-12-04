@@ -147,6 +147,51 @@ public:
     void hide_all();
 
     /**
+     * @brief Returns the tool window that contains the focus widget.
+     * @return Tool id, or -1 when the focus is outside every tool window.
+     */
+    int focused_tool() const;
+
+    /**
+     * @brief Returns the tool window the reference treats as active: the focused one, else the last active one.
+     * @return Tool id, or -1 if none.
+     */
+    int active_tool() const;
+
+    /**
+     * @brief Returns the last tool window that had the focus or was opened.
+     * @return Tool id, or -1 if none.
+     */
+    int last_active_tool() const { return m_last_active; }
+
+    /**
+     * @brief Returns the slot a tool window is placed in.
+     * @param id Tool id.
+     * @return Slot of the tool.
+     */
+    e_tool_slot slot_of(int id) const;
+
+    /**
+     * @brief Returns the tool window of a tool.
+     * @param id Tool id.
+     * @return Tool window, or nullptr for an unknown id.
+     */
+    c_tool_window* tool_window(int id) const { return m_tools.value(id).window; }
+
+    /**
+     * @brief Tells whether a tool window is shown in the side or bottom areas.
+     * @param side   True to check the left and right areas, false for the bottom areas.
+     * @return True if a tool window is shown there.
+     */
+    bool any_shown(bool side) const;
+
+    /**
+     * @brief Hides the tool windows of the side or bottom areas.
+     * @param side True for the left and right areas, false for the bottom areas.
+     */
+    void hide_area(bool side);
+
+    /**
      * @brief Moves a tool window (and its stripe button) to another slot and persists the placement.
      * @param id   Tool id.
      * @param slot Target slot.
@@ -373,6 +418,7 @@ private:
     int m_active[static_cast<int>(e_tool_slot::count)] = { -1, -1, -1, -1, -1, -1 }; ///< Shown tool per slot.
     QHash<int, tool_t> m_tools;                                                      ///< Registered tools.
     QList<int> m_order;                                                              ///< Registration order.
+    int m_last_active = -1; ///< Last focused or opened tool window.
 
     int m_press_tool = -1;           ///< Tool under a pending press.
     bool m_press_header = false;     ///< The pending press is on a header.

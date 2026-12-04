@@ -30,7 +30,6 @@ void c_cmake_service::set_root(const QString& root)
     emit profiles_changed();
     if (is_cmake_project())
     {
-        // Configure the enabled profiles that were never configured, else just read the existing File API reply.
         QStringList pending;
         for (const cmake_profile_t* p : m_project.enabled())
         {
@@ -40,7 +39,6 @@ void c_cmake_service::set_root(const QString& root)
                 pending << p->name;
             }
         }
-        // The active profile first so its targets are available as early as possible.
         const QString active = current_profile_name();
         if (pending.removeOne(active))
         {
@@ -59,7 +57,8 @@ void c_cmake_service::set_root(const QString& root)
 
 bool c_cmake_service::is_cmake_project() const
 {
-    return !m_root.isEmpty() && !m_unloaded && QFileInfo::exists(source_directory() + QStringLiteral("/CMakeLists.txt"));
+    return !m_root.isEmpty() && !m_unloaded &&
+           QFileInfo::exists(source_directory() + QStringLiteral("/CMakeLists.txt"));
 }
 
 QString c_cmake_service::source_directory() const
@@ -216,7 +215,6 @@ void c_cmake_service::reload_settings()
     }
     else if (is_cmake_project())
     {
-        // Profile options may have changed: reconfigure like the reference does after Apply.
         reload_project();
     }
 }
@@ -235,7 +233,6 @@ void c_cmake_service::set_current_profile(const QString& name)
     {
         if (targets(p->name).empty() && m_configuring != p->name)
         {
-            // Do not interrupt a running reload of another profile: queue this one next.
             m_queue.removeAll(p->name);
             m_queue.prepend(p->name);
             configure_next();
@@ -255,7 +252,6 @@ void c_cmake_service::reload_project()
         emit notification(tr("CMakeLists.txt not found in %1").arg(source_directory()), true);
         return;
     }
-    // The reference reloads every enabled profile, the active one first.
     QStringList names;
     const QString active = current_profile_name();
     if (!active.isEmpty())
@@ -324,8 +320,8 @@ void c_cmake_service::configure(const QString& profile_name)
             a = QLatin1Char('"') + a + QLatin1Char('"');
         }
     }
-    append(p->name, QDir::toNativeSeparators(cmake) + QLatin1Char(' ') + shown.join(QLatin1Char(' ')) +
-                        QLatin1Char('\n'),
+    append(p->name,
+           QDir::toNativeSeparators(cmake) + QLatin1Char(' ') + shown.join(QLatin1Char(' ')) + QLatin1Char('\n'),
            false);
 
     m_process = new QProcess(this);
@@ -333,8 +329,8 @@ void c_cmake_service::configure(const QString& profile_name)
     m_process->setProcessEnvironment(c_cmake::environment(*p, tc));
     QProcess* process = m_process;
     const QString name = p->name;
-    connect(process, &QProcess::readyReadStandardOutput, this,
-            [append, process, name]() { append(name, QString::fromLocal8Bit(process->readAllStandardOutput()), false); });
+    connect(process, &QProcess::readyReadStandardOutput, this, [append, process, name]()
+            { append(name, QString::fromLocal8Bit(process->readAllStandardOutput()), false); });
     connect(process, &QProcess::readyReadStandardError, this,
             [append, process, name]() { append(name, QString::fromLocal8Bit(process->readAllStandardError()), true); });
     connect(process, &QProcess::finished, this,
@@ -420,7 +416,6 @@ void c_cmake_service::clean_build_dirs_and_reload()
     for (const cmake_profile_t& p : m_project.profiles)
     {
         const QString dir = p.build_path(m_root);
-        // Safety: only delete directories inside the project.
         if (dir.startsWith(m_root + QLatin1Char('/')) && dir != m_root)
         {
             QDir(dir).removeRecursively();
@@ -442,7 +437,8 @@ void c_cmake_service::change_project_root(const QString& directory)
 {
     m_source = QDir(directory).absolutePath() == QDir(m_root).absolutePath() ? QString() : directory;
     QSettings store(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
-    store.setValue(QStringLiteral("cmake_root/") + QString(m_root).replace(QLatin1Char('/'), QLatin1Char('|')), m_source);
+    store.setValue(QStringLiteral("cmake_root/") + QString(m_root).replace(QLatin1Char('/'), QLatin1Char('|')),
+                   m_source);
     reload_project();
 }
 
@@ -463,7 +459,8 @@ void c_cmake_service::run_build(const QString& title, const QString& target_name
     if (!extra.isEmpty())
     {
         steps.last().arguments = extra;
-        steps.last().label = QFileInfo(steps.last().program).fileName() + QLatin1Char(' ') + extra.join(QLatin1Char(' '));
+        steps.last().label =
+            QFileInfo(steps.last().program).fileName() + QLatin1Char(' ') + extra.join(QLatin1Char(' '));
     }
     m_runner->execute_steps(title, steps, m_root);
 }
@@ -525,7 +522,6 @@ void c_cmake_service::set_profile_enabled(const QString& name, bool enabled)
     }
     m_project.save(m_root);
     emit profiles_changed();
-    // The reference loads a newly enabled profile right away.
     if (enabled && is_cmake_project() && targets(name).empty() && m_configuring != name)
     {
         m_queue.removeAll(name);

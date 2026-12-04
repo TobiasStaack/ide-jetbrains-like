@@ -151,7 +151,6 @@ private:
     editor_options_t m_options;              ///< Values loaded at construction.
     QList<QPair<QWidget*, QString>> m_bound; ///< Stored-only widgets and their keys.
 
-    // Font
     QComboBox* m_font_family = nullptr;
     QDoubleSpinBox* m_font_size = nullptr;
     QDoubleSpinBox* m_line_height = nullptr;
@@ -161,7 +160,6 @@ private:
     QComboBox* m_font_fallback = nullptr;
     preview::c_code_preview* m_font_preview = nullptr;
 
-    // General
     QCheckBox* m_ctrl_wheel = nullptr;
     QCheckBox* m_soft_wrap = nullptr;
     QLineEdit* m_soft_wrap_patterns = nullptr;
@@ -173,7 +171,6 @@ private:
     QCheckBox* m_remove_blank = nullptr;
     QCheckBox* m_ensure_newline = nullptr;
 
-    // Appearance
     QCheckBox* m_blink = nullptr;
     QSpinBox* m_blink_ms = nullptr;
     QCheckBox* m_block_caret = nullptr;
@@ -182,14 +179,12 @@ private:
     QCheckBox* m_indent_guides = nullptr;
     QCheckBox* m_hard_wrap_guide = nullptr;
 
-    // Tabs
     QComboBox* m_tab_placement = nullptr;
     QCheckBox* m_tab_icon = nullptr;
     QCheckBox* m_tab_ext = nullptr;
     QCheckBox* m_tab_modified = nullptr;
     QSpinBox* m_tab_limit = nullptr;
 
-    // Code style
     QComboBox* m_line_separator = nullptr;
     QSpinBox* m_hard_wrap = nullptr;
     QCheckBox* m_indent_style = nullptr; ///< "Use tab character".
@@ -201,7 +196,6 @@ private:
     QMap<QString, QWidget*> m_style_widgets;          ///< Code style option editors by key.
     QTreeWidget* m_naming_table = nullptr;            ///< Code Style › C/C++ › Naming rules.
 
-    // Templates
     QMap<QString, QString> m_templates;       ///< Edited template texts.
     std::function<void()> m_reload_templates; ///< Refreshes the template editor after revert.
 };

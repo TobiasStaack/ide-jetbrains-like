@@ -93,40 +93,32 @@ const QString k_recent_masks = QStringLiteral("reformat/recent_file_masks");
 
 } // namespace
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_titled_group
-// ---------------------------------------------------------------------------------------------------------------
 
 c_titled_group::c_titled_group(const QString& title, bool indent, QWidget* parent) : QWidget(parent)
 {
     auto* column = new QVBoxLayout(this);
-    // IdeaTitledBorder: outside insets 7 (top) and 10 (bottom), DEFAULT_VGAP 4 plus inside inset 5 below the title.
     column->setContentsMargins(0, 7, 0, 10);
     column->setSpacing(0);
     auto* header = new QHBoxLayout();
     header->setContentsMargins(0, 0, 0, 0);
-    header->setSpacing(6); // TitledSeparator.SEPARATOR_LEFT_INSET
+    header->setSpacing(6);
     auto* label = new QLabel(title, this);
     header->addWidget(label);
     header->addWidget(new c_separator_line(this), 1, Qt::AlignVCenter);
     column->addLayout(header);
     column->addSpacing(9);
     m_content = new QGridLayout();
-    m_content->setContentsMargins(indent ? 20 : 0, 0, 0, 0); // IdeBorderFactory.TITLED_BORDER_INDENT
+    m_content->setContentsMargins(indent ? 20 : 0, 0, 0, 0);
     m_content->setHorizontalSpacing(k_hgap);
     m_content->setVerticalSpacing(k_vgap);
     column->addLayout(m_content);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_reformat_dialog_base
-// ---------------------------------------------------------------------------------------------------------------
 
 c_reformat_dialog_base::c_reformat_dialog_base(const QString& title, QWidget* parent) : QDialog(parent)
 {
     setWindowTitle(title);
     auto* root = new QVBoxLayout(this);
-    // DialogWrapper: UIUtil.getRegularPanelInsets() (8, 12, 8, 12) and 8 px above the south panel.
     root->setContentsMargins(12, 8, 12, 8);
     root->setSpacing(8);
     m_center = new QVBoxLayout();
@@ -148,9 +140,6 @@ c_reformat_dialog_base::c_reformat_dialog_base(const QString& title, QWidget* pa
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_layout_code_dialog
-// ---------------------------------------------------------------------------------------------------------------
 
 c_layout_code_dialog::c_layout_code_dialog(const file_state_t& state, QWidget* parent)
     : c_reformat_dialog_base(tr("Reformat File: %1").arg(QFileInfo(state.file_path).fileName()), parent), m_state(state)
@@ -161,7 +150,6 @@ c_layout_code_dialog::c_layout_code_dialog(const file_state_t& state, QWidget* p
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setSpacing(k_vgap);
 
-    // Scope.
     auto* scope = new c_titled_group(tr("Scope"), false, panel);
     m_only_vcs_changed_text = make_radio(tr("Only changes uncommitted to &VCS"), scope);
     m_selected_text = make_radio(tr("&Selected text"), scope);
@@ -175,7 +163,6 @@ c_layout_code_dialog::c_layout_code_dialog(const file_state_t& state, QWidget* p
     group->addButton(m_only_vcs_changed_text);
     grid->addWidget(scope);
 
-    // Options: two columns, "Optimize imports" / "Rearrange code" above "Code cleanup" / "Do not keep line breaks".
     auto* options = new c_titled_group(tr("Options"), false, panel);
     m_optimize_imports = make_check(tr("&Optimize imports"), options);
     m_rearrange_code = make_check(tr("Rearra&nge code"), options);
@@ -187,7 +174,6 @@ c_layout_code_dialog::c_layout_code_dialog(const file_state_t& state, QWidget* p
     grid->addStretch(1);
     center()->addWidget(panel);
 
-    // setUpActions: options without an implementation for the language are hidden.
     const QString language = language_display_name(state.file_path);
     m_optimize_imports->setVisible(state.can_optimize);
     if (state.can_optimize)
@@ -210,7 +196,6 @@ c_layout_code_dialog::c_layout_code_dialog(const file_state_t& state, QWidget* p
     {
         m_do_not_keep_line_breaks->setChecked(last_run_reformat_options::do_not_keep_line_breaks());
     }
-    // Like the reference, the visible options fill the two columns in reading order, so hidden ones leave no gap.
     int slot = 0;
     for (QCheckBox* check : { m_optimize_imports, m_rearrange_code, m_code_cleanup, m_do_not_keep_line_breaks })
     {
@@ -221,7 +206,6 @@ c_layout_code_dialog::c_layout_code_dialog(const file_state_t& state, QWidget* p
         }
     }
 
-    // setUpTextRangeMode.
     m_selected_text->setEnabled(state.text_selected);
     if (!state.text_selected)
     {
@@ -263,7 +247,6 @@ layout_code_options_t c_layout_code_dialog::run_options() const
 
 void c_layout_code_dialog::accept()
 {
-    // saveCurrentConfiguration: only options the dialog actually offered are stored.
     const layout_code_options_t options = run_options();
     if (m_state.can_optimize)
     {
@@ -289,9 +272,6 @@ void c_layout_code_dialog::accept()
     QDialog::accept();
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_layout_directory_dialog
-// ---------------------------------------------------------------------------------------------------------------
 
 c_layout_directory_dialog::c_layout_directory_dialog(const QString& text, bool show_subdirs, bool has_subdirs,
                                                      bool has_vcs_changes, bool can_rearrange, QWidget* parent)
@@ -302,13 +282,11 @@ c_layout_directory_dialog::c_layout_directory_dialog(const QString& text, bool s
     whole->setContentsMargins(0, 0, 0, 0);
     whole->setSpacing(k_vgap);
 
-    // Row 0 is an empty panel in the reference; its 5 px gap stays above the headline.
     whole->addSpacing(0);
     auto* title = new QLabel(text, panel);
     title->setTextFormat(Qt::PlainText);
     whole->addWidget(title, 0, Qt::AlignLeft);
 
-    // Options (titled border with indent).
     auto* options_row = new QHBoxLayout();
     options_row->setContentsMargins(0, 0, 0, 0);
     auto* options = new c_titled_group(tr("Options"), true, panel);
@@ -326,7 +304,6 @@ c_layout_directory_dialog::c_layout_directory_dialog(const QString& text, bool s
     options_row->addWidget(options, 1);
     whole->addLayout(options_row);
 
-    // Filters (titled border with indent): "Scope" + chooser, "File mask(s)" + editable combo, mask warning.
     auto* filters = new c_titled_group(tr("Filters"), true, panel);
     auto* scope_row = new QHBoxLayout();
     scope_row->setSpacing(k_hgap);
@@ -358,7 +335,7 @@ c_layout_directory_dialog::c_layout_directory_dialog(const QString& text, bool s
     filters->content()->addLayout(mask_row, 1, 0, 1, 2);
     m_mask_warning = new QWidget(filters);
     auto* warning_row = new QHBoxLayout(m_mask_warning);
-    warning_row->setContentsMargins(30, 0, 0, 0); // GridConstraints indent 3
+    warning_row->setContentsMargins(30, 0, 0, 0);
     warning_row->setSpacing(4);
     auto* warning_icon = new QLabel(m_mask_warning);
     on_theme_changed(warning_icon, [warning_icon]()
@@ -368,7 +345,7 @@ c_layout_directory_dialog::c_layout_directory_dialog(const QString& text, bool s
     m_mask_warning->setVisible(false);
     filters->content()->addWidget(m_mask_warning, 2, 0, Qt::AlignLeft);
     whole->addWidget(filters);
-    whole->addSpacing(5); // Row 4: panel with a 5 px minimum height.
+    whole->addSpacing(5);
     whole->addStretch(1);
     center()->addWidget(panel);
 
@@ -386,7 +363,6 @@ c_layout_directory_dialog::c_layout_directory_dialog(const QString& text, bool s
             });
     connect(m_file_mask, &QComboBox::editTextChanged, this, &c_layout_directory_dialog::update_mask_warning);
 
-    // LayoutDirectoryDialog / restoreCbsStates.
     m_include_subdirs->setVisible(show_subdirs);
     m_include_subdirs->setEnabled(has_subdirs);
     m_include_subdirs->setChecked(has_subdirs);
@@ -487,7 +463,6 @@ void c_layout_directory_dialog::update_mask_warning()
 
 void c_layout_directory_dialog::accept()
 {
-    // The reference stores optimize imports, rearrange and the VCS scope here (not code cleanup).
     const layout_code_options_t options = run_options();
     last_run_reformat_options::save_optimize_imports(options.optimize_imports);
     last_run_reformat_options::save_last_rearrange_code(m_rearrange_entries->isChecked());
@@ -506,9 +481,6 @@ void c_layout_directory_dialog::accept()
     QDialog::accept();
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// c_reformat_files_dialog
-// ---------------------------------------------------------------------------------------------------------------
 
 c_reformat_files_dialog::c_reformat_files_dialog(bool has_vcs_changes, bool can_optimize, bool can_rearrange,
                                                  QWidget* parent)

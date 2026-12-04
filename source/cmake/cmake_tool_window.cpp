@@ -53,9 +53,6 @@ c_cmake_tool_window::c_cmake_tool_window(c_cmake_service* service, c_tool_window
                      });
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
     frame->add_header_widget(m_tabs);
-    // The reference CMakeOutputConsole: a panel with the CMake toolbar ("CMakeOutputLeft") and the console toolbar
-    // ("CMakeOutputCenter"), both vertical, with a right border (IdeBorderFactory.createBorder(SideBorder.RIGHT)),
-    // west of the console editor.
     auto* row = new QHBoxLayout();
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(0);
@@ -64,7 +61,7 @@ c_cmake_tool_window::c_cmake_tool_window(c_cmake_service* service, c_tool_window
     auto* center = new c_action_toolbar(Qt::Vertical, this);
     for (c_action_toolbar* toolbar : { left, center })
     {
-        toolbar->set_button_gaps(2, 1); // ActionToolbarImpl default ActionButtonBorder(2, 1).
+        toolbar->set_button_gaps(2, 1);
         row->addWidget(toolbar, 0, Qt::AlignTop);
     }
     auto* border = new QWidget(this);
@@ -82,16 +79,12 @@ c_cmake_tool_window::c_cmake_tool_window(c_cmake_service* service, c_tool_window
     row->addWidget(m_pages, 1);
     frame->set_content(this);
 
-    // CMakeProjectActionsProvider: reload (AllIcons.Actions.Refresh), stop (AllIcons.Actions.Suspend, enabled only
-    // while reloading), then EditCMakeCacheAction (AllIcons.FileTypes.Config) and the GearPlain popup group.
     c_action_button* reload = left->add_action(QStringLiteral("refresh"), tr("Reload CMake Project"));
     m_stop = left->add_action(QStringLiteral("stop"), tr("Stop CMake Project Reload"));
     left->add_separator();
     m_cache = left->add_action(QStringLiteral("ft_config"), tr("Open CMakeCache File"));
     c_action_button* gear = left->add_action(QStringLiteral("settings"), QString());
 
-    // ConsoleViewImpl.createConsoleActions(): previous / next occurrence, soft wraps, scroll to the end, print,
-    // clear. The occurrence texts name errors while the output has errors, warnings otherwise.
     m_previous = center->add_action(QStringLiteral("up"), tr("Previous Warning"));
     m_next = center->add_action(QStringLiteral("down"), tr("Next Warning"));
     m_wrap = center->add_action(QStringLiteral("soft_wrap"), tr("Soft-Wrap"));
@@ -138,7 +131,6 @@ c_cmake_tool_window::c_cmake_tool_window(c_cmake_service* service, c_tool_window
     connect(print, &QAbstractButton::clicked, this,
             [this]()
             {
-                // QtPrintSupport is not linked; export the console text instead.
                 c_console_view* c = current_console();
                 const QString file =
                     c ? QFileDialog::getSaveFileName(this, tr("Print"), QStringLiteral("cmake-output.txt")) : QString();
@@ -217,7 +209,6 @@ c_cmake_tool_window::c_cmake_tool_window(c_cmake_service* service, c_tool_window
                 {
                     if (m_tabs->tabText(t) == profile)
                     {
-                        // The reference tab icon: AllIcons.General.BalloonError (new UI status/error).
                         m_tabs->setTabIcon(t, ok ? QIcon() : c_icon_painter::svg_icon(QStringLiteral("error")));
                     }
                 }
@@ -272,8 +263,6 @@ QString c_cmake_tool_window::cache_file() const
 
 void c_cmake_tool_window::show_gear_menu(QWidget* anchor)
 {
-    // The reference popup group (AllIcons.General.GearPlain): settings, project root, generated files, profile
-    // toggles, then the cache / build directory reloads.
     const QString profile = current_profile();
     QMenu menu(this);
     menu.addAction(c_icon_painter::svg_icon(QStringLiteral("settings")), tr("CMake Settings"), this,
@@ -304,7 +293,6 @@ void c_cmake_tool_window::show_gear_menu(QWidget* anchor)
                                           [this, profile]() { m_service->set_profile_enabled(profile, false); });
         disable->setEnabled(m_service->project().enabled().size() > 1);
     }
-    // The reference "Enable Profile" group lists the disabled profiles and enables the chosen one.
     QMenu* enable = menu.addMenu(tr("Enable Profile"));
     for (const cmake_profile_t& p : m_service->project().profiles)
     {
@@ -386,7 +374,6 @@ c_console_view* c_cmake_tool_window::console(const QString& profile)
     }
     else if (!m_service->is_configuring())
     {
-        // The reference empty console: cmake.console.noOutput.
         c->append_text(tr("[No previous CMake output available]"));
     }
     return c;
@@ -399,7 +386,6 @@ void c_cmake_tool_window::append(const QString& profile, const QString& text, bo
     const palette_t& pal = get_palette();
     const QColor red(0xf7, 0x54, 0x64);
     const QColor yellow(0xd6, 0xae, 0x58);
-    // Colour per line like the reference: "CMake Error ..." blocks red, warnings yellow, rest normal.
     static thread_local QHash<c_console_view*, QColor> block_color;
     const QStringList lines = text.split(QLatin1Char('\n'));
     for (int i = 0; i < lines.size(); ++i)
@@ -425,7 +411,6 @@ void c_cmake_tool_window::append(const QString& profile, const QString& text, bo
         c->append_text(line, color);
         if (line.startsWith(QLatin1String("CMake Error")))
         {
-            // Profile badge like the reference' grey "Debug" chip.
             c->append_text(QStringLiteral("  ") + profile, pal.text_muted);
         }
         if (i + 1 < lines.size())

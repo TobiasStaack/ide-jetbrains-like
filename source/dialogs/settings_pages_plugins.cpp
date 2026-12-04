@@ -122,7 +122,6 @@ public:
             path.addRoundedRect(QRectF(r.adjusted(4, 2, -4, -2)), 6, 6);
             p->fillPath(path, pal.selection);
         }
-        // Avatar.
         const QRect icon(r.left() + 12, r.center().y() - 16, 32, 32);
         QPainterPath ip;
         ip.addRoundedRect(QRectF(icon), 7, 7);
@@ -141,7 +140,6 @@ public:
             }
         }
         p->drawText(icon, Qt::AlignCenter, initials);
-        // Text.
         const bool enabled = !plugin.toggleable || !m_state->disabled.contains(plugin.key);
         QFont nf = option.font;
         nf.setBold(true);
@@ -154,7 +152,6 @@ public:
         p->setPen(pal.text_muted);
         p->drawText(text_rect.translated(0, 20), Qt::AlignLeft | Qt::AlignVCenter,
                     QFontMetrics(option.font).elidedText(plugin.version, Qt::ElideRight, text_rect.width()));
-        // Right control.
         if (!plugin.installed)
         {
             const QRect b = button_rect(r);
@@ -295,7 +292,6 @@ void register_plugins_page(c_settings_dialog* dialog)
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
 
-    // Header: search · gear (reference 2026.3 has no Marketplace / Installed tabs any more).
     auto* header = new QHBoxLayout();
     header->setContentsMargins(0, 0, 0, 8);
     auto* search = new QLineEdit(page);
@@ -319,7 +315,6 @@ void register_plugins_page(c_settings_dialog* dialog)
     header->addWidget(gear);
     v->addLayout(header);
 
-    // Body: list (≈345 px) | separator | details.
     auto* body = new QHBoxLayout();
     body->setSpacing(0);
     auto* list = new QListWidget(page);
@@ -397,7 +392,6 @@ void register_plugins_page(c_settings_dialog* dialog)
     body->addWidget(right, 1);
     v->addLayout(body, 1);
 
-    // --- Behaviour ---
     auto current_index = [list]() { return list->currentItem() ? list->currentItem()->data(role_index).toInt() : -1; };
 
     auto show_details = [=]()

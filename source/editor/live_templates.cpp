@@ -125,7 +125,6 @@ QStringList live_template_context(const QString& group)
 QList<live_template_t> default_live_templates()
 {
     QList<live_template_t> list;
-    // C/C++ comes from the engine's own built-in list, including its $SELECTION$ (surround) templates.
     for (const cpp_live_template_t& entry : cpp_live_templates())
     {
         list.append(
@@ -136,7 +135,6 @@ QList<live_template_t> default_live_templates()
         list.append(
             live_template_t { QStringLiteral("C/C++"), entry.abbreviation, entry.description, entry.text, true });
     }
-    // The other groups follow the reference's bundled templates of each language plugin.
     add_group(
         list, QStringLiteral("Java"),
         { { "psvm", "main() method declaration", "public static void main(String[] args) {\n\t$END$\n}" },
@@ -352,7 +350,6 @@ QWidget* create_live_templates_page(const QString& only_group)
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(16, 8, 16, 8);
 
-    // Toolbar: Add (+), Remove (-), Duplicate, Restore defaults, like the reference's ToolbarDecorator.
     auto* toolbar = new QHBoxLayout();
     const auto tool = [page, toolbar](const QString& text, const QString& tip)
     {
@@ -401,7 +398,6 @@ QWidget* create_live_templates_page(const QString& only_group)
                          context->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name()));
                      });
 
-    // The page edits a shared list; every change is written right away.
     auto templates = std::make_shared<QList<live_template_t>>(live_templates());
     auto updating = std::make_shared<bool>(false);
     const QStringList groups = only_group.isEmpty() ? live_template_groups() : QStringList { only_group };

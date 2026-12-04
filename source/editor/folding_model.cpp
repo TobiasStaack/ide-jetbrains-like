@@ -105,7 +105,6 @@ c_folding_model::c_folding_model(QPlainTextEdit* editor) : QObject(editor), m_ed
                 if (!m_dirty)
                 {
                     m_dirty = true;
-                    // Visibility changes must not happen inside the edit, so the scan runs after it.
                     QTimer::singleShot(0, this,
                                        [this]()
                                        {
@@ -132,7 +131,6 @@ c_folding_model* c_folding_model::for_editor(QPlainTextEdit* editor)
 
 int c_folding_model::area_width()
 {
-    // Reference getFoldingAreaWidth (new UI): the anchor icon width plus 2 px.
     return c_anchor_size + 2;
 }
 
@@ -259,7 +257,6 @@ void c_folding_model::rebuild()
     }
     std::sort(m_regions.begin(), m_regions.end(), [](const fold_region_t& a, const fold_region_t& b)
               { return a.start_block != b.start_block ? a.start_block < b.start_block : a.end_block > b.end_block; });
-    // Only one region may start on a line, as in the reference (the outermost one wins).
     for (int i = 1; i < m_regions.size();)
     {
         if (m_regions.at(i).start_block == m_regions.at(i - 1).start_block)
@@ -301,7 +298,6 @@ void c_folding_model::apply_visibility()
     if (changed)
     {
         document->markContentsDirty(0, document->characterCount());
-        // The gutter repaints with the viewport through updateRequest.
         m_editor->viewport()->update();
     }
 }
@@ -333,7 +329,7 @@ int c_folding_model::caret_region() const
         const fold_region_t& region = m_regions.at(i);
         if (!region.comment && !region.collapsed && caret > region.start_block && caret < region.end_block)
         {
-            best = i; // Later regions with a greater start are nested deeper.
+            best = i;
         }
     }
     return best;
@@ -349,7 +345,6 @@ bool c_folding_model::toggle_at(int block)
             region.collapsed = !region.collapsed;
             if (region.collapsed)
             {
-                // The reference moves a caret out of a folded region to the region start.
                 const int caret = m_editor->textCursor().blockNumber();
                 if (caret > region.start_block && caret <= region.end_block)
                 {
@@ -390,7 +385,6 @@ void c_folding_model::set_region_collapsed(int index, bool collapsed)
 
 void c_folding_model::commit()
 {
-    // Like toggle_at(), a caret inside a folded region moves to the end of the outermost folded start line.
     const int caret = m_editor->textCursor().blockNumber();
     for (const fold_region_t& region : m_regions)
     {
@@ -418,7 +412,6 @@ void c_folding_model::paint_gutter_row(QPainter& painter, int x, int top, int he
     {
         if (region.start_block == block)
         {
-            // Collapsed anchors are always shown, expanded ones only while the mouse is over the gutter.
             icon = region.collapsed ? QStringLiteral("gutter_unfold")
                    : m_hovered      ? QStringLiteral("gutter_fold")
                                     : QString();
@@ -461,7 +454,6 @@ void c_folding_model::paint_viewport(QPainter& painter, const QRect& clip)
         painter.drawLine(x, clip.top(), x, clip.bottom());
     }
 
-    // Rows of the visible blocks.
     QHash<int, row_t> rows;
     int first = block.blockNumber();
     int last = first;
@@ -486,7 +478,6 @@ void c_folding_model::paint_viewport(QPainter& painter, const QRect& clip)
         for (int i = 0; i < all.size(); ++i)
         {
             const fold_region_t& region = all.at(i);
-            // Reference IndentGuideRenderer: no guide at column 0 or for folded / single-body regions.
             if (region.comment || region.collapsed || region.indent_column == 0 ||
                 region.end_block - region.start_block < 2 || region.end_block <= first || region.start_block >= last)
             {
@@ -516,7 +507,6 @@ void c_folding_model::paint_viewport(QPainter& painter, const QRect& clip)
         }
     }
 
-    // Folded placeholders: a "..." box after the start line, then the trimmed closing line.
     painter.setFont(m_editor->font());
     for (const fold_region_t& region : all)
     {

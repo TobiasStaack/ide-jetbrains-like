@@ -173,7 +173,6 @@ bool c_ide_view::handle_analysis_action(const QString& id, c_code_editor* editor
                 true);
             return true;
         }
-        // cpp_assembly_command() appends "-S -fverbose-asm -o <output>"; replace that tail.
         if (arguments.size() >= 4 && arguments.at(arguments.size() - 4) == QLatin1String("-S"))
         {
             arguments.resize(arguments.size() - 4);
@@ -201,8 +200,6 @@ bool c_ide_view::handle_analysis_action(const QString& id, c_code_editor* editor
             m_editors->open_file(output);
             return true;
         }
-        // Compiler info: kind, version, switches, include search paths and predefined macros, as the reference
-        // "Compiler Info" view lists them.
         QStringList switches;
         for (const QString& a : arguments)
         {
@@ -342,7 +339,6 @@ bool c_ide_view::cpp_test_marker_menu(const QString& path, c_code_editor* editor
     {
         return false;
     }
-    // The reference gutter popup of a test: Run '<test>' and Modify Run Configuration...
     QMenu* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addAction(c_icon_painter::make_icon(e_icon::run), tr("Run '%1'\tCtrl+Shift+F10").arg(c.name), this,

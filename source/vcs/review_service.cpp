@@ -37,7 +37,6 @@ std::vector<std::pair<QString, QString>> read_remotes(const QString& root)
     QFile git_file(git_dir);
     if (QFileInfo(git_dir).isFile() && git_file.open(QIODevice::ReadOnly))
     {
-        // Worktrees and submodules point to the real Git directory with "gitdir: <path>".
         const QString line = QString::fromUtf8(git_file.readAll()).trimmed();
         if (line.startsWith(QLatin1String("gitdir:")))
         {
@@ -207,7 +206,6 @@ QStringList c_review_service::repo_args() const
     {
         return {};
     }
-    // gh accepts HOST/OWNER/REPO, glab accepts the full path; both default to the public host.
     const bool public_host =
         m_remote_host == QLatin1String("github.com") || m_remote_host == QLatin1String("gitlab.com");
     return { QStringLiteral("--repo"), public_host ? m_repository : m_remote_host + QLatin1Char('/') + m_repository };
@@ -217,7 +215,6 @@ void c_review_service::run(const QStringList& args, std::function<void(int, QByt
 {
     auto* process = new QProcess(this);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    // Never prompt or page: the tool window reads the output.
     env.insert(QStringLiteral("GH_PROMPT_DISABLED"), QStringLiteral("1"));
     env.insert(QStringLiteral("GH_PAGER"), QStringLiteral("cat"));
     env.insert(QStringLiteral("GLAB_PAGER"), QStringLiteral("cat"));
@@ -391,7 +388,6 @@ void c_review_service::load_details(int number, std::function<void(review_detail
             });
         return;
     }
-    // GitLab: the MR itself, then commits, changes and notes through read-only "glab api" GET requests.
     const QString project = QString::fromLatin1(QUrl::toPercentEncoding(m_repository));
     const QString base = QStringLiteral("projects/%1/merge_requests/%2").arg(project, n);
     auto details = std::make_shared<review_details_t>();
@@ -485,6 +481,25 @@ void c_review_service::checkout(int number, std::function<void(QString)> handler
     run(QStringList { kind, QStringLiteral("checkout"), QString::number(number) } << repo_args(),
         [handler](int code, const QByteArray&, const QString& err)
         { handler(code == 0 ? QString() : (err.isEmpty() ? tr("Branch checkout failed") : err)); });
+}
+
+void c_review_service::set_state(int number, const QString& action, std::function<void(QString)> handler)
+{
+    QStringList args;
+    if (m_host == e_review_host::github)
+    {
+        args = { QStringLiteral("pr"), action, QString::number(number) };
+    }
+    else if (action == QLatin1String("ready"))
+    {
+        args = { QStringLiteral("mr"), QStringLiteral("update"), QString::number(number), QStringLiteral("--ready") };
+    }
+    else
+    {
+        args = { QStringLiteral("mr"), QStringLiteral("reopen"), QString::number(number) };
+    }
+    run(args << repo_args(), [handler](int code, const QByteArray&, const QString& err)
+        { handler(code == 0 ? QString() : (err.isEmpty() ? tr("The review state could not be changed") : err)); });
 }
 
 void c_review_service::merge(int number, const QString& method, const QString& message, bool delete_branch,

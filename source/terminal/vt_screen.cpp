@@ -43,7 +43,6 @@ int char_width(char32_t c)
         return 1;
     }
 #ifdef _WIN32
-    // No wcwidth() on Windows: classify combining marks and East Asian wide ranges by hand.
     if ((c >= 0x300 && c <= 0x36f) || (c >= 0x200b && c <= 0x200f) || (c >= 0xfe00 && c <= 0xfe0f) ||
         (c >= 0x20d0 && c <= 0x20ff))
     {
@@ -62,7 +61,6 @@ int char_width(char32_t c)
         return w;
     }
 #endif
-    // Unknown to the C library (e.g. new emoji): emoji ranges are wide, everything else narrow.
     return (c >= 0x1f300 && c <= 0x1faff) ? 2 : 1;
 }
 
@@ -198,12 +196,11 @@ void c_vt_screen::process(char32_t c)
         }
         if (c < 0x20)
         {
-            control(c); // C0 controls execute inside CSI
+            control(c);
             return;
         }
         if (c >= 0x40 && c <= 0x7e)
         {
-            // Parse "?1;2:3" → private marker, flattened parameters.
             m_params.clear();
             m_private = QChar();
             m_intermediate.clear();
@@ -243,7 +240,7 @@ void c_vt_screen::process(char32_t c)
         m_sequence += QString::fromUcs4(&c, 1);
         if (m_sequence.size() > 256)
         {
-            m_state = e_state::ground; // runaway sequence
+            m_state = e_state::ground;
         }
         return;
 
@@ -294,8 +291,8 @@ void c_vt_screen::control(char32_t c)
     switch (c)
     {
     case 0x07:
-        break; // BEL
-    case 0x08: // BS
+        break;
+    case 0x08:
         if (m_cursor_x >= m_columns)
         {
             m_cursor_x = m_columns - 1;
@@ -305,7 +302,7 @@ void c_vt_screen::control(char32_t c)
             --m_cursor_x;
         }
         break;
-    case 0x09: // HT
+    case 0x09:
     {
         int x = qMin(m_cursor_x, m_columns - 1) + 1;
         while (x < m_columns - 1 && !m_tabs[x])
@@ -317,7 +314,7 @@ void c_vt_screen::control(char32_t c)
     }
     case 0x0a:
     case 0x0b:
-    case 0x0c: // LF / VT / FF
+    case 0x0c:
         index();
         if (m_newline_mode)
         {
@@ -326,7 +323,7 @@ void c_vt_screen::control(char32_t c)
         break;
     case 0x0d:
         m_cursor_x = 0;
-        break; // CR
+        break;
     case 0x0e:
         m_shift_out = true;
         break;
@@ -336,7 +333,7 @@ void c_vt_screen::control(char32_t c)
     case 0x18:
     case 0x1a:
         m_state = e_state::ground;
-        break; // CAN / SUB
+        break;
     case 0x1b:
         m_state = e_state::escape;
         m_sequence.clear();
@@ -355,7 +352,7 @@ void c_vt_screen::print(char32_t c)
     const int width = char_width(c);
     if (width == 0)
     {
-        return; // combining marks are not rendered separately
+        return;
     }
     m_last_char = c;
 
@@ -381,7 +378,6 @@ void c_vt_screen::print(char32_t c)
             cells[x] = cells[x - width];
         }
     }
-    // Overwriting half of a wide character clears its other half.
     if (cells[m_cursor_x].width == 0 && m_cursor_x > 0)
     {
         cells[m_cursor_x - 1] = blank();
@@ -402,7 +398,7 @@ void c_vt_screen::print(char32_t c)
         right.width = 0;
         cells[m_cursor_x + 1] = right;
     }
-    m_cursor_x += width; // may become m_columns: wrap is pending until the next character
+    m_cursor_x += width;
 }
 
 void c_vt_screen::escape(char32_t c)
@@ -502,15 +498,14 @@ void c_vt_screen::csi(char32_t final)
     {
         if (final == U'c' && m_private == QLatin1Char('>'))
         {
-            m_replies += "\x1b[>0;276;0c"; // secondary device attributes
+            m_replies += "\x1b[>0;276;0c";
         }
-        return; // XTMODKEYS etc. ignored
+        return;
     }
     if (!m_intermediate.isEmpty())
     {
         if (m_intermediate == QLatin1String("!") && final == U'p')
         {
-            // DECSTR soft reset
             m_attr = cell_t();
             m_insert = false;
             m_origin = false;
@@ -520,7 +515,7 @@ void c_vt_screen::csi(char32_t final)
             m_top = 0;
             m_bottom = m_rows - 1;
         }
-        return; // DECSCUSR (cursor style) and friends ignored
+        return;
     }
 
     switch (final)
@@ -581,7 +576,7 @@ void c_vt_screen::csi(char32_t final)
             control(0x09);
         }
         break;
-    case U'J': // ED
+    case U'J':
     {
         const int mode = param(0, 0, false);
         if (mode == 0)
@@ -613,7 +608,7 @@ void c_vt_screen::csi(char32_t final)
         }
         break;
     }
-    case U'K': // EL
+    case U'K':
     {
         const int mode = param(0, 0, false);
         if (mode == 0)
@@ -634,7 +629,7 @@ void c_vt_screen::csi(char32_t final)
         }
         break;
     }
-    case U'L': // IL
+    case U'L':
         if (m_cursor_y >= m_top && m_cursor_y <= m_bottom)
         {
             const int saved_top = m_top;
@@ -644,7 +639,7 @@ void c_vt_screen::csi(char32_t final)
             m_cursor_x = 0;
         }
         break;
-    case U'M': // DL
+    case U'M':
         if (m_cursor_y >= m_top && m_cursor_y <= m_bottom)
         {
             const int saved_top = m_top;
@@ -659,7 +654,7 @@ void c_vt_screen::csi(char32_t final)
             m_cursor_x = 0;
         }
         break;
-    case U'P': // DCH
+    case U'P':
     {
         const int n = qMin(param(0, 1), m_columns - x);
         QVector<cell_t>& cells = current_line().cells;
@@ -682,7 +677,7 @@ void c_vt_screen::csi(char32_t final)
     case U'X':
         erase(m_cursor_y, x, qMin(m_columns, x + param(0, 1)));
         break;
-    case U'Z': // CBT
+    case U'Z':
         for (int i = 0; i < param(0, 1); ++i)
         {
             int col = x - 1;
@@ -693,7 +688,7 @@ void c_vt_screen::csi(char32_t final)
             m_cursor_x = qMax(0, col);
         }
         break;
-    case U'b': // REP
+    case U'b':
         for (int i = 0; i < qMin(param(0, 1), 65535); ++i)
         {
             print(m_last_char);
@@ -701,7 +696,7 @@ void c_vt_screen::csi(char32_t final)
         break;
     case U'c':
         m_replies += "\x1b[?62;22c";
-        break; // primary device attributes (VT220 + ANSI colour)
+        break;
     case U'd':
         m_cursor_y = qBound(0, param(0, 1) - 1, m_rows - 1);
         m_cursor_x = x;
@@ -736,7 +731,7 @@ void c_vt_screen::csi(char32_t final)
             m_replies += QStringLiteral("\x1b[%1;%2R").arg(m_cursor_y + 1).arg(x + 1).toLatin1();
         }
         break;
-    case U'r': // DECSTBM
+    case U'r':
     {
         const int top = param(0, 1) - 1;
         const int bottom = param(1, m_rows) - 1;
@@ -885,7 +880,6 @@ void c_vt_screen::sgr(const QVector<int>& params)
 {
     auto color = [&params](int& i, quint32& target)
     {
-        // 38;5;n / 38;2;r;g;b (also 38:2::r:g:b, flattened with -1 for the empty colour space id)
         if (i + 1 >= params.size())
         {
             return;
@@ -901,7 +895,7 @@ void c_vt_screen::sgr(const QVector<int>& params)
             int base = i + 2;
             if (params.size() - base >= 4 && params[base] < 0)
             {
-                ++base; // colour space id
+                ++base;
             }
             if (base + 2 < params.size())
             {
@@ -1003,7 +997,7 @@ void c_vt_screen::sgr(const QVector<int>& params)
         else if (p == 58)
         {
             quint32 ignored = 0;
-            color(i, ignored); // underline colour
+            color(i, ignored);
         }
         else if (p >= 90 && p <= 97)
         {
@@ -1027,7 +1021,6 @@ void c_vt_screen::osc()
     }
     else if (code == 7)
     {
-        // file://host/path
         const QUrl url(value);
         if (url.isLocalFile() || url.scheme() == QLatin1String("file"))
         {
@@ -1066,7 +1059,6 @@ void c_vt_screen::scroll_up(int count)
     count = qMin(count, m_bottom - m_top + 1);
     for (int i = 0; i < count; ++i)
     {
-        // Only full-screen scrolling of the normal screen feeds the history.
         if (m_top == 0 && !m_alternate)
         {
             m_scrollback.push_back(m_screen[0]);
@@ -1122,11 +1114,9 @@ void c_vt_screen::resize(int columns, int rows)
         }
     };
 
-    // Height: shrinking pushes lines above the cursor into the history, growing pulls them back.
     if (rows < m_rows)
     {
         int excess = m_rows - rows;
-        // First drop empty lines below the cursor.
         while (excess > 0 && m_screen.size() - 1 > m_cursor_y)
         {
             const line_t& last = m_screen.last();

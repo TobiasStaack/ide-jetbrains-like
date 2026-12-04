@@ -19,7 +19,6 @@ namespace
 const QHash<QString, QString>& specs()
 {
     static const QHash<QString, QString> map = {
-        // 027 — Editor › General › Auto Import
         { QStringLiteral("General|Auto Import"), QStringLiteral(R"(## XML
 [x] Show auto-import tooltip
 ## TypeScript / JavaScript
@@ -51,15 +50,14 @@ Preferred import style:
   (o) from <module> import <name>
   ( ) import <module>.<name>)") },
 
-        // 029 — Editor › General › Breadcrumbs
         { QStringLiteral("General|Breadcrumbs"), QStringLiteral(R"([x] Show breadcrumbs
   Placement: ¦ ( ) Top ¦ (o) Bottom
   Languages:
   grid 3: [x] C/C++ ¦ [x] CMake ¦ [ ] CSS ¦ [x] Devicetree ¦ [ ] HTML ¦ [ ] JavaScript ¦ [ ] JSON ¦ [ ] Less ¦ [ ] Markdown ¦ [ ] Python ¦ [ ] Rust ¦ [ ] Sass ¦ [ ] SCSS ¦ [ ] SQL ¦ [ ] TypeScript ¦ [ ] XHTML ¦ [ ] XML ¦ [ ] YAML
 @Manage colors@)") },
 
-        // 031 — Editor › General › Code Completion › Popup
-        { QStringLiteral("General|Code Completion|Popup"), QStringLiteral(R"(text: Displays suggestions in a popup while typing, based on static analysis of the code
+        { QStringLiteral("General|Code Completion|Popup"),
+          QStringLiteral(R"(text: Displays suggestions in a popup while typing, based on static analysis of the code
 [x] Match case: ¦ (o) First letter only ¦ ( ) All letters
 Automatically insert single suggestions for:
   [x] Basic Completion ¦ ~Ctrl+Space~
@@ -124,8 +122,8 @@ Table aliases:
   table: Table name ¦ Custom alias ; No custom aliases
 Additional characters to accept completion: ¦ [[]])") },
 
-        // 032 — Editor › General › Code Completion › Inline
-        { QStringLiteral("General|Code Completion|Inline"), QStringLiteral(R"(text: Displays AI suggestions as inline gray text while typing ¦ ?
+        { QStringLiteral("General|Code Completion|Inline"),
+          QStringLiteral(R"(text: Displays AI suggestions as inline gray text while typing ¦ ?
 [x] Enable inline completion using language models:
   (o) Local
   ( ) Cloud and local ¦ @Go to activation@
@@ -152,7 +150,6 @@ Additional characters to accept completion: ¦ [[]])") },
   -- When enabled, inline completions will be shown in the completion popup to avoid shortcut conflicts
 Download models: ¦ <Ask before downloading>)") },
 
-        // 033 — Editor › General › Code Folding
         { QStringLiteral("General|Code Folding"), QStringLiteral(R"([x] Show code folding arrows ¦ <On mouse hover>
   [ ] Show bottom arrows
 Fold by default:
@@ -204,7 +201,6 @@ Fold by default:
   ## YAML
   [x] Limit folded keys and values to ¦ {20} ¦ characters)") },
 
-        // 034 — Editor › General › Console
         { QStringLiteral("General|Console"), QStringLiteral(R"([ ] Use soft wraps in console
 Console commands history size: ¦ {300}
 [ ] Override console cycle buffer size (1024 KB) ¦ {1024} ¦ KB
@@ -214,7 +210,6 @@ table: - ; Fold nothing
 Exceptions:
 table: - ; No exceptions)") },
 
-        // 036 — Editor › General › Gutter Icons (list continues below the captured viewports: TODO)
         { QStringLiteral("General|Gutter Icons"), QStringLiteral(R"([x] Show gutter icons
 center: Air
 [x] Code Notes in Diffs
@@ -267,7 +262,6 @@ center: Rust
 [x] Overriding item
 [x] Recursive call)") },
 
-        // 038 — Editor › General › Smart Keys
         { QStringLiteral("General|Smart Keys"), QStringLiteral(R"([x] Home moves caret to first non-whitespace character
 [x] End on blank line moves caret to indent position
 [x] Insert paired brackets (), [], {}, <>
@@ -287,7 +281,6 @@ Unindent on Backspace: ¦ <To proper indent position>
 Reformat on paste: ¦ <Indent each line>
 [ ] Reformat again to remove custom line breaks)") },
 
-        // 039–048 — Editor › General › Smart Keys children
         { QStringLiteral("General|Smart Keys|YAML"), QStringLiteral(R"([x] Auto expand key sequences upon paste)") },
         { QStringLiteral("General|Smart Keys|JSON"), QStringLiteral(R"([x] Insert missing comma on Enter
 [x] Insert missing comma after matching braces and quotes
@@ -324,15 +317,19 @@ Emphasis style
 [x] Simultaneous '<tag></tag>' editing
 ## CSS
 [x] Select whole CSS identifiers on double click)") },
-        { QStringLiteral("General|Smart Keys|JavaScript"), QStringLiteral(R"([x] Automatically replace string literal with template string on typing '${'
+        { QStringLiteral("General|Smart Keys|JavaScript"),
+          QStringLiteral(R"([x] Automatically replace string literal with template string on typing '${'
 [ ] Start template string interpolation on typing '$'
 [x] Escape text on paste in string literals
 [x] Close HTML single tags when pasting code into JSX files
 [x] Escape JSDoc leading asterisks on copy and paste)") },
-        { QStringLiteral("General|Smart Keys|React"), QStringLiteral(R"([x] Convert HTML attribute names when pasting code into React JSX files)") },
+        { QStringLiteral("General|Smart Keys|React"),
+          QStringLiteral(R"([x] Convert HTML attribute names when pasting code into React JSX files)") },
         { QStringLiteral("General|Smart Keys|SQL"), QStringLiteral(R"([x] Insert string concatenation on Enter
 [x] Close code blocks on Enter)") },
-        { QStringLiteral("General|Smart Keys|C/C++"), QStringLiteral(R"(text: Note that the Auto-format on semicolon and Auto-format on closing brace options do not apply
+        { QStringLiteral("General|Smart Keys|C/C++"),
+          QStringLiteral(
+              R"(text: Note that the Auto-format on semicolon and Auto-format on closing brace options do not apply
 [x] Reindent on closing brace
 [x] Generate documentation comments
 [ ] Insert '*/' after '/*')") },
@@ -341,14 +338,12 @@ Emphasis style
 [x] Insert 'self' when defining a method
 [ ] Insert type placeholders in the documentation comment stub)") },
 
-        // 049 — Editor › General › Sticky Lines
         { QStringLiteral("General|Sticky Lines"), QStringLiteral(R"([x] Show sticky lines while scrolling
   Maximum number of lines: ¦ {5}
   Languages:
   grid 3: [x] C/C++ ¦ [x] CMake ¦ [x] CSS ¦ [x] Devicetree ¦ [x] HTML ¦ [x] JavaScript ¦ [x] JSON ¦ [x] Less ¦ [x] Markdown ¦ [x] Python ¦ [x] Rust ¦ [x] Sass ¦ [x] SCSS ¦ [x] SQL ¦ [x] TypeScript ¦ [x] XHTML ¦ [x] XML ¦ [x] YAML
 @Manage colors@)") },
 
-        // 050 — Editor › Code Editing
         { QStringLiteral("Code Editing"), QStringLiteral(R"(## Highlight on Caret Movement
 [x] Matched brace
 [ ] Current scope
@@ -368,7 +363,6 @@ The 'Next Error' action goes through: ¦ <The problems with the highest priority
 ## Editor Tooltips
 Tooltip delay: ¦ {500} ¦ milliseconds)") },
 
-        // 145 — Editor › File Encodings
         { QStringLiteral("File Encodings"), QStringLiteral(R"(Global Encoding: ¦ <UTF-8>
 Project Encoding: ¦ <<System Default: UTF-8>>
 table: Path ¦ Encoding ; Encodings are not configured
@@ -378,19 +372,19 @@ Default encoding for properties files: ¦ <<Properties Default: UTF-8>>
 Create UTF-8 files: ¦ <with NO BOM>
   -- TS IDE will NOT add UTF-8 BOM to every created file in UTF-8 encoding)") },
 
-        // 147–149 — Editor › Copyright
         { QStringLiteral("Copyright"), QStringLiteral(R"(Default project copyright: ¦ <No copyright>
 table: Scope ¦ Copyright ; Nothing to show
 @Select Scopes to add new scopes or modify existing ones@)") },
         { QStringLiteral("Copyright|Copyright Profiles"), QStringLiteral(R"(table: - ; No copyright profiles added.
 text: Select a profile to view or edit its details here)") },
 
-        // 168–174 — Editor › Inlay Hints › C/C++
         { QStringLiteral("Inlay Hints|C/C++"), QStringLiteral(R"([x] Enable Inlay Hints
 [x] Reserve double-press-and-hold of the Ctrl key for Push-To-Hint
   -- If you choose Push-to-Hint visibility mode, you can press the Ctrl key twice and hold it to view Inlay Hints
 Default visibility: ¦ <*Show Always|Push-to-Hint|Never>)") },
-        { QStringLiteral("Inlay Hints|C/C++|Aggregate Initialization"), QStringLiteral(R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
+        { QStringLiteral("Inlay Hints|C/C++|Aggregate Initialization"),
+          QStringLiteral(
+              R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
 ## Element names in aggregate initialization
 Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 [x] Hide if the intention of the argument is clear from usage
@@ -401,7 +395,9 @@ Visibility: ¦ <Default (Show Always)|Show Always|*Push-to-Hint|Never>
 text: No aggregate initialization hints will be shown for classes matching any of the following patterns:
 table: - ;
 row: std::array)") },
-        { QStringLiteral("Inlay Hints|C/C++|Other"), QStringLiteral(R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
+        { QStringLiteral("Inlay Hints|C/C++|Other"),
+          QStringLiteral(
+              R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
 ## Namespace name hints
 text: Show the namespace name after the closing namespace bracket
 Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
@@ -411,7 +407,9 @@ Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 ## Reference hints
 text: Show function arguments passed by non-const reference
 Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>)") },
-        { QStringLiteral("Inlay Hints|C/C++|Parameter Name Hints"), QStringLiteral(R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
+        { QStringLiteral("Inlay Hints|C/C++|Parameter Name Hints"),
+          QStringLiteral(
+              R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
 Visibility for function parameters: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 Visibility for macro parameters: ¦ <Default (Show Always)|Show Always|*Push-to-Hint|Never>
 [x] Hide for non-literals
@@ -427,7 +425,9 @@ Visibility for macro parameters: ¦ <Default (Show Always)|Show Always|*Push-to-
 [x] Show Inlay Hints in dependent C++ code (might affect performance when enabled)
 text: No parameter name hints will be shown for methods or parameters matching any of these patterns:
 table: - ; Nothing to show)") },
-        { QStringLiteral("Inlay Hints|C/C++|Type Conversion Hints"), QStringLiteral(R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
+        { QStringLiteral("Inlay Hints|C/C++|Type Conversion Hints"),
+          QStringLiteral(
+              R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
 Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 [x] Show type conversion hints as icons
 Show type conversions hints for:
@@ -445,7 +445,9 @@ row: std::basic_string_view
 row: std::shared_ptr
 row: std::span
 row: std::unique_ptr)") },
-        { QStringLiteral("Inlay Hints|C/C++|Type Name Hints"), QStringLiteral(R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
+        { QStringLiteral("Inlay Hints|C/C++|Type Name Hints"),
+          QStringLiteral(
+              R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
 ## General
 [x] Use compact type name presentation
 [x] Hide if the type name is evident from the variable name
@@ -464,7 +466,6 @@ Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 ## Lambda return types
 Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>)") },
 
-        // 176–179 — Editor › Emmet
         { QStringLiteral("Emmet"), QStringLiteral(R"(Expand abbreviation with ¦ <Tab>)") },
         { QStringLiteral("Emmet|HTML"), QStringLiteral(R"([x] Enable XML/HTML Emmet
 [ ] Enable abbreviation preview
@@ -482,18 +483,15 @@ Short element prefix: ¦ {-}
 [ ] BEM
 [ ] Trim line markers)") },
         { QStringLiteral("Emmet|JSX"), QStringLiteral(R"([x] Enable JSX Emmet)") },
-        // TODO: the vendor prefix table continues far below the captured viewport (12 screenshots, not transcribed).
         { QStringLiteral("Emmet|CSS"), QStringLiteral(R"([x] Enable CSS Emmet
 [ ] Enable fuzzy search among CSS abbreviations
 [ ] Enable expansion of unknown properties ('unknown' to 'unknown: ;')
 [x] Auto insert css vendor prefixes
 table: Property ¦ -webkit ¦ -moz ¦ -ms ¦ -o ¦ -khtml)") },
 
-        // 182, 184 — Editor › Live Templates
         { QStringLiteral("Live Templates"), QStringLiteral(R"(@C/C++@
 @Other Languages@)") },
 
-        // 186–188 — Editor › Natural Languages
         { QStringLiteral("Natural Languages"), QStringLiteral(R"(Languages:
 table: - ;
 row: English (USA)
@@ -503,9 +501,9 @@ row: English (USA)
 [ ] Use Oxford Spelling for British English
 [ ] Enable AI agent specification analysis
   -- Find contradictions, ambiguities, gaps, and other specification issues. This analysis may consume AI credits.)") },
-        // TODO: "Grammar and Style" was still loading when captured.
         { QStringLiteral("Natural Languages|Grammar and Style"), QStringLiteral(R"(text: Loading...)") },
-        { QStringLiteral("Natural Languages|Spelling"), QStringLiteral(R"([ ] Use single dictionary for saving words: ¦ <project-level>
+        { QStringLiteral("Natural Languages|Spelling"),
+          QStringLiteral(R"([ ] Use single dictionary for saving words: ¦ <project-level>
 Custom dictionaries (plain text word lists, hunspell):
 table: - ;
 row: Application-level dictionary [built-in]
@@ -514,7 +512,6 @@ Accepted words:
 table: - ; No words added
 @Configure 'Spelling' inspection...@)") },
 
-        // 189 — Editor › Reader Mode
         { QStringLiteral("Reader Mode"), QStringLiteral(R"([x] Enable Reader mode
   -- Available for library and read-only files. Makes the code convenient to read using the options below.
   Show in Reader mode:
@@ -526,8 +523,8 @@ table: - ; No words added
     (o) Use active scheme: Default
     ( ) Choose scheme: ¦ <Default IDE>)") },
 
-        // 191 — Editor › TODO
-        { QStringLiteral("TODO"), QStringLiteral(R"([x] Treat indented text on the following lines as part of the same TODO
+        { QStringLiteral("TODO"),
+          QStringLiteral(R"([x] Treat indented text on the following lines as part of the same TODO
 Patterns:
 table: Icon ¦ Case Sensitive ¦ Pattern ;
 row:  ¦  ¦ \btodo\b.*
@@ -535,8 +532,9 @@ row:  ¦  ¦ \bfixme\b.*
 Filters:
 table: Name ¦ Patterns ; No filters configured)") },
 
-        // 175 — Editor › Duplicates (left: language list, right: options of the selected language)
-        { QStringLiteral("Duplicates"), QStringLiteral(R"(grid 1: [x] Style Sheets ¦ [ ] XML ¦ [ ] HTML ¦ [ ] XHTML ¦ [x] JavaScript ¦ [x] TypeScript ¦ [x] Rust
+        { QStringLiteral("Duplicates"),
+          QStringLiteral(
+              R"(grid 1: [x] Style Sheets ¦ [ ] XML ¦ [ ] HTML ¦ [ ] XHTML ¦ [x] JavaScript ¦ [x] TypeScript ¦ [x] Rust
 Detect duplicates with different:
   [ ] Property names
   [ ] Property values)") },

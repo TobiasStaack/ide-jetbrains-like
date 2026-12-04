@@ -567,7 +567,10 @@ void c_editor_split::insert_editor(c_code_editor* editor, int index)
     if (editor_options_t::current().tab_show_icon)
     {
         // The tab bar paints the icon itself at the reference's insets (draw_tab).
-        m_tabs->setTabIcon(index, c_icon_painter::file_icon(info.fileName()));
+        // Pages of c_editor_area::open_page() name their icon in the "tab_svg" property.
+        const QString svg = editor->property("tab_svg").toString();
+        m_tabs->setTabIcon(index,
+                           svg.isEmpty() ? c_icon_painter::file_icon(info.fileName()) : c_icon_painter::svg_icon(svg));
     }
     m_tabs->setTabData(index, QVariant::fromValue(editor));
     m_tabs->setTabToolTip(index, editor->file_path());

@@ -13,6 +13,8 @@
 #include <QPersistentModelIndex>
 #include <QTreeWidget>
 
+#include <functional>
+
 class QFileSystemWatcher;
 
 namespace ts_ide
@@ -131,6 +133,26 @@ public:
      * @return True if shown.
      */
     bool scratches_visible() const;
+
+    /**
+     * @brief Replaces the file system tree by another view pane (the reference "Solution" pane), or restores it.
+     *
+     * The builder is called with the cleared tree on set_root() and refresh() and adds its nodes with add_node().
+     * @param builder Pane builder; empty restores the file system tree.
+     */
+    void set_view_builder(std::function<void(c_project_view*)> builder);
+
+    /**
+     * @brief Adds a node of an alternative view pane.
+     * @param parent    Parent node (nullptr = top level).
+     * @param text      Node text.
+     * @param icon      Node icon.
+     * @param path      File opened on activation (empty = none).
+     * @param hint      Grey text after the node text.
+     * @return New node.
+     */
+    QTreeWidgetItem* add_node(QTreeWidgetItem* parent, const QString& text, const QIcon& icon,
+                              const QString& path = QString(), const QString& hint = QString());
 
 signals:
     /**
@@ -362,6 +384,7 @@ private:
     bool m_single_click_files = false;       ///< "Open Files with Single Click" (reference default: off).
     bool m_single_click_directories = false; ///< "Open Directories with Single Click" (reference default: off).
     bool m_show_scratches = true;            ///< "Scratches and Consoles" (reference default: on).
+    std::function<void(c_project_view*)> m_view_builder; ///< Alternative view pane (empty = file system).
     QPersistentModelIndex m_hover;           ///< Row under the mouse cursor.
     QString m_search;                        ///< Speed search text (empty when inactive).
     QWidget* m_search_popup = nullptr;       ///< Speed search popup shown above the tree.

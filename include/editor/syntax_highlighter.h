@@ -31,7 +31,8 @@ enum class e_language
     markdown,   ///< Markdown documents.
     xml,        ///< XML / HTML documents (pom.xml, …).
     yaml,       ///< YAML / TOML configuration files.
-    makefile    ///< Makefiles.
+    makefile,   ///< Makefiles.
+    sql         ///< SQL scripts and query consoles.
 };
 
 /**

@@ -150,6 +150,12 @@ public slots:
     void install();
     /** @brief Disables the active profile (gear menu of the CMake tool window). */
     void disable_profile(const QString& name);
+    /**
+     * @brief Enables or disables a profile and persists it (tool window "Enable Profile" / "Disable This Profile").
+     * @param name    Profile name.
+     * @param enabled New state.
+     */
+    void set_profile_enabled(const QString& name, bool enabled);
 
 signals:
     /** @brief Profiles, toolchains or the selection changed. */
@@ -168,8 +174,17 @@ signals:
     void notification(const QString& text, bool error);
 
 private:
-    /** @brief Starts configuring a profile. */
+    /** @brief Starts configuring a profile (stops a running configure, keeps the queue). */
     void configure(const QString& profile_name);
+    /**
+     * @brief Configures the given profiles one after another, as the reference reloads every enabled profile.
+     * @param names Profile names in order.
+     */
+    void configure_profiles(const QStringList& names);
+    /** @brief Starts the next queued profile, if any. */
+    void configure_next();
+    /** @brief Kills the running configure without clearing the queue. */
+    void stop_process();
     /** @brief Builds with the given arguments in the Run tool window. */
     void run_build(const QString& title, const QString& target, bool clean_first, const QStringList& extra = {});
     const cmake_profile_t* profile(const QString& name) const;
@@ -183,6 +198,7 @@ private:
     QString m_target;                            ///< Current target.
     QProcess* m_process = nullptr;               ///< Running configure.
     QString m_configuring;                       ///< Profile being configured.
+    QStringList m_queue;                         ///< Profiles waiting to be configured.
     QHash<QString, QString> m_output;            ///< Output per profile.
     QHash<QString, bool> m_failed;               ///< Last result per profile.
 };

@@ -13,6 +13,7 @@
 #include "dialogs/settings_pages_editor_util.h"
 #include "dialogs/settings_spec_page.h"
 #include "dialogs/settings_ui.h"
+#include "editor/live_templates.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -973,146 +974,14 @@ QWidget* c_editor_settings_pages::build_intentions()
 
 QWidget* c_editor_settings_pages::build_live_templates_cpp()
 {
-    auto* w = new QWidget();
-    auto* v = new QVBoxLayout(w);
-    v->setContentsMargins(16, 8, 16, 8);
-    auto* top = new QHBoxLayout();
-    auto* list = new QListWidget();
-    const QStringList items = {
-        QStringLiteral("()"),
-        QStringLiteral("cast (C-like cast expression)"),
-        QStringLiteral("cctor (Copy constructor declaration with body)"),
-        QStringLiteral("cerr (Write to standard error stream)"),
-        QStringLiteral("cin (Read from standard input stream)"),
-        QStringLiteral("class (Class declaration)"),
-        QStringLiteral("clog (Write to standard log stream)"),
-        QStringLiteral("const_cast (const_cast expression)"),
-        QStringLiteral("cout (Write to standard output stream)"),
-        QStringLiteral("ctor (Default constructor declaration with body)"),
-        QStringLiteral("ctx (Current file context)"),
-        QStringLiteral("do (do while loop)"),
-        QStringLiteral("doc (Documentation template)"),
-        QStringLiteral("dtor (Destructor declaration with body)"),
-        QStringLiteral("dynamic_cast (dynamic_cast expression)"),
-        QStringLiteral("else (else statement)"),
-        QStringLiteral("enum (Enum declaration)"),
-        QStringLiteral("enum_to_string (Function 'to_string' for enum)"),
-        QStringLiteral("enumclass (Enum class declaration)"),
-        QStringLiteral("for (Indexed for(;;) loop)"),
-        QStringLiteral("for (For loop with integer index)"),
-        QStringLiteral("foreach (Range-based for loop)"),
-        QStringLiteral("forr (Reverse for loop)"),
-        QStringLiteral("if (if statement)"),
-        QStringLiteral("if...else (if else statement)"),
-        QStringLiteral("incg (Include guard)"),
-        QStringLiteral("include_guard (Include guard surround template)"),
-        QStringLiteral("iter (Iterate range (C++11))"),
-        QStringLiteral("itit (Iterate using begin/end member functions)"),
-        QStringLiteral("main (main declaration)"),
-        QStringLiteral("mctor (Move constructor declaration with body)"),
-        QStringLiteral("namespace (Namespace declaration)"),
-        QStringLiteral("namespace () (Anonymous namespace)"),
-        QStringLiteral("nguid (Insert new GUID)"),
-        QStringLiteral("reinterpret_cast (reinterpret_cast expression)"),
-        QStringLiteral("static_cast (static_cast expression)"),
-        QStringLiteral("struct (struct declaration)"),
-        QStringLiteral("switch (switch statement)"),
-        QStringLiteral("try (try catch statement)"),
-        QStringLiteral("union (union declaration)"),
-        QStringLiteral("vdtor (Virtual destructor declaration with body)"),
-        QStringLiteral("wcerr (Write to standard error stream)"),
-        QStringLiteral("wcin (Read from standard input stream)"),
-        QStringLiteral("wclog (Write to standard log stream)"),
-        QStringLiteral("wcout (Write to standard output stream)"),
-        QStringLiteral("while (while statement)"),
-        QStringLiteral("xmldoc (XML documentation template)"),
-    };
-    list->addItems(items);
-    list->setCurrentRow(0);
-    top->addWidget(list, 1);
-    auto* side = new QVBoxLayout();
-    for (const QString& g : { QStringLiteral("+"), QStringLiteral("⧉"), QStringLiteral("−") })
-    {
-        side->addWidget(flat(g));
-    }
-    side->addStretch();
-    top->addLayout(side);
-    v->addLayout(top, 2);
-    auto* bottom = new QHBoxLayout();
-    // Details of the selected template (captured for "()").
-    bottom->addWidget(sample(QStringLiteral("($SELECTION$$END$)")), 1);
-    auto* form = new QFormLayout();
-    form->addRow(tr("Shortcut:"), new QLineEdit());
-    form->addRow(tr("Description:"), new QLineEdit(QStringLiteral("()")));
-    auto* reformat = new QCheckBox(tr("Reformat"));
-    reformat->setChecked(true);
-    auto* shorten = new QCheckBox(tr("Shorten qualified references"));
-    shorten->setChecked(true);
-    auto* opt = new QVBoxLayout();
-    opt->addWidget(reformat);
-    opt->addWidget(shorten);
-    form->addRow(tr("Options:"), opt);
-    {
-        auto* h = new QHBoxLayout();
-        h->addWidget(new QPushButton(tr("Availability:")));
-        h->addWidget(new QLabel(tr("C/C++ expressions")));
-        h->addStretch();
-        form->addRow(h);
-    }
-    auto* use = new QVBoxLayout();
-    auto* uses = new QButtonGroup(w);
-    int i = 0;
-    for (const QString& t : { tr("Generation"), tr("Surround"), tr("Both") })
-    {
-        auto* r = new QRadioButton(t);
-        r->setChecked(i++ == 1);
-        uses->addButton(r);
-        use->addWidget(r);
-    }
-    form->addRow(tr("Use in:"), use);
-    form->addRow(tr("Mnemonic:"), new QLineEdit(QStringLiteral("6")));
-    auto* context = new QCheckBox(tr("Show in context action"));
-    context->setChecked(true);
-    form->addRow(context);
-    form->addRow(new QPushButton(tr("Edit variables")));
-    bottom->addLayout(form, 1);
-    v->addLayout(bottom, 2);
-    return w;
+    // The live template engine owns the page; the C/C++ page shows only its group.
+    return create_live_templates_page(QStringLiteral("C/C++"));
 }
 
 QWidget* c_editor_settings_pages::build_live_templates_other()
 {
-    auto* w = new QWidget();
-    auto* v = new QVBoxLayout(w);
-    v->setContentsMargins(16, 8, 16, 8);
-    {
-        auto* h = new QHBoxLayout();
-        h->addWidget(new QLabel(tr("By default expand with")));
-        auto* key = ed::combo({ tr("Tab") }, {}); // TODO: other keys not captured
-        bind(key, QStringLiteral("live_templates_key"));
-        h->addWidget(key);
-        h->addStretch();
-        v->addLayout(h);
-    }
-    v->addLayout(glyph_bar({ QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("⧉"), QStringLiteral("↺") }));
-    auto* tree = check_tree({ QStringLiteral("Angular"), QStringLiteral("C/C++"), QStringLiteral("CMake"),
-                              QStringLiteral("HTML/XML"), QStringLiteral("HTTP Request"), QStringLiteral("JavaScript"),
-                              QStringLiteral("JavaScript Testing"), QStringLiteral("Python"), QStringLiteral("React"),
-                              QStringLiteral("React hooks"), QStringLiteral("Rust"), QStringLiteral("Shell Script"),
-                              QStringLiteral("SQL"), QStringLiteral("Vue"), QStringLiteral("xsl"),
-                              QStringLiteral("Zen CSS"), QStringLiteral("Zen HTML"), QStringLiteral("Zen XSL") },
-                            false);
-    // C/C++ is a leaf with a note in reference (its templates moved to their own page).
-    if (QTreeWidgetItem* cpp = tree->topLevelItem(1))
-    {
-        cpp->setChildIndicatorPolicy(QTreeWidgetItem::DontShowIndicator);
-        cpp->setText(0, QStringLiteral("C/C++  templates have been moved to Editor | Live Templates | C/C++"));
-    }
-    v->addWidget(tree, 2);
-    auto* none = new QLabel(tr("No live templates are selected"));
-    none->setAlignment(Qt::AlignCenter);
-    v->addWidget(none, 1);
-    return w;
+    // Every template group with its templates, check boxes and the template editor.
+    return create_live_templates_page(QString());
 }
 
 QWidget* c_editor_settings_pages::build_textmate()

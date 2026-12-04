@@ -4,6 +4,7 @@
  */
 #include "editor/syntax_highlighter.h"
 #include "core/theme.h"
+#include "editor/editor_hooks.h"
 
 #include <QFileInfo>
 #include <QHash>
@@ -94,7 +95,8 @@ e_language c_syntax_highlighter::detect_language(const QString& file_name)
         { QStringLiteral("xml"), e_language::xml },        { QStringLiteral("html"), e_language::xml },
         { QStringLiteral("htm"), e_language::xml },        { QStringLiteral("yml"), e_language::yaml },
         { QStringLiteral("yaml"), e_language::yaml },      { QStringLiteral("toml"), e_language::yaml },
-        { QStringLiteral("mk"), e_language::makefile }
+        { QStringLiteral("mk"), e_language::makefile },    { QStringLiteral("sql"), e_language::sql },
+        { QStringLiteral("ddl"), e_language::sql }
     };
     if (name == QLatin1String("CMakeLists.txt"))
     {
@@ -117,6 +119,8 @@ QString c_syntax_highlighter::line_comment_prefix(e_language language)
     case e_language::yaml:
     case e_language::makefile:
         return QStringLiteral("#");
+    case e_language::sql:
+        return QStringLiteral("--");
     case e_language::json:
     case e_language::markdown:
     case e_language::xml:
@@ -159,6 +163,8 @@ QString c_syntax_highlighter::language_name(e_language language)
         return QStringLiteral("YAML");
     case e_language::makefile:
         return QStringLiteral("Makefile");
+    case e_language::sql:
+        return QStringLiteral("SQL");
     case e_language::plain:
         break;
     }
@@ -315,6 +321,32 @@ void c_syntax_highlighter::build_rules()
         add(QStringLiteral(R"(\[[^\]]*\]\([^)]*\))"), make_format(pal.link));
         add(QStringLiteral(R"(^\s*(?:[-*+]|\d+\.)\s)"), keyword);
         break;
+    case e_language::sql:
+    {
+        // The reference SQL attributes (SQL_KEYWORD, SQL_TYPE, SQL_NUMBER, SQL_STRING, SQL_LINE_COMMENT) fall back to
+        // the scheme's DEFAULT_* keys, so the palette's syntax colours apply. Keywords are case-insensitive.
+        const QString sql_words = QStringLiteral(
+            "select from where and or not in is null like ilike between exists as on join inner left right "
+            "full outer cross natural using group by order having limit offset fetch first next rows only "
+            "union all intersect except distinct insert into values update set delete merge returning create "
+            "alter drop truncate rename table view index unique primary foreign key references constraint "
+            "check default cascade restrict temporary temp if replace trigger before after instead of for "
+            "each row begin end declare function procedure returns return language sequence schema database "
+            "grant revoke commit rollback savepoint transaction with recursive case when then else asc desc "
+            "nulls true false pragma explain analyze vacuum show describe use autoincrement collate escape "
+            "over partition window filter lateral cast interval int integer bigint smallint tinyint serial "
+            "bigserial real double precision float numeric decimal char varchar character varying text blob "
+            "boolean bool date time timestamp timestamptz json jsonb uuid bytea ");
+        m_rules.push_back(
+            { QRegularExpression(QStringLiteral(R"(\b(?:%1)\b)")
+                                     .arg(sql_words.simplified().replace(QLatin1Char(' '), QLatin1Char('|'))),
+                                 QRegularExpression::CaseInsensitiveOption),
+              keyword, false });
+        add(number_pattern, number);
+        add(sq_string, m_string);
+        add(QStringLiteral(R"(--.*$)"), m_comment);
+        break;
+    }
     case e_language::plain:
         break;
     }
@@ -343,6 +375,7 @@ void c_syntax_highlighter::highlightBlock(const QString& text)
     case e_language::go:
     case e_language::rust:
     case e_language::csharp:
+    case e_language::sql:
         highlight_multiline(text, QStringLiteral("/*"), QStringLiteral("*/"));
         break;
     case e_language::python:
@@ -354,6 +387,20 @@ void c_syntax_highlighter::highlightBlock(const QString& text)
         break;
     default:
         break;
+    }
+    // Inline hints: widen the character before each hint so the text leaves room for it.
+    if (editor_hooks_t::inline_hint_gaps)
+    {
+        for (const QPair<int, int>& gap : editor_hooks_t::inline_hint_gaps(document(), currentBlock()))
+        {
+            if (gap.first > 0 && gap.first <= text.size())
+            {
+                QTextCharFormat spaced = format(gap.first - 1);
+                spaced.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+                spaced.setFontLetterSpacing(gap.second);
+                setFormat(gap.first - 1, 1, spaced);
+            }
+        }
     }
 }
 

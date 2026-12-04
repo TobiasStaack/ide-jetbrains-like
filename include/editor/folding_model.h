@@ -93,6 +93,19 @@ public:
      */
     void set_all_collapsed(bool collapsed);
 
+    /**
+     * @brief Sets the collapsed state of one region without updating the view (call commit() afterwards).
+     * @param index     Index into regions().
+     * @param collapsed Target state.
+     */
+    void set_region_collapsed(int index, bool collapsed);
+
+    /**
+     * @brief Applies changed region states: moves a hidden caret to the start of its folded region and updates
+     *        the block visibility.
+     */
+    void commit();
+
 private:
     /**
      * @brief Creates the model.

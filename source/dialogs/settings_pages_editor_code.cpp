@@ -3,6 +3,7 @@
  * @brief Settings › Editor: Color Scheme, Code Style (+ C/C++), Inspections, File and Code Templates, File Types,
  *        Inlay Hints.
  */
+#include "analysis/inspect_code.h"
 #include "dialogs/settings_pages_editor.h"
 
 #include "core/theme.h"
@@ -1994,7 +1995,7 @@ QWidget* c_editor_settings_pages::build_inspections()
         { tr("AI Agent Specifications"), {} },
         { tr("Air workflows"), {} },
         { QStringLiteral("Angular"), {} },
-        { QStringLiteral("C/C++"), {} },
+        { QStringLiteral("C/C++"), { tr("Clang-Tidy") } },
         { QStringLiteral("CMake"), {} },
         { QStringLiteral("CSS"), {} },
         { tr("Dependencies"), {} },
@@ -2076,15 +2077,34 @@ QWidget* c_editor_settings_pages::build_inspections()
     sh->addStretch();
     rv->addWidget(sev_row);
     sev_row->setVisible(false);
+    // C/C++ › Clang-Tidy options as in the reference: the checks used without a .clang-tidy file.
+    auto* tidy_options = new QWidget();
+    {
+        auto* tv = new QVBoxLayout(tidy_options);
+        tv->setContentsMargins(0, 8, 0, 0);
+        auto* prefer = new QCheckBox(tr("Prefer .clang-tidy files over IDE settings"));
+        prefer->setChecked(true);
+        bind(prefer, QStringLiteral("inspections/clang_tidy_prefer_config"));
+        tv->addWidget(prefer);
+        tv->addWidget(new QLabel(tr("Clang-Tidy checks (Code › Inspect Code…):")));
+        auto* checks = new QLineEdit(clang_tidy_default_checks());
+        checks->setToolTip(tr("Comma-separated globs, as in clang-tidy --checks"));
+        bind(checks, QStringLiteral("inspections/clang_tidy_checks"));
+        tv->addWidget(checks);
+    }
+    rv->addWidget(tidy_options);
+    tidy_options->setVisible(false);
     split->addWidget(right);
     split->setSizes({ 380, 300 });
     v->addWidget(split, 1);
 
     connect(tree, &QTreeWidget::currentItemChanged, w,
-            [desc, sev_row](QTreeWidgetItem* item)
+            [desc, sev_row, tidy_options](QTreeWidgetItem* item)
             {
                 const bool leaf = item && item->parent();
                 sev_row->setVisible(leaf);
+                tidy_options->setVisible(leaf && item->parent()->text(0) == QLatin1String("C/C++") &&
+                                         item->text(0) == tr("Clang-Tidy"));
                 desc->setText(
                     leaf ? tr("Reports %1 problems in %2 code.").arg(item->text(0).toLower(), item->parent()->text(0))
                          : tr("Use the + button in the toolbar to create a new inspection."));

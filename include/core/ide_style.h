@@ -24,7 +24,7 @@ public:
     c_ide_style();
 
     /**
-     * @brief Computes item sizes (menu rows / separators).
+     * @brief Computes item sizes (menu rows / separators, check box / radio cell plus gap plus text).
      * @param type     Content type.
      * @param option   Style option.
      * @param size     Contents size.
@@ -35,7 +35,7 @@ public:
                            const QWidget* widget) const override;
 
     /**
-     * @brief Paints menu items; everything else is delegated to Fusion.
+     * @brief Paints menu items, check boxes and radio buttons; everything else is delegated to Fusion.
      * @param element Control element.
      * @param option  Style option.
      * @param painter Painter.
@@ -45,7 +45,7 @@ public:
                      const QWidget* widget) const override;
 
     /**
-     * @brief Pixel metrics (menu margins, icon size).
+     * @brief Pixel metrics (menu margins, icon size, check box / radio indicator cells and text gaps).
      * @param metric Metric.
      * @param option Style option.
      * @param widget Widget.
@@ -54,7 +54,8 @@ public:
     int pixelMetric(PixelMetric metric, const QStyleOption* option, const QWidget* widget) const override;
 
     /**
-     * @brief Paints the rounded popup panel (menus are translucent so the corners can be rounded).
+     * @brief Paints the rounded popup panel (menus are translucent so the corners can be rounded) and the themed
+     *        check box / radio icons, also in item views.
      * @param element Primitive.
      * @param option  Style option.
      * @param painter Painter.
@@ -62,6 +63,16 @@ public:
      */
     void drawPrimitive(PrimitiveElement element, const QStyleOption* option, QPainter* painter,
                        const QWidget* widget) const override;
+
+    /**
+     * @brief Sub-element rectangles: the check box / radio layout item starts at the visible box, like the visual
+     *        paddings of the reference.
+     * @param element Sub element.
+     * @param option  Style option.
+     * @param widget  Widget.
+     * @return Rectangle.
+     */
+    QRect subElementRect(SubElement element, const QStyleOption* option, const QWidget* widget) const override;
 
     /**
      * @brief Makes menus translucent and frameless for rounded corners.

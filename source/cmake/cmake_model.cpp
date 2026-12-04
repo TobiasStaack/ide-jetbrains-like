@@ -478,6 +478,20 @@ QString c_toolchains::debugger_name(const toolchain_t& t)
     return t.kind == e_toolchain_kind::visual_studio ? QStringLiteral("Bundled LLDB") : QStringLiteral("Bundled GDB");
 }
 
+QString c_toolchains::debugger_program(const toolchain_t& t)
+{
+    const QString name = debugger_name(t);
+    if (name == QLatin1String("Bundled GDB"))
+    {
+        return QStandardPaths::findExecutable(QStringLiteral("gdb"));
+    }
+    if (name == QLatin1String("Bundled LLDB"))
+    {
+        return QStandardPaths::findExecutable(QStringLiteral("lldb"));
+    }
+    return QFileInfo(name).isAbsolute() ? existing({ name }) : QStandardPaths::findExecutable(name);
+}
+
 QString c_toolchains::tool_version(const QString& program)
 {
     if (program.isEmpty())
@@ -631,8 +645,10 @@ void c_toolchains::clear_cache()
 
 QString cmake_profile_t::default_build_directory(const QString& name)
 {
-    QString n = name.toLower();
-    n.replace(QRegularExpression(QStringLiteral("[^a-z0-9._-]+")), QStringLiteral("-"));
+    // As the reference: drop brackets and file-name-unsafe characters, whitespace becomes '-', lower case.
+    QString n = name.trimmed().toLower();
+    n.remove(QRegularExpression(QStringLiteral("[()\\[\\]{}<>:\"/\\\\|?*]")));
+    n.replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral("-"));
     return QStringLiteral("cmake-build-") + (n.isEmpty() ? QStringLiteral("default") : n);
 }
 
@@ -643,7 +659,11 @@ QString cmake_profile_t::default_build_options()
 
 QString cmake_profile_t::build_path(const QString& project_root) const
 {
-    const QString dir = build_directory.trimmed().isEmpty() ? default_build_directory(name) : build_directory.trimmed();
+    QString dir = build_directory.trimmed().isEmpty() ? default_build_directory(name) : build_directory.trimmed();
+    // The reference macros of the build directory field.
+    dir.replace(QStringLiteral("$PROJECT_DIR$"), project_root);
+    dir.replace(QStringLiteral("$PROJECT_NAME$"), QFileInfo(project_root).fileName());
+    dir.replace(QStringLiteral("$USER_HOME$"), QDir::homePath());
     return QDir::cleanPath(QDir(project_root).absoluteFilePath(dir));
 }
 
@@ -745,7 +765,9 @@ cmake_project_t cmake_project_t::load(const QString& project_root)
     {
         project.profiles.push_back(by_name.value(n));
     }
-    if (project.profiles.empty())
+    // The reference creates the "Debug" profile only for a project without stored settings; removing every
+    // profile is allowed and stays empty ("No profiles added.").
+    if (project.profiles.empty() && !local.contains(QStringLiteral("order")))
     {
         project.profiles.push_back({});
     }
@@ -890,20 +912,20 @@ QStringList c_cmake::configure_arguments(const cmake_profile_t& profile, const t
         {
             args << QStringLiteral("-DCMAKE_BUILD_TYPE=") + profile.build_type;
         }
+        // As the reference: CMAKE_MAKE_PROGRAM unless the options set it, and compilers only when the toolchain
+        // specifies custom ones ("Detect automatically" lets CMake pick them, which avoids unused-cli warnings).
         const QString tool = c_toolchains::build_tool(toolchain);
-        if (!tool.isEmpty())
+        if (!tool.isEmpty() && !profile.options.contains(QLatin1String("CMAKE_MAKE_PROGRAM")))
         {
             args << QStringLiteral("-DCMAKE_MAKE_PROGRAM=") + QDir::fromNativeSeparators(tool);
         }
-        const QString cc = c_toolchains::c_compiler(toolchain);
-        const QString cxx = c_toolchains::cxx_compiler(toolchain);
-        if (!cc.isEmpty())
+        if (!toolchain.c_compiler.isEmpty())
         {
-            args << QStringLiteral("-DCMAKE_C_COMPILER=") + QDir::fromNativeSeparators(cc);
+            args << QStringLiteral("-DCMAKE_C_COMPILER=") + QDir::fromNativeSeparators(toolchain.c_compiler);
         }
-        if (!cxx.isEmpty())
+        if (!toolchain.cxx_compiler.isEmpty())
         {
-            args << QStringLiteral("-DCMAKE_CXX_COMPILER=") + QDir::fromNativeSeparators(cxx);
+            args << QStringLiteral("-DCMAKE_CXX_COMPILER=") + QDir::fromNativeSeparators(toolchain.cxx_compiler);
         }
     }
     args << QStringLiteral("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON");

@@ -10,6 +10,7 @@
 #include "dialogs/settings_ui.h"
 
 #include <QButtonGroup>
+#include <QHash>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFont>
@@ -367,6 +368,22 @@ row_t disabled(row_t r)
     return r;
 }
 
+row_t shown_when(row_t r, const QString& key, const QList<int>& values)
+{
+    r.when_key = key;
+    r.when_values = values;
+    r.when_hide = true;
+    return r;
+}
+
+row_t enabled_when(row_t r, const QString& key, const QList<int>& values)
+{
+    r.when_key = key;
+    r.when_values = values;
+    r.when_hide = false;
+    return r;
+}
+
 QSettings store()
 {
     return QSettings(QStringLiteral("ts-ide"), QStringLiteral("ts-ide"));
@@ -408,8 +425,11 @@ static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, cons
         }
     };
 
+    // Radio groups and check boxes by key, for rows that depend on them (shown_when / enabled_when).
+    QHash<QString, QWidget*> controllers;
     for (const row_t& r : rows)
     {
+        const int first_widget = v->count();
         switch (r.kind)
         {
         case e_row::section:
@@ -859,6 +879,49 @@ static void build_into(QWidget* page, QVBoxLayout* v, const QString& scope, cons
             stretch_added = true;
             break;
         }
+        }
+        if (!r.key.isEmpty() && v->count() > first_widget && v->itemAt(first_widget)->widget() &&
+            (r.kind == e_row::radios || r.kind == e_row::check))
+        {
+            controllers.insert(r.key, v->itemAt(first_widget)->widget());
+        }
+        QWidget* controller = r.when_key.isEmpty() ? nullptr : controllers.value(r.when_key);
+        if (!controller)
+        {
+            continue;
+        }
+        QList<QWidget*> dependents;
+        for (int i = first_widget; i < v->count(); ++i)
+        {
+            if (QWidget* w = v->itemAt(i)->widget())
+            {
+                // Children are listed too: a later alignment pass may move labels and fields out of the row.
+                dependents << w;
+                if (!r.when_hide)
+                {
+                    dependents << w->findChildren<QWidget*>();
+                }
+            }
+        }
+        auto* group = controller->findChild<QButtonGroup*>();
+        auto* box = group ? nullptr : controller->findChild<QCheckBox*>();
+        const auto update = [group, box, dependents, values = r.when_values, hide = r.when_hide]()
+        {
+            const int value = group ? group->checkedId() : (box && box->isChecked() ? 1 : 0);
+            const bool active = values.contains(value);
+            for (QWidget* w : dependents)
+            {
+                hide ? w->setVisible(active) : w->setEnabled(active);
+            }
+        };
+        update();
+        if (group)
+        {
+            QObject::connect(group, &QButtonGroup::idToggled, page, update);
+        }
+        else if (box)
+        {
+            QObject::connect(box, &QCheckBox::toggled, page, update);
         }
     }
     if (!stretch_added || !top)

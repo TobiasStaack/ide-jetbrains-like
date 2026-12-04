@@ -7,6 +7,7 @@
 #include "core/theme.h"
 #include "widgets/island.h"
 
+#include <QAbstractButton>
 #include <QList>
 
 class QHBoxLayout;
@@ -17,6 +18,197 @@ namespace ts_ide
 {
 
 class c_flat_button;
+
+/**
+ * @brief Icon-only toolbar button like the reference ActionButton: hover and pressed fill, toggled state and the
+ *        grey "disabled icon" of the reference GrayFilter.
+ */
+class c_action_button : public QAbstractButton
+{
+    Q_OBJECT
+
+public:
+    /**
+     * @brief Creates the button.
+     * @param svg      Icon resource name inside ":/icons/" (without ".svg").
+     * @param text     Action text, shown in the tooltip and in the overflow popup.
+     * @param shortcut Shortcut shown after the text in the tooltip (may be empty).
+     * @param parent   Owning widget.
+     */
+    c_action_button(const QString& svg, const QString& text, const QString& shortcut = {}, QWidget* parent = nullptr);
+
+    /**
+     * @brief Changes the icon.
+     * @param svg Icon resource name.
+     */
+    void set_svg(const QString& svg);
+
+    /**
+     * @brief Returns the icon resource name.
+     * @return Resource name.
+     */
+    QString svg() const;
+
+    /**
+     * @brief Shows the reference dropdown corner on the icon (an action group that opens a popup).
+     * @param dropdown True for a popup group.
+     */
+    void set_dropdown(bool dropdown);
+
+    /**
+     * @brief Returns the 22x22 size of the reference ActionToolbar.DEFAULT_MINIMUM_BUTTON_SIZE.
+     * @return Size hint.
+     */
+    QSize sizeHint() const override;
+
+    /**
+     * @brief Draws an icon resource, greyed with the reference GrayFilter when disabled.
+     * @param painter Active painter.
+     * @param rect    Target rectangle (16x16 for toolbar icons).
+     * @param svg     Icon resource name.
+     * @param enabled False to draw the disabled variant.
+     */
+    static void paint_icon(QPainter& painter, const QRectF& rect, const QString& svg, bool enabled);
+
+protected:
+    /**
+     * @brief Paints the background and the icon.
+     * @param event Paint event.
+     */
+    void paintEvent(QPaintEvent* event) override;
+    /**
+     * @brief Starts the hover fill.
+     * @param event Enter event.
+     */
+    void enterEvent(QEnterEvent* event) override;
+    /**
+     * @brief Ends the hover fill.
+     * @param event Leave event.
+     */
+    void leaveEvent(QEvent* event) override;
+
+private:
+    QString m_svg;           ///< Icon resource name.
+    bool m_hovered = false;  ///< Mouse over the button.
+    bool m_dropdown = false; ///< Draws the dropdown corner.
+};
+
+/**
+ * @brief Toolbar with the reference NOWRAP layout strategy: actions that do not fit are hidden behind a chevron, and
+ *        hovering or clicking the chevron shows them in a popup toolbar (ActionToolbarImpl auto popup).
+ */
+class c_action_toolbar : public QWidget
+{
+    Q_OBJECT
+
+public:
+    /**
+     * @brief Creates an empty toolbar.
+     * @param orientation Qt::Horizontal (header toolbars) or Qt::Vertical (console side toolbars).
+     * @param parent      Owning widget.
+     */
+    explicit c_action_toolbar(Qt::Orientation orientation, QWidget* parent = nullptr);
+
+    /**
+     * @brief Adds an icon button at the end.
+     * @param svg      Icon resource name.
+     * @param text     Action text.
+     * @param shortcut Shortcut shown in the tooltip.
+     * @return The button.
+     */
+    c_action_button* add_action(const QString& svg, const QString& text, const QString& shortcut = {});
+
+    /**
+     * @brief Inserts an arbitrary widget (reparented into the toolbar).
+     * @param index  Position (-1 = end).
+     * @param widget Widget.
+     */
+    void insert_widget(int index, QWidget* widget);
+
+    /**
+     * @brief Returns the position of a widget.
+     * @param widget Widget.
+     * @return Index, or -1.
+     */
+    int index_of(QWidget* widget) const;
+
+    /** @brief Adds a separator (the reference MySeparator: 7 px with a 1 px line). */
+    void add_separator();
+
+    /**
+     * @brief Sets the gaps around each button (the reference ActionButtonBorder).
+     * @param directional Gap along the toolbar direction on each side.
+     * @param orthogonal  Gap across the toolbar on each side.
+     */
+    void set_button_gaps(int directional, int orthogonal);
+
+    /**
+     * @brief Returns the size that shows every action.
+     * @return Size hint.
+     */
+    QSize sizeHint() const override;
+
+    /**
+     * @brief Returns the minimum size: the chevron alone, since overflowing actions move into the popup.
+     * @return Minimum size hint.
+     */
+    QSize minimumSizeHint() const override;
+
+protected:
+    /**
+     * @brief Lays the actions out again.
+     * @param event Resize event.
+     */
+    void resizeEvent(QResizeEvent* event) override;
+    /**
+     * @brief Paints separators and the overflow chevron.
+     * @param event Paint event.
+     */
+    void paintEvent(QPaintEvent* event) override;
+    /**
+     * @brief Opens the overflow popup when the mouse reaches the chevron (reference processMouseMotionEvent).
+     * @param event Mouse event.
+     */
+    void mouseMoveEvent(QMouseEvent* event) override;
+    /**
+     * @brief Opens the overflow popup on a click on the chevron.
+     * @param event Mouse event.
+     */
+    void mousePressEvent(QMouseEvent* event) override;
+    /**
+     * @brief Relayouts when an action is shown or hidden.
+     * @param watched Child.
+     * @param event   Event.
+     * @return Always false.
+     */
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    /** @brief Places the items and computes the chevron area. */
+    void relayout();
+    /** @brief Shows the actions in a popup toolbar. */
+    void show_overflow_popup();
+    /**
+     * @brief Whether an item takes space (visible, or hidden while keeping its size like hover-only actions).
+     * @param item Item.
+     * @return True if it takes space.
+     */
+    static bool takes_space(QWidget* item);
+    /**
+     * @brief Returns the cell length of an item along the toolbar direction, including the button gaps.
+     * @param item Item.
+     * @return Length.
+     */
+    int item_length(QWidget* item) const;
+
+    Qt::Orientation m_orientation; ///< Layout direction.
+    QList<QWidget*> m_items;       ///< Buttons, widgets and separators in order.
+    int m_directional = 0;         ///< Button gap along the direction.
+    int m_orthogonal = 0;          ///< Button gap across the direction.
+    int m_first_outside = -1;      ///< First item that does not fit (-1 = all fit).
+    QRect m_chevron;               ///< Area that shows the chevron (empty = none).
+    bool m_layout_pending = false; ///< Relayout queued.
+};
 
 /**
  * @brief Tool window frame matching IntelliJ's "Project", "Terminal", "Problems" … panels.
@@ -158,8 +350,7 @@ private:
     QHBoxLayout* m_header = nullptr;         ///< Header row layout.
     QWidget* m_header_widget = nullptr;      ///< Header row (drag handle).
     int m_left_insert = 1;                   ///< Insert position for tabs / left actions.
-    QWidget* m_actions = nullptr;            ///< Right toolbar (actions, Options, Hide).
-    QHBoxLayout* m_actions_layout = nullptr; ///< Layout of the right toolbar.
+    c_action_toolbar* m_actions = nullptr;   ///< Right toolbar (actions, Options, Hide) with overflow chevron.
     QButtonGroup* m_tabs = nullptr;          ///< Exclusive tab group.
     QWidget* m_content = nullptr;            ///< Current content widget.
     c_flat_button* m_title = nullptr;        ///< Title button.

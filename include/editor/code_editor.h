@@ -6,6 +6,7 @@
 
 #include "editor/code_formatter.h"
 
+#include <QHash>
 #include <QPlainTextEdit>
 
 class QLabel;
@@ -245,6 +246,12 @@ public:
     void gutter_clicked(int y);
 
     /**
+     * @brief Returns the line of the run marker that was clicked last.
+     * @return 0-based line, or -1.
+     */
+    int run_marker_line() const { return m_run_marker_line; }
+
+    /**
      * @brief Returns whether a line is a program entry point (main function, __main__ guard, shebang).
      * @param block_number 0-based line.
      * @return True if a run marker is shown on that line.
@@ -334,6 +341,12 @@ public:
      * @param diagnostics Diagnostics of this file.
      */
     void set_diagnostics(const std::vector<diagnostic_t>& diagnostics);
+
+    /**
+     * @brief Shows line coverage as stripes in the gutter (the reference coverage line markers).
+     * @param lines 0-based line → 0 (not covered), 1 (partially covered) or 2 (fully covered); empty clears.
+     */
+    void set_coverage(const QHash<int, int>& lines);
 
     /** @return Highlighted usages (document positions start, end), shown as error stripe marks. */
     const QList<QPair<int, int>>& usage_highlights() const;
@@ -565,9 +578,11 @@ private:
     QWidget* m_gutter = nullptr;                   ///< Line number area.
     c_syntax_highlighter* m_highlighter = nullptr; ///< Active highlighter.
     QString m_path;                                ///< File path.
+    int m_run_marker_line = -1;                    ///< Line of the last clicked run marker.
     bool m_line_numbers = true;                    ///< Gutter numbers visible.
     int m_font_size = 13;                          ///< Current font pixel size.
     std::vector<diagnostic_t> m_diagnostics;       ///< Diagnostics shown as underlines.
+    QHash<int, int> m_coverage;                    ///< 0-based line → coverage state painted in the gutter.
     QList<QPair<int, int>> m_usages;               ///< Highlighted usages (document positions).
     QTimer* m_hover_timer = nullptr;               ///< Delay before a hover request.
     QWidget* m_inspection = nullptr;               ///< Top-right inspection widget (✓ or error / warning counts).

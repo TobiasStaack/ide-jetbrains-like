@@ -408,6 +408,24 @@ const std::vector<theme_info_t>& themes()
     return list;
 }
 
+/**
+ * @brief Sets the reference code defaults of the log colours, used by the classic dark themes without
+ * VersionControl.* keys.
+ * @param p Palette to update.
+ */
+static void set_classic_dark_log_colors(palette_t& p)
+{
+    p.log_head = QColor(0xe1, 0xc7, 0x31);
+    p.log_local = QColor(0x3c, 0xb4, 0x5c);
+    p.log_remote = QColor(0x9f, 0x79, 0xb5);
+    p.log_tag = QColor(0x99, 0x99, 0x99);
+    p.log_reference_text = QColor(0x90, 0x90, 0x90);
+    p.log_current_branch_bg = QColor(0x3f, 0x47, 0x49);
+    p.log_hover = QColor(0x46, 0x4a, 0x4d);
+    p.log_graph_saturation = 0.4;
+    p.log_graph_brightness = 0.65;
+}
+
 palette_t make_palette(e_theme theme)
 {
     // Values resolved from the reference's *.theme.json chain (parentTheme, named colours, "*" wildcards) and its
@@ -940,6 +958,69 @@ palette_t make_palette(e_theme theme)
         p.vcs_merged = QColor(0xed, 0x94, 0xff);
         break;
     }
+    // Coverage line markers from each theme's editor scheme: Islands Dark / Dark use IslandSchemeDark and
+    // expUI_darkScheme, the light themes inherit the Default scheme, the Darcula themes the Darcula scheme and High
+    // Contrast its own highContrastScheme.
+    switch (theme)
+    {
+    case e_theme::islands_light:
+    case e_theme::light:
+    case e_theme::light_with_light_header:
+    case e_theme::intellij_light:
+        p.coverage_full = QColor(0xcc, 0xff, 0xcc);
+        p.coverage_partial = QColor(0xff, 0xff, 0xcc);
+        p.coverage_none = QColor(0xff, 0xcc, 0xcc);
+        // The expUI_light VersionControl.* values.
+        p.log_head = QColor(0xff, 0xaf, 0x0f);
+        p.log_local = QColor(0x36, 0x96, 0x50);
+        p.log_remote = QColor(0x83, 0x4d, 0xf0);
+        p.log_tag = QColor(0x6c, 0x70, 0x7e);
+        p.log_reference_text = QColor(0x6c, 0x70, 0x7e);
+        p.log_current_branch_bg = QColor(0xed, 0xf3, 0xff);
+        p.log_hover = QColor(0xe9, 0xea, 0xec);
+        p.log_graph_brightness = 0.7;
+        if (theme == e_theme::intellij_light)
+        {
+            // The classic Light theme sets no VersionControl.* keys, so the reference code defaults apply.
+            p.log_head = QColor(0xff, 0xd1, 0x00);
+            p.log_local = QColor(0x3c, 0xb4, 0x5c);
+            p.log_remote = QColor(0x9f, 0x79, 0xb5);
+            p.log_tag = QColor(0x7a, 0x7a, 0x7a);
+            p.log_reference_text = QColor(0x7a, 0x7a, 0x7a);
+            p.log_current_branch_bg = QColor(0xe4, 0xfa, 0xff);
+            p.log_hover = QColor(0xc3, 0xd2, 0xe3, 0x66);
+            p.log_graph_saturation = 0.4;
+            p.log_graph_brightness = 0.65;
+        }
+        break;
+    case e_theme::islands_darcula:
+    case e_theme::darcula:
+        p.coverage_full = QColor(0x48, 0x58, 0x48);
+        p.coverage_partial = QColor(0x80, 0x80, 0x5a);
+        p.coverage_none = QColor(0x71, 0x53, 0x53);
+        if (theme == e_theme::islands_darcula)
+        {
+            // Islands Darcula inherits the expUI_dark VersionControl.* values.
+            p.log_current_branch_bg = QColor(0x28, 0x30, 0x44);
+        }
+        else
+        {
+            set_classic_dark_log_colors(p);
+        }
+        break;
+    case e_theme::high_contrast:
+        p.coverage_full = QColor(0x40, 0x80, 0x40);
+        p.coverage_partial = QColor(0x80, 0x62, 0x26);
+        p.coverage_none = QColor(0x99, 0x36, 0x36);
+        set_classic_dark_log_colors(p);
+        break;
+    case e_theme::dark:
+        // The expUI_dark VersionControl.* values; only the current branch background differs from Islands Dark.
+        p.log_current_branch_bg = QColor(0x28, 0x30, 0x44);
+        break;
+    default:
+        break;
+    }
     return p;
 }
 
@@ -1135,13 +1216,10 @@ QSpinBox { background: {island_bg}; border: 1px solid {field_border}; border-rad
 QAbstractSpinBox[buttonSymbols="NoButtons"]::up-button, QAbstractSpinBox[buttonSymbols="NoButtons"]::down-button { subcontrol-origin: border; width: 0px; border: none; }
 QComboBox QAbstractItemView { background: {menu_bg}; border: 1px solid {menu_border}; selection-background-color: {selection}; }
 
-QCheckBox, QRadioButton { spacing: 8px; min-height: 22px; }
-QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid {field_border}; border-radius: 3px; background: {island_bg}; }
-QCheckBox::indicator:checked { background: {accent}; border-color: {accent}; image: url(:/icons/checkmark.svg); }
-QRadioButton::indicator { width: 16px; height: 16px; border: 1px solid {radio_border}; border-radius: 8px; background: {island_bg}; }
-QRadioButton::indicator:checked { background: {accent}; border-color: {accent}; image: url(:/icons/radio_dot.svg); }
-QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { border-color: {menu_border}; background: transparent; }
+/* The check box / radio icons, cells and text gaps are painted by c_ide_style (no indicator rules here). */
 QCheckBox:disabled, QRadioButton:disabled { color: {text_disabled}; }
+QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled, QLabel:disabled, QPlainTextEdit:disabled { color: {text_disabled}; }
+QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled { border-color: {menu_border}; background: transparent; }
 
 QPushButton { background: transparent; border: 1px solid {field_border}; border-radius: 4px; padding: 0px 14px; min-height: 26px; min-width: 72px; }
 QPushButton:hover { background: {button_hover}; }
@@ -1180,8 +1258,6 @@ QLabel { background: transparent; }
     {
         css.replace(QLatin1String(token), css_colour(color));
     }
-    // The Islands Dark radio outline is lighter than the field border; the other themes use the field border.
-    css.replace(QLatin1String("{radio_border}"), css_colour(p.dark ? QColor(0x5a, 0x5d, 0x63) : p.field_border));
     css.replace(QLatin1String("{icon_suffix}"), p.dark ? QString() : QStringLiteral("_light"));
     // Islands leave 5 px gaps between the tool windows and the editor; the other themes let them touch and split
     // them by 1 px lines (ToolWindow.borderColor / Borders.color).

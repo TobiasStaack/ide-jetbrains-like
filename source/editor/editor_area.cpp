@@ -408,6 +408,52 @@ c_code_editor* c_editor_area::create_editor(const QString& path, c_code_editor* 
     return editor;
 }
 
+c_code_editor* c_editor_area::open_page(const QString& key, const std::function<QWidget*()>& create, const QString& svg)
+{
+    for (c_editor_split* split : m_splits)
+    {
+        if (const int existing = split->index_of_path(key); existing >= 0)
+        {
+            set_current_split(split);
+            split->set_current(existing);
+            return split->editor_at(existing);
+        }
+    }
+    QWidget* page = create ? create() : nullptr;
+    if (!page)
+    {
+        return nullptr;
+    }
+    // A page tab is an empty read-only editor covered by the page, so tab handling stays the same as for files.
+    auto* editor = new c_code_editor(this);
+    editor->hide();
+    editor->set_file_path(key);
+    editor->setReadOnly(true);
+    editor->setProperty("tab_svg", svg);
+    editor->set_line_numbers_visible(false);
+    page->setParent(editor);
+    page->setGeometry(editor->rect());
+    page->show();
+    editor->installEventFilter(this);
+    m_pages.insert(editor, page);
+    connect(editor, &QObject::destroyed, this, [this, editor]() { m_pages.remove(editor); });
+    set_current_split(m_current);
+    m_current->insert_editor(editor);
+    return editor;
+}
+
+bool c_editor_area::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::Resize)
+    {
+        if (QWidget* page = m_pages.value(watched))
+        {
+            page->setGeometry(static_cast<QWidget*>(watched)->rect());
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 c_code_editor* c_editor_area::open_in(c_editor_split* split, const QString& path, int index, bool use_open_split)
 {
     m_recent.removeAll(path);

@@ -67,7 +67,7 @@ const std::vector<lsp_server_t>& c_lsp_manager::servers()
           "pacman -S jdtls (AUR) or download from eclipse.org" },
         { "kotlin",
           "Kotlin Language Server",
-          { { "kotlin-language-server" } },
+          { { "kotlin-lsp", "--stdio" }, { "kotlin-language-server" } },
           { "kt", "kts" },
           "AUR: kotlin-language-server" },
         { "csharp",
@@ -128,6 +128,18 @@ QStringList c_lsp_manager::resolve_command(const lsp_server_t& server)
     if (!custom.isEmpty())
     {
         return QProcess::splitCommand(custom);
+    }
+    // Servers downloaded by the IDE live in <data dir>/ts-ide/lsp/<key>/bin (the reference "Download" flow).
+    const QString downloaded = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
+                               QStringLiteral("/ts-ide/lsp/") + server.key + QStringLiteral("/bin/");
+    for (const QStringList& candidate : server.commands)
+    {
+        if (QFileInfo(downloaded + candidate.first()).isExecutable())
+        {
+            QStringList command = candidate;
+            command[0] = downloaded + candidate.first();
+            return command;
+        }
     }
     for (const QStringList& candidate : server.commands)
     {

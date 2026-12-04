@@ -207,6 +207,9 @@ struct palette_t
     QColor warning_stripe { 0xc2, 0x9e, 0x4a };  ///< Warning mark in the error stripe.
     QColor diff_added_bg { 0x29, 0x44, 0x36 };   ///< Inserted lines in diffs.
     QColor diff_deleted_bg { 0x48, 0x4a, 0x4a }; ///< Deleted lines in diffs.
+    QColor coverage_full { 0x37, 0x52, 0x39 };    ///< Editor scheme LINE_FULL_COVERAGE (gutter stripe).
+    QColor coverage_partial { 0x5e, 0x4d, 0x33 }; ///< Editor scheme LINE_PARTIAL_COVERAGE (gutter stripe).
+    QColor coverage_none { 0x5e, 0x38, 0x38 };    ///< Editor scheme LINE_NONE_COVERAGE (gutter stripe).
 
     QColor syn_keyword { 0xcf, 0x8e, 0x6d };  ///< Language keywords.
     QColor syn_string { 0x6a, 0xab, 0x73 };   ///< String / include literals.
@@ -225,6 +228,18 @@ struct palette_t
     QColor vcs_unknown { 0xe8, 0x8f, 0x89 };  ///< File status: unversioned.
     QColor vcs_ignored { 0xd6, 0x9a, 0x6b };  ///< File status: ignored or excluded.
     QColor vcs_merged { 0xcf, 0x84, 0xcf };   ///< File status: merged with conflicts.
+
+    QColor log_head { 0xf5, 0xd2, 0x73 };           ///< Log reference icon: HEAD (VersionControl.GitLog.headIconColor).
+    QColor log_local { 0x5f, 0xad, 0x65 };          ///< Log reference icon: local branch.
+    QColor log_remote { 0xb5, 0x89, 0xec };         ///< Log reference icon: remote branch.
+    QColor log_tag { 0x86, 0x8a, 0x91 };            ///< Log reference icon: tag and other references.
+    QColor log_reference_text { 0x6f, 0x73, 0x7a }; ///< Log reference label text (VersionControl.Log.Commit.Reference).
+    QColor log_current_branch_bg { 0x1d, 0x23, 0x36 }; ///< Log rows of the current branch (currentBranchBackground).
+    /// Log row hover (VersionControl.Log.Commit.hoveredBackground); a translucent value is mixed into the row
+    /// background with weight alpha / 255, like the reference.
+    QColor log_hover { 0xff, 0xff, 0xff, 0xed };
+    qreal log_graph_saturation { 0.6 };                ///< Saturation of the log graph colours.
+    qreal log_graph_brightness { 0.6 };                ///< Brightness of the log graph colours.
 };
 
 /**

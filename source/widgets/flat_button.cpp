@@ -205,19 +205,21 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
     const QColor icon_color = accent ? QColor(Qt::white) : (isEnabled() ? (m_icon_color.isValid() ? m_icon_color : pal.*m_icon_role) : pal.text_disabled);
     const bool icon_only = text().isEmpty() && !m_chevron;
     int x = m_padding;
-    const int cy = height() / 2;
 
     if (!m_svg.isEmpty())
     {
-        c_icon_painter::draw_svg(painter, QRectF(x, cy - k_icon_size / 2.0, k_icon_size, k_icon_size), m_svg);
+        // An icon-only button centres its icon horizontally too, like the reference's ActionButton.
+        const int left = icon_only ? (width() - k_icon_size) / 2 : x;
+        c_icon_painter::draw_svg(painter, QRectF(left, (height() - k_icon_size) / 2, k_icon_size, k_icon_size), m_svg);
         x += k_icon_size + m_gap;
     }
     else if (m_icon != e_icon::none)
     {
         // The main menu icon is IntelliJ's 20x20 "windowsMenu" icon; everything else is 16x16.
-        const double size = m_icon == e_icon::hamburger ? 20.0 : m_icon_size;
-        const QRectF icon_rect = icon_only ? QRectF((width() - size) / 2.0, cy - size / 2.0, size, size)
-                                           : QRectF(x, cy - size / 2.0, size, size);
+        // Integer centring like the reference's ActionButton, so the icon never lands on a half pixel.
+        const int size = m_icon == e_icon::hamburger ? 20 : m_icon_size;
+        const int top = (height() - size) / 2;
+        const QRectF icon_rect = icon_only ? QRectF((width() - size) / 2, top, size, size) : QRectF(x, top, size, size);
         c_icon_painter::draw(painter, icon_rect, m_icon, icon_color);
         if (m_dropdown)
         {
@@ -249,7 +251,7 @@ void c_flat_button::paintEvent(QPaintEvent* /*event*/)
         const int chevron_x = m_chevron_right ? width() - m_padding - k_chevron_size : x;
         // Untinted: the SVG already carries IntelliJ's colour (#B4B8BF).
         c_icon_painter::draw_svg(painter,
-                                 QRectF(chevron_x - 2, cy - k_chevron_size / 2.0, k_chevron_size, k_chevron_size),
+                                 QRectF(chevron_x - 2, (height() - k_chevron_size) / 2, k_chevron_size, k_chevron_size),
                                  QStringLiteral("chevron_down"));
     }
 }

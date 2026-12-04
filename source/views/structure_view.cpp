@@ -3,6 +3,7 @@
  * @brief Implementation of c_structure_view.
  */
 #include "views/structure_view.h"
+#include "app/java_actions.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "editor/code_editor.h"
@@ -656,6 +657,11 @@ std::vector<structure_symbol_t> c_structure_view::parse_fallback() const
         return roots;
     }
     const e_language language = c_syntax_highlighter::detect_language(m_editor->file_path());
+    if (m_editor->file_path().endsWith(QLatin1String(".java")))
+    {
+        // Java has a syntax-only outline with fields, constructors, signatures and visibility.
+        return java_outline(m_editor->toPlainText());
+    }
     const std::vector<symbol_rule_t> rules = rules_for(language);
     const QStringList lines = m_editor->toPlainText().split(QLatin1Char('\n'));
     static const QStringList skip = { QStringLiteral("if"),     QStringLiteral("for"),    QStringLiteral("while"),

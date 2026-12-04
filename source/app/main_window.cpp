@@ -27,6 +27,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QJsonArray>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
@@ -152,6 +153,8 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
                 m_ide->open_file(path, line);
             });
     connect(m_search, &c_search_everywhere::action_chosen, this, &c_main_window::dispatch);
+    m_search->set_symbol_provider([this](const QString& query, std::function<void(const QJsonArray&)> done)
+                                  { m_ide->query_workspace_symbols(query, std::move(done)); });
 
     // --- Title bar ---
     connect(m_title, &c_title_bar::minimize_requested, this, &QWidget::showMinimized);
@@ -175,29 +178,16 @@ c_main_window::c_main_window(QWidget* parent) : QWidget(parent)
     connect(m_title, &c_title_bar::debug_requested, this, [this]() { dispatch(QStringLiteral("run.debug")); });
     connect(m_title, &c_title_bar::stop_requested, this, [this]() { dispatch(QStringLiteral("run.stop")); });
     connect(m_title, &c_title_bar::build_requested, this, [this]() { dispatch(QStringLiteral("build.build")); });
-    connect(m_title, &c_title_bar::more_requested, this,
-            [this](const QPoint& pos)
-            {
-                QMenu* menu = new QMenu(this);
-                menu->setAttribute(Qt::WA_DeleteOnClose);
-                menu->addAction(c_icon_painter::make_icon(e_icon::gear), tr("Edit Configurations..."), this,
-                                [this]() { dispatch(QStringLiteral("run.edit_configurations")); });
-                menu->addSeparator();
-                menu->addAction(c_icon_painter::make_icon(e_icon::hammer), tr("Build Project\tCtrl+F9"), this,
-                                [this]() { dispatch(QStringLiteral("build.build")); });
-                menu->addAction(tr("Rebuild Project\tCtrl+Shift+F9"), this,
-                                [this]() { dispatch(QStringLiteral("build.rebuild")); });
-                menu->addAction(c_icon_painter::make_icon(e_icon::run, &palette_t::success),
-                                tr("Run Current File\tCtrl+Shift+F10"), this,
-                                [this]() { dispatch(QStringLiteral("run.current_file")); });
-                menu->popup(pos);
-            });
+    connect(m_title, &c_title_bar::more_requested, m_ide, &c_ide_view::show_run_more_menu);
+    connect(m_title, &c_title_bar::profile_menu_requested, m_ide, &c_ide_view::show_profile_menu);
 
     // --- Workspace ---
     connect(m_ide, &c_ide_view::branch_changed, m_title, &c_title_bar::set_branch);
     connect(m_ide, &c_ide_view::run_configuration_changed, m_title, &c_title_bar::set_run_configuration);
     connect(m_ide, &c_ide_view::settings_page_requested, this, [this](const QString& page) { open_settings(page); });
     connect(m_ide, &c_ide_view::run_configuration_icon_changed, m_title, &c_title_bar::set_run_configuration_icon);
+    connect(m_ide, &c_ide_view::run_profile_changed, m_title, &c_title_bar::set_profile);
+    connect(m_ide, &c_ide_view::run_build_visible_changed, m_title, &c_title_bar::set_build_visible);
     connect(m_ide, &c_ide_view::running_changed, m_title, &c_title_bar::set_running);
     connect(m_ide, &c_ide_view::search_requested, this,
             [this](int scope)

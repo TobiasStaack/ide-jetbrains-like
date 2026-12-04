@@ -7,6 +7,10 @@
 #include <QFrame>
 #include <QStringList>
 
+#include <functional>
+
+class QJsonArray;
+
 class QButtonGroup;
 class QLineEdit;
 class QListWidget;
@@ -23,8 +27,15 @@ enum class e_search_scope
     all,     ///< Files and actions.
     files,   ///< Project files by name.
     actions, ///< Menu actions by label.
-    text     ///< Full-text search in project files.
+    text,    ///< Full-text search in project files.
+    classes, ///< Classes, structs, enums and interfaces from the language server (workspace/symbol).
+    symbols  ///< All symbols from the language server (workspace/symbol).
 };
+
+/**
+ * @brief Asynchronous workspace symbol lookup: calls the callback with the LSP SymbolInformation array.
+ */
+using symbol_provider_t = std::function<void(const QString& query, std::function<void(const QJsonArray&)> done)>;
 
 /**
  * @brief Popup that searches project files, IDE actions and file contents.
@@ -52,6 +63,12 @@ public:
      * @param initial Initial query text.
      */
     void popup(e_search_scope scope, const QString& initial = QString());
+
+    /**
+     * @brief Sets the source of the Classes and Symbols tabs.
+     * @param provider Workspace symbol lookup (empty = tabs show nothing).
+     */
+    void set_symbol_provider(symbol_provider_t provider);
 
 signals:
     /**
@@ -84,6 +101,14 @@ private:
     void activate_current();
 
     /**
+     * @brief Requests workspace symbols and appends the matching rows when they arrive.
+     * @param query   Query text.
+     * @param classes Only classes, structs, enums and interfaces.
+     * @param limit   Maximum number of rows.
+     */
+    void request_symbols(const QString& query, bool classes, int limit);
+
+    /**
      * @brief Lists project files (cached).
      * @return Absolute file paths.
      */
@@ -96,6 +121,8 @@ private:
     QLineEdit* m_query = nullptr;     ///< Query input.
     QListWidget* m_results = nullptr; ///< Results.
     QTimer* m_debounce = nullptr;     ///< Debounces text searches.
+    symbol_provider_t m_symbols;      ///< Workspace symbol lookup.
+    int m_generation = 0;             ///< Incremented per search; stale symbol replies are dropped.
 };
 
 } // namespace ts_ide

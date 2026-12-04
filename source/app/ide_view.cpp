@@ -3,30 +3,40 @@
  * @brief Implementation of c_ide_view.
  */
 #include "app/ide_view.h"
+#include "analysis/run_page_tools.h"
 #include "app/cpp_actions.h"
 #include "app/tool_window_layout.h"
+#include "cmake/cmake_profiles.h"
 #include "cmake/cmake_service.h"
 #include "cmake/cmake_tool_window.h"
 #include "core/icon_painter.h"
 #include "core/menu_factory.h"
 #include "core/user_prefs.h"
+#include "database/database_tools.h"
+#include "debug/debug_service.h"
+#include "debug/debug_view.h"
 #include "dialogs/new_cpp_dialogs.h"
 #include "dialogs/reformat_dialogs.h"
+#include "dotnet/dotnet_integration.h"
 #include "editor/code_editor.h"
 #include "editor/code_formatter.h"
 #include "editor/editor_area.h"
 #include "editor/editor_context_menu.h"
 #include "editor/find_bar.h"
+#include "editor/platform_actions.h"
 #include "editor/syntax_highlighter.h"
 #include "lsp/code_insight.h"
+#include "lsp/lsp_client.h"
 #include "lsp/lsp_manager.h"
 #include "run/run_configurations_dialog.h"
 #include "run/run_field_dialogs.h"
+#include "run/run_launch.h"
 #include "terminal/terminal_view.h"
 #include "vcs/commit_view.h"
 #include "vcs/git_log_view.h"
 #include "vcs/git_service.h"
 #include "views/bookmarks_view.h"
+#include "views/build_tool_view.h"
 #include "views/console_view.h"
 #include "views/problems_view.h"
 #include "views/project_menu.h"
@@ -34,7 +44,11 @@
 #include "views/services_view.h"
 #include "views/structure_view.h"
 #include "views/todo_view.h"
+#include "views/typescript_view.h"
 #include "views/usages_view.h"
+#include "web/npm_view.h"
+#include "web/web_linters.h"
+#include "web/web_tooling.h"
 #include "widgets/flat_button.h"
 #include "widgets/list_popup.h"
 #include "widgets/status_bar.h"
@@ -53,6 +67,8 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -484,9 +500,19 @@ void c_ide_view::build_tool_windows()
     m_problems_window->add_tab(tr("File"));
     m_problems_window->add_tab(tr("Project Errors"));
     m_problems = new c_problems_view(m_problems_window);
-    m_problems_window->set_content(m_problems);
+    m_problems_stack = new QStackedWidget(m_problems_window);
+    m_problems_stack->addWidget(m_problems);
+    m_problems_window->set_content(m_problems_stack);
     connect(m_problems_window, &c_tool_window::tab_changed, this,
-            [this](int tab) { m_problems->set_file_scope(tab == 0); });
+            [this](int tab)
+            {
+                // Tab 2 is "Inspection", added by the first Code › Inspect Code… run.
+                m_problems_stack->setCurrentIndex(tab >= 2 ? 1 : 0);
+                if (tab < 2)
+                {
+                    m_problems->set_file_scope(tab == 0);
+                }
+            });
     connect(m_problems, &c_problems_view::location_activated, this,
             [this](const QString& path, int line, int column) { open_file(path, line, column); });
 
@@ -497,14 +523,8 @@ void c_ide_view::build_tool_windows()
     m_git_log = new c_git_log_view(m_git, m_git_window);
     m_git_window->set_content(m_git_log);
     connect(m_git_window, &c_tool_window::tab_changed, m_git_log, &c_git_log_view::show_page);
-    // The reference Vcs.Fetch, Vcs.UpdateProject and Vcs.Push icons and shortcuts.
-    c_flat_button* fetch = m_git_window->add_action(e_icon::fetch, tr("Fetch"));
-    c_flat_button* pull =
-        m_git_window->add_action(e_icon::update, tr("Update Project\u2026"), QStringLiteral("Ctrl+T"));
-    c_flat_button* push = m_git_window->add_action(e_icon::push, tr("Push\u2026"), QStringLiteral("Ctrl+Shift+K"));
-    connect(fetch, &QAbstractButton::clicked, m_git, &c_git_service::fetch);
-    connect(pull, &QAbstractButton::clicked, m_git, &c_git_service::pull);
-    connect(push, &QAbstractButton::clicked, m_git, &c_git_service::push);
+    // Like the reference, the header shows only the Log and Console tabs; fetch and update live in the branches
+    // toolbar of the Log tab and push in the VCS menu.
 
     // --- Find (usages / hierarchies) ---
     m_find_window = new c_tool_window(tr("Find"), false, this);
@@ -565,6 +585,8 @@ void c_ide_view::build_tool_windows()
             }
             return names;
         });
+    // Every reload creates configurations for new targets, like the reference.
+    connect(m_cmake, &c_cmake_service::targets_changed, this, [this]() { sync_cmake_configurations(); });
     set_macro_provider(
         [this]()
         {
@@ -655,15 +677,159 @@ void c_ide_view::build_tool_windows()
     connect(m_todo_window, &c_tool_window::tab_changed, m_todo,
             [this](int index) { m_todo->set_current_file_scope(index == 1); });
     connect(m_todo, &c_todo_view::location_activated, this, &c_ide_view::open_file);
+    build_remote_tools();
+
+    // --- Gradle, Maven and TypeScript (only for matching projects) ---
+    const auto run_in_console = [this](const QString& title, const QString& command, const QString& directory)
+    {
+        save_all();
+        m_runner->execute(title, command, directory);
+        activate_tool(e_tool_window::run);
+    };
+    m_gradle_window = new c_tool_window(tr("Gradle"), false, this);
+    m_gradle = new c_build_tool_view(e_build_tool::gradle, m_gradle_window);
+    m_gradle_window->set_content(m_gradle);
+    m_gradle->install_actions(m_gradle_window);
+    m_maven_window = new c_tool_window(tr("Maven"), false, this);
+    m_maven = new c_build_tool_view(e_build_tool::maven, m_maven_window);
+    m_maven_window->set_content(m_maven);
+    m_maven->install_actions(m_maven_window);
+    for (c_build_tool_view* view : { m_gradle, m_maven })
+    {
+        connect(view, &c_build_tool_view::run_requested, this, run_in_console);
+        connect(view, &c_build_tool_view::file_requested, this, [this](const QString& path) { open_file(path); });
+    }
+    m_typescript_window = new c_tool_window(tr("TypeScript"), false, this);
+    m_typescript_window->add_tab(tr("Current File"));
+    m_typescript_window->add_tab(tr("Project Errors"));
+    m_typescript = new c_typescript_view(m_typescript_window);
+    m_typescript_window->set_content(m_typescript);
+    m_typescript->install_actions(m_typescript_window);
+    connect(m_typescript_window, &c_tool_window::tab_changed, m_typescript,
+            [this](int index) { m_typescript->set_project_scope(index == 1); });
+    connect(m_typescript, &c_typescript_view::location_activated, this, &c_ide_view::open_file);
+    m_npm_window = new c_tool_window(QStringLiteral("npm"), false, this);
+    m_npm = new c_npm_view(m_npm_window);
+    m_npm_window->set_content(m_npm);
+    m_npm->install_actions(m_npm_window);
+    connect(m_npm, &c_npm_view::location_requested, this,
+            [this](const QString& path, int line) { open_file(path, line); });
+    connect(m_npm, &c_npm_view::run_requested, this,
+            [this](const QString& path, const QString& script)
+            {
+                run_web_configuration(
+                    web_tooling::configuration_for(path, { e_web_marker::npm_script, script }, m_root), path);
+            });
+    connect(m_npm, &c_npm_view::edit_requested, this,
+            [this](const QString& path, const QString& script)
+            {
+                if (!m_root.isEmpty())
+                {
+                    m_configs.set_temporary(
+                        web_tooling::configuration_for(path, { e_web_marker::npm_script, script }, m_root));
+                    edit_configurations();
+                }
+            });
+
+    // --- .NET: Solution pane of the Project tool window, NuGet and Unit Tests (dotnet/dotnet_integration.h) ---
+    m_dotnet = new c_dotnet_integration(m_runner, this);
+    m_dotnet->attach_project_view(m_project_window, m_tree);
+    m_nuget_window = m_dotnet->create_nuget_window(this);
+    m_unit_tests_window = m_dotnet->create_unit_tests_window(this);
+    connect(m_dotnet, &c_dotnet_integration::notification, this,
+            [this](const QString& text, bool error) { notify(text, error); });
+    connect(m_dotnet, &c_dotnet_integration::nuget_requested, this, [this]() { activate_tool(e_tool_window::nuget); });
+    connect(m_dotnet, &c_dotnet_integration::open_requested, this,
+            [this](const QString& path, int line) { open_file(path, line, 1); });
 
     // --- Services: no service contributors yet, the reference empty state ---
     m_services_window = new c_tool_window(tr("Services"), false, this);
     m_services_window->set_content(new c_services_view(m_services_window));
 
+    // --- Database: explorer, output and pending changes (the reference DatabaseTools tool windows) ---
+    m_database = new c_database_tools(this);
+    m_database->set_editor_opener([this](const QString& path) { return m_editors->open_file(path); });
+    m_database->set_page_opener([this](const QString& key, const std::function<QWidget*()>& create, const QString& svg)
+                                { return m_editors->open_page(key, create, svg); });
+    connect(m_database, &c_database_tools::activate_requested, this,
+            [this](c_database_tools::e_window window)
+            {
+                activate_tool(window == c_database_tools::e_window::explorer ? e_tool_window::database
+                              : window == c_database_tools::e_window::output ? e_tool_window::database_output
+                                                                             : e_tool_window::database_changes);
+            });
+    connect(m_database->explorer_window(), &c_tool_window::options_requested, this,
+            [this](const QPoint& pos)
+            {
+                QMenu menu(this);
+                m_database->add_explorer_options(&menu);
+                m_layout->add_window_options(&menu, static_cast<int>(e_tool_window::database));
+                menu.exec(pos);
+            });
+
+    // --- Debug: sessions over the Debug Adapter Protocol (ide_view_debug.cpp) ---
+    build_debug_window();
+
     // --- Editor ---
     m_editors = new c_editor_area(this);
+    connect(m_editors, &c_editor_area::editor_created, m_database, &c_database_tools::attach_editor);
     m_find = new c_find_bar(m_editors);
     m_editors->insert_top_widget(m_find);
+    m_platform = new c_platform_actions(m_editors, m_root);
+    connect(m_platform, &c_platform_actions::search_requested, this, &c_ide_view::search_requested);
+    m_platform->set_selection_range_provider(
+        [this](c_code_editor* editor, int position, std::function<void(const QVector<QPair<int, int>>&)> done)
+        {
+            c_lsp_client* client = editor->file_path().isEmpty() ? nullptr : m_lsp->client_for(editor->file_path());
+            if (client == nullptr || !client->is_ready() || !client->supports(QStringLiteral("selectionRangeProvider")))
+            {
+                done({});
+                return;
+            }
+            const QTextBlock block = editor->document()->findBlock(position);
+            const QJsonObject params {
+                { "textDocument", QJsonObject { { "uri", c_lsp_client::uri(editor->file_path()) } } },
+                { "positions", QJsonArray { QJsonObject { { "line", block.blockNumber() },
+                                                          { "character", position - block.position() } } } }
+            };
+            QPointer<c_code_editor> guard = editor;
+            client->request(
+                QStringLiteral("textDocument/selectionRange"), params,
+                [guard, done](const QJsonValue& result, const QString&)
+                {
+                    QVector<QPair<int, int>> ranges;
+                    if (!guard)
+                    {
+                        return;
+                    }
+                    const auto offset = [&guard](const QJsonObject& pos)
+                    {
+                        const QTextBlock line = guard->document()->findBlockByNumber(pos.value("line").toInt());
+                        return line.isValid()
+                                   ? line.position() + qMin(pos.value("character").toInt(), line.length() - 1)
+                                   : guard->document()->characterCount() - 1;
+                    };
+                    QJsonObject range = result.toArray().first().toObject();
+                    while (!range.isEmpty())
+                    {
+                        const QJsonObject r = range.value("range").toObject();
+                        ranges.append({ offset(r.value("start").toObject()), offset(r.value("end").toObject()) });
+                        range = range.value("parent").toObject();
+                    }
+                    done(ranges);
+                });
+        });
+    m_web_linters =
+        new c_web_linters(m_editors, [this](const QString& text, bool error) { notify(text, error); }, this);
+    {
+        // The reference "Reformat with Prettier" (ReformatWithPrettierAction).
+        auto* prettier = new QAction(tr("Reformat with Prettier"), this);
+        prettier->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+Shift+P")));
+        prettier->setShortcutContext(Qt::WindowShortcut);
+        addAction(prettier);
+        connect(prettier, &QAction::triggered, this,
+                [this]() { m_web_linters->reformat_with_prettier(m_editors->current_editor()); });
+    }
     connect(m_editors, &c_editor_area::current_editor_changed, this, &c_ide_view::on_editor_changed);
     connect(m_editors, &c_editor_area::caret_moved, m_status, &c_status_bar::set_caret);
     connect(m_status, &c_status_bar::settings_page_requested, this, &c_ide_view::settings_page_requested);
@@ -680,7 +846,21 @@ void c_ide_view::build_tool_windows()
             {
                 if (m_menus)
                 {
-                    create_editor_context_menu(*m_menus, m_editors->current_editor(), m_root, this)->popup(pos);
+                    QMenu* menu = create_editor_context_menu(*m_menus, m_editors->current_editor(), m_root, this);
+                    // The reference ReformatWithPrettierAction is added last to the editor popup for Prettier files.
+                    c_code_editor* editor = m_editors->current_editor();
+                    static const QStringList prettier_suffixes = { "js",   "ts",   "jsx",     "tsx",  "cjs",
+                                                                   "cts",  "mjs",  "mts",     "json", "vue",
+                                                                   "css",  "scss", "less",    "html", "md",
+                                                                   "yaml", "yml",  "graphql", "astro" };
+                    if (editor && prettier_suffixes.contains(QFileInfo(editor->file_path()).suffix().toLower()))
+                    {
+                        menu->addSeparator();
+                        menu->addAction(tr("Reformat with Prettier") + QStringLiteral("\tCtrl+Alt+Shift+P"), this,
+                                        [this]()
+                                        { m_web_linters->reformat_with_prettier(m_editors->current_editor()); });
+                    }
+                    menu->popup(pos);
                 }
             });
     connect(m_editors, &c_editor_area::file_saved, this,
@@ -702,13 +882,23 @@ void c_ide_view::build_tool_windows()
                                  activate_tool(e_tool_window::find);
                              });
     connect(m_editors, &c_editor_area::editor_created, m_insight, &c_code_insight::attach);
+    // --- Build, Hierarchy and Coverage (ide_view_bhc.cpp) ---
+    build_bhc_windows();
     connect(m_editors, &c_editor_area::editor_created, this,
             [this](c_code_editor* editor)
             {
                 connect(editor, &c_code_editor::inspection_clicked, this,
                         [this]() { activate_tool(e_tool_window::problems); });
                 connect(editor, &c_code_editor::banner_action_clicked, this,
-                        [this, editor]() { fix_target_membership(editor); });
+                        [this, editor]()
+                        {
+                            if (!m_dotnet->banner_for(editor->file_path()).isEmpty())
+                            {
+                                m_dotnet->show_setup_instructions(this);
+                                return;
+                            }
+                            fix_target_membership(editor);
+                        });
                 update_target_banner(editor);
             });
     connect(m_cmake, &c_cmake_service::configure_finished, this,
@@ -750,6 +940,11 @@ void c_ide_view::build_tool_windows()
     connect(m_lsp, &c_lsp_manager::server_missing, this,
             [this](const QString& server, const QString& hint)
             {
+                // Java and Kotlin files show the reference "Download ..." editor banner instead.
+                if (server.contains(QLatin1String("(Java)")) || server.startsWith(QLatin1String("Kotlin")))
+                {
+                    return;
+                }
                 notify(tr("%1 is not installed: code completion, navigation and error highlighting are unavailable for "
                           "these files. Install with: %2")
                            .arg(server, hint),
@@ -763,6 +958,38 @@ void c_ide_view::build_tool_windows()
             {
                 QMenu* menu = new QMenu(this);
                 menu->setAttribute(Qt::WA_DeleteOnClose);
+                // package.json scripts and Jest / Vitest tests run through a temporary npm configuration.
+                c_code_editor* marker_editor = m_editors->current_editor();
+                if (marker_editor && (java_test_marker_menu(path, marker_editor, pos) ||
+                                      cpp_test_marker_menu(path, marker_editor, pos) ||
+                                      dotnet_test_marker_menu(path, marker_editor, pos)))
+                {
+                    delete menu;
+                    return;
+                }
+                const run_configuration_t web =
+                    marker_editor
+                        ? web_tooling::configuration_for(
+                              path,
+                              web_tooling::marker_at(path, marker_editor->document(), marker_editor->run_marker_line()),
+                              m_root)
+                        : run_configuration_t();
+                if (!web.name.isEmpty())
+                {
+                    menu->addAction(c_icon_painter::make_icon(e_icon::run), tr("Run '%1'").arg(web.name), this,
+                                    [this, web, path]() { run_web_configuration(web, path); });
+                    menu->addAction(c_icon_painter::make_icon(e_icon::edit), tr("Modify Run Configuration..."), this,
+                                    [this, web]()
+                                    {
+                                        if (!m_root.isEmpty())
+                                        {
+                                            m_configs.set_temporary(web);
+                                            edit_configurations();
+                                        }
+                                    });
+                    menu->popup(pos);
+                    return;
+                }
                 menu->addAction(c_icon_painter::make_icon(e_icon::run),
                                 tr("Run '%1'\tCtrl+Shift+F10").arg(QFileInfo(path).fileName()), this,
                                 [this, path]() { run_file(path); });
@@ -816,8 +1043,6 @@ void c_ide_view::build_tool_strips()
              e_icon::problems, tr("Problems (Alt+6)"));
     add_tool(e_tool_window::git, QStringLiteral("git"), m_git_window, e_tool_slot::bottom, e_icon::branch,
              tr("Git (Alt+9)"));
-    add_tool(e_tool_window::cmake, QStringLiteral("cmake"), m_cmake_window, e_tool_slot::bottom, e_icon::hammer,
-             tr("CMake"));
     add_tool(e_tool_window::notifications, QStringLiteral("notifications"), m_notify_window, e_tool_slot::right,
              e_icon::bell, tr("Notifications"));
     // Tool windows painted from icon resources. Bookmarks and TODO are outside the reference default layout
@@ -836,10 +1061,57 @@ void c_ide_view::build_tool_strips()
     };
     add_svg_tool(e_tool_window::bookmarks, QStringLiteral("bookmarks"), m_bookmarks_window, e_tool_slot::left_split,
                  QStringLiteral("bookmarks"), tr("Bookmarks (Alt+2)"), false);
+    // The reference CMakeToolWindow icon (expui, 20x20 on the stripe).
+    add_svg_tool(e_tool_window::cmake, QStringLiteral("cmake"), m_cmake_window, e_tool_slot::bottom,
+                 QStringLiteral("cmake_tool_window"), tr("CMake"), true);
     add_svg_tool(e_tool_window::services, QStringLiteral("services"), m_services_window, e_tool_slot::bottom,
                  QStringLiteral("services"), tr("Services (Alt+8)"), true);
     add_svg_tool(e_tool_window::todo, QStringLiteral("todo"), m_todo_window, e_tool_slot::bottom,
                  QStringLiteral("todo"), tr("TODO"), false);
+    // Review and deployment tool windows are outside the reference default layout.
+    add_svg_tool(e_tool_window::pull_requests, QStringLiteral("pull_requests"), m_pull_requests_window,
+                 e_tool_slot::left, QStringLiteral("pull_requests"), tr("Pull Requests"), false);
+    add_svg_tool(e_tool_window::merge_requests, QStringLiteral("merge_requests"), m_merge_requests_window,
+                 e_tool_slot::left, QStringLiteral("merge_requests"), tr("Merge Requests"), false);
+    add_svg_tool(e_tool_window::file_transfer, QStringLiteral("file_transfer"), m_file_transfer_window,
+                 e_tool_slot::bottom, QStringLiteral("file_transfer"), tr("File Transfer"), false);
+    add_svg_tool(e_tool_window::remote_host, QStringLiteral("remote_host"), m_remote_host_window, e_tool_slot::right,
+                 QStringLiteral("remote_host"), tr("Remote Host"), false);
+    add_svg_tool(e_tool_window::database, QStringLiteral("database"), m_database->explorer_window(), e_tool_slot::right,
+                 QStringLiteral("database"), tr("Database"), true);
+    add_svg_tool(e_tool_window::database_output, QStringLiteral("database_output"), m_database->output_window(),
+                 e_tool_slot::bottom, QStringLiteral("database_output"), tr("Database Output"), false);
+    add_svg_tool(e_tool_window::database_changes, QStringLiteral("database_changes"), m_database->changes_window(),
+                 e_tool_slot::bottom, QStringLiteral("database_changes"), tr("Database Changes"), false);
+    add_svg_tool(e_tool_window::debug, QStringLiteral("debug"), m_debug_window, e_tool_slot::bottom,
+                 QStringLiteral("dbg_tool"), tr("Debug (Alt+5)"), false);
+    // The reference Build (bottom), Hierarchy and Coverage (right) tool windows, outside the default layout.
+    add_svg_tool(e_tool_window::build, QStringLiteral("build"), m_build_window, e_tool_slot::bottom,
+                 QStringLiteral("build"), tr("Build"), false);
+    add_svg_tool(e_tool_window::hierarchy, QStringLiteral("hierarchy"), m_hierarchy_window, e_tool_slot::right,
+                 QStringLiteral("hierarchy"), tr("Hierarchy"), false);
+    add_svg_tool(e_tool_window::coverage, QStringLiteral("coverage"), m_coverage_window, e_tool_slot::right,
+                 QStringLiteral("coverage"), tr("Coverage"), false);
+    add_svg_tool(e_tool_window::bytecode, QStringLiteral("bytecode"), create_bytecode_window(), e_tool_slot::right,
+                 QStringLiteral("bytecode"), tr("Bytecode"), false);
+    // The reference Gradle / Maven (right) and TypeScript (bottom) tool windows.
+    add_svg_tool(e_tool_window::gradle, QStringLiteral("gradle"), m_gradle_window, e_tool_slot::right,
+                 QStringLiteral("gradle"), tr("Gradle"), true);
+    add_svg_tool(e_tool_window::maven, QStringLiteral("maven"), m_maven_window, e_tool_slot::right,
+                 QStringLiteral("maven"), tr("Maven"), true);
+    add_svg_tool(e_tool_window::typescript, QStringLiteral("typescript"), m_typescript_window, e_tool_slot::bottom,
+                 QStringLiteral("typescript"), tr("TypeScript"), true);
+    add_svg_tool(e_tool_window::nuget, QStringLiteral("nuget"), m_nuget_window, e_tool_slot::bottom,
+                 QStringLiteral("dn_nuget"), tr("NuGet"), true);
+    add_svg_tool(e_tool_window::unit_tests, QStringLiteral("unit_tests"), m_unit_tests_window, e_tool_slot::bottom,
+                 QStringLiteral("dn_unit_tests"), tr("Unit Tests"), true);
+    add_svg_tool(e_tool_window::npm, QStringLiteral("npm"), m_npm_window, e_tool_slot::right, QStringLiteral("npm"),
+                 QStringLiteral("npm"), true);
+    for (e_tool_window tool : { e_tool_window::gradle, e_tool_window::maven, e_tool_window::typescript,
+                                e_tool_window::nuget, e_tool_window::unit_tests, e_tool_window::npm })
+    {
+        m_layout->set_available(static_cast<int>(tool), false);
+    }
 
     // The reference MoreSquareStripeButton: moreHorizontal icon, "More tool windows" tooltip, shown only while some
     // tool window has no stripe button.
@@ -852,7 +1124,8 @@ void c_ide_view::build_tool_strips()
     const auto update_more = [this, more]()
     {
         const QList<int> ids = m_layout->tool_ids();
-        more->setVisible(std::any_of(ids.begin(), ids.end(), [this](int id) { return !m_layout->is_on_stripe(id); }));
+        more->setVisible(std::any_of(ids.begin(), ids.end(), [this](int id)
+                                     { return !m_layout->is_on_stripe(id) && m_layout->is_available(id); }));
     };
     connect(m_layout, &c_tool_window_layout::changed, more, update_more);
 
@@ -874,7 +1147,7 @@ void c_ide_view::show_more_tool_windows(QWidget* more)
     std::vector<entry_t> entries;
     for (int id : m_layout->tool_ids())
     {
-        if (m_layout->is_on_stripe(id))
+        if (m_layout->is_on_stripe(id) || !m_layout->is_available(id))
         {
             continue;
         }
@@ -963,10 +1236,28 @@ void c_ide_view::open_project(const QString& root)
     m_tree->set_root(m_root);
     m_bookmarks->set_project(m_root);
     m_todo->set_project(m_root);
+    handle_remote_action(QStringLiteral("remote.set_project"));
+    m_database->set_project(m_root);
+    m_gradle->set_project(m_root);
+    m_maven->set_project(m_root);
+    m_typescript->set_project(m_root);
+    m_layout->set_available(static_cast<int>(e_tool_window::gradle),
+                            c_build_tool_view::applies(e_build_tool::gradle, m_root));
+    m_layout->set_available(static_cast<int>(e_tool_window::maven),
+                            c_build_tool_view::applies(e_build_tool::maven, m_root));
+    m_layout->set_available(static_cast<int>(e_tool_window::typescript), c_typescript_view::applies(m_root));
+    m_npm->set_project(m_root);
+    m_layout->set_available(static_cast<int>(e_tool_window::npm), c_npm_view::applies(m_root));
+    m_dotnet->set_root(m_root);
+    m_layout->set_available(static_cast<int>(e_tool_window::nuget), m_dotnet->has_solution());
+    m_layout->set_available(static_cast<int>(e_tool_window::unit_tests), m_dotnet->has_solution());
     m_git->set_root(m_root);
+    m_platform->set_root(m_root);
     m_runner->set_root(m_root);
+    c_debug_service::instance()->set_root(m_root);
     m_cmake->set_root(m_root);
     m_lsp->set_root(m_root);
+    bhc_project_opened();
     m_status->set_location(m_root, QString());
 
     while (m_terminal_tabs->count() > 0)
@@ -992,6 +1283,8 @@ void c_ide_view::open_project(const QString& root)
         activate_tool(e_tool_window::project);
     }
     m_configs.load(m_root);
+    sync_cmake_configurations();
+    m_run_history.load(m_root);
     publish_selection();
     sync_strip_buttons();
     apply_settings(m_settings);
@@ -1000,6 +1293,29 @@ void c_ide_view::open_project(const QString& root)
 QString c_ide_view::project_root() const
 {
     return m_root;
+}
+
+void c_ide_view::query_workspace_symbols(const QString& query, std::function<void(const QJsonArray&)> done)
+{
+    QStringList paths;
+    if (c_code_editor* editor = m_editors->current_editor())
+    {
+        paths << editor->file_path();
+    }
+    for (c_code_editor* editor : m_editors->editors())
+    {
+        paths << editor->file_path();
+    }
+    for (const QString& path : paths)
+    {
+        c_lsp_client* client = path.isEmpty() ? nullptr : m_lsp->client_for(path);
+        if (client != nullptr && client->is_ready() && client->supports(QStringLiteral("workspaceSymbolProvider")))
+        {
+            client->request(QStringLiteral("workspace/symbol"), QJsonObject { { "query", query } },
+                            [done](const QJsonValue& result, const QString&) { done(result.toArray()); });
+            return;
+        }
+    }
 }
 
 void c_ide_view::reveal_in_project(const QString& path)
@@ -1068,6 +1384,10 @@ void c_ide_view::activate_tool(e_tool_window tool, bool toggle)
         break;
     case e_tool_window::todo:
         m_todo->refresh();
+        break;
+    case e_tool_window::pull_requests:
+    case e_tool_window::merge_requests:
+        handle_remote_action(QStringLiteral("remote.refresh_reviews"));
         break;
     default:
         break;
@@ -1227,140 +1547,201 @@ void c_ide_view::show_vcs_menu(const QPoint& global_pos)
 
 void c_ide_view::show_run_config_menu(const QPoint& global_pos)
 {
-    // Same structure as the reference's run widget popup (RunConfigurationsComboBoxPopup): "Edit Configurations...",
-    // "Save '<name>' Configuration" for a temporary selection, "Current File", then the "Run Configurations" section.
-    QMenu* menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    auto svg_icon = [](const QString& name, bool temporary)
+    // The reference run widget popup (RunConfigurationsActionGroup): Pinned, Recent Configurations with the
+    // "All Configurations" toggle, one block per configuration type, "Current File" and "Edit Configurations…".
+    // Without any configuration the selector is the "Add Configuration" button, which opens the dialog, and so does a
+    // Shift+click.
+    if ((m_configs.configurations().empty() && !run_widget_state().show_current_file) ||
+        (QApplication::keyboardModifiers() & Qt::ShiftModifier))
     {
-        QPixmap pixmap(32, 32);
-        pixmap.setDevicePixelRatio(2.0);
-        pixmap.fill(Qt::transparent);
-        QPainter painter(&pixmap);
-        // The reference draws temporary configurations with a translucent icon.
-        painter.setOpacity(temporary ? 0.5 : 1.0);
-        c_icon_painter::draw_svg(painter, QRectF(0, 0, 16, 16), name);
-        return QIcon(pixmap);
+        edit_configurations();
+        return;
+    }
+    auto* popup = new c_list_popup(QString(), {}, true, this);
+    QPointer<c_list_popup> guard(popup);
+    auto refresh = std::make_shared<std::function<void()>>();
+    *refresh = [this, guard, refresh]()
+    {
+        if (guard)
+        {
+            guard->set_items(run_configurations_popup_items(run_widget_state(), run_widget_handler(*refresh)));
+        }
     };
-    const QString selected = m_configs.selected();
-    menu->addAction(c_icon_painter::make_icon(e_icon::edit), tr("Edit Configurations..."), this,
-                    [this]() { edit_configurations(); });
-    if (const run_configuration_t* temp = m_configs.find(selected); temp && temp->temporary)
+    popup->set_items(run_configurations_popup_items(run_widget_state(), run_widget_handler(*refresh)));
+    // The rows hold copies of the refresh callback, which holds itself: break the cycle with the popup.
+    connect(popup, &QObject::destroyed, this, [refresh]() { *refresh = nullptr; });
+    // MINIMAL_POPUP_WIDTH of the reference run widget popup.
+    popup->set_min_width(270);
+    popup->show_at(global_pos);
+}
+
+void c_ide_view::show_profile_menu(const QPoint& global_pos)
+{
+    auto* popup =
+        new c_list_popup(QString(), profile_popup_items(run_widget_state(), run_widget_handler()), true, this);
+    popup->show_at(global_pos);
+}
+
+void c_ide_view::show_run_more_menu(const QPoint& global_pos)
+{
+    std::vector<list_popup_item_t> items = more_popup_items(run_widget_state(), run_widget_handler());
+    if (items.empty())
     {
-        menu->addAction(tr("Save '%1' Configuration").arg(selected), this,
-                        [this, selected]()
-                        {
-                            std::vector<run_configuration_t> items = m_configs.configurations();
-                            for (run_configuration_t& c : items)
-                            {
-                                c.temporary = c.temporary && c.name != selected;
-                            }
-                            m_configs.set_configurations(items);
-                            m_configs.set_selected(selected);
-                            publish_selection();
-                        });
+        return;
     }
-    menu->addSeparator();
-    QAction* current = menu->addAction(c_icon_painter::file_icon(QStringLiteral("x.txt")), tr("Current File"), this,
-                                       [this]()
-                                       {
-                                           m_configs.set_selected(QString());
-                                           publish_selection();
-                                       });
-    current->setCheckable(true);
-    current->setChecked(selected.isEmpty());
-    if (!m_configs.configurations().empty())
-    {
-        menu->addSection(tr("Run Configurations"));
-    }
+    auto* popup = new c_list_popup(QString(), std::move(items), false, this);
+    popup->set_min_width(270);
+    popup->show_at(global_pos);
+}
+
+run_widget_state_t c_ide_view::run_widget_state() const
+{
+    run_widget_state_t state;
     for (const run_configuration_t& c : m_configs.configurations())
     {
-        QMenu* sub = menu->addMenu(svg_icon(run_configuration_t::type_icon(c.type), c.temporary), c.name);
-        const QString name = c.name;
-        sub->addAction(c_icon_painter::make_icon(e_icon::run), tr("Run"), this,
-                       [this, name]()
-                       {
-                           m_configs.set_selected(name);
-                           publish_selection();
-                           run_configuration(name);
-                       });
-        sub->addAction(c_icon_painter::make_icon(e_icon::debug), tr("Debug"), this,
-                       [this, name]()
-                       {
-                           m_configs.set_selected(name);
-                           publish_selection();
-                           handle_action(QStringLiteral("run.debug"));
-                       });
-        // A QMenu row with a submenu cannot be clicked, so selecting without running is an explicit item here.
-        sub->addAction(tr("Select"), this,
-                       [this, name]()
-                       {
-                           m_configs.set_selected(name);
-                           publish_selection();
-                       });
-        sub->addSeparator();
-        sub->addAction(c_icon_painter::make_icon(e_icon::edit), tr("Edit..."), this,
-                       [this, name]()
-                       {
-                           m_configs.set_selected(name);
-                           edit_configurations();
-                       });
-        sub->addAction(c_icon_painter::make_icon(e_icon::remove), tr("Delete..."), this,
-                       [this, name]()
-                       {
-                           if (QMessageBox::question(this, tr("Delete Configuration"),
-                                                     tr("Delete run configuration '%1'?").arg(name)) !=
-                               QMessageBox::Yes)
-                           {
-                               return;
-                           }
-                           std::vector<run_configuration_t> items = m_configs.configurations();
-                           items.erase(std::remove_if(items.begin(), items.end(),
-                                                      [&name](const run_configuration_t& c) { return c.name == name; }),
-                                       items.end());
-                           m_configs.set_configurations(items);
-                           publish_selection();
-                       });
-        if (c.name == selected)
-        {
-            sub->menuAction()->setCheckable(true);
-            sub->menuAction()->setChecked(true);
-        }
+        run_widget_config_t item;
+        item.name = c.name;
+        item.type_icon = run_configuration_t::type_icon(c.type);
+        item.type_name = run_configuration_t::type_name(c.type);
+        item.folder = c.folder;
+        item.temporary = c.temporary;
+        state.configurations.push_back(item);
     }
-    if (m_cmake->is_cmake_project() && m_cmake->project().enabled().size() > 0)
+    state.selected = m_configs.selected();
+    state.pinned = m_run_history.pinned();
+    state.history = m_run_history.history();
+    state.all_expanded = m_run_history.all_expanded();
+    const bool cmake_project = m_cmake && m_cmake->is_cmake_project();
+    // The reference CLion has no "Current File" row (hasRunCurrentFileItem is false there); other IDEs have it.
+    state.show_current_file = !cmake_project;
+    if (cmake_project)
     {
-        menu->addSection(tr("CMake Profiles"));
-        const QString active = m_cmake->current_profile_name();
-        for (const cmake_profile_t* p : m_cmake->project().enabled())
-        {
-            const QString name = p->name;
-            QAction* a = menu->addAction(name, this, [this, name]() { m_cmake->set_current_profile(name); });
-            a->setCheckable(true);
-            a->setChecked(name == active);
-        }
-        menu->addAction(c_icon_painter::make_icon(e_icon::gear), tr("Edit CMake Profiles..."), this,
-                        [this]() { emit settings_page_requested(tr("CMake")); });
+        state.profiles = cmake_profiles::enabled_names(m_cmake->project());
+        state.current_profile = m_cmake->current_profile_name();
     }
-    menu->popup(global_pos);
+    return state;
+}
+
+run_widget_handler_t c_ide_view::run_widget_handler(std::function<void()> reopen)
+{
+    run_widget_handler_t h;
+    h.select = [this](const QString& name)
+    {
+        m_configs.set_selected(name);
+        publish_selection();
+    };
+    h.execute = [this](const QString& name, const QString& executor)
+    {
+        if (name.isEmpty())
+        {
+            if (executor == QLatin1String("run"))
+            {
+                handle_action(QStringLiteral("run.current_file"));
+            }
+            else
+            {
+                handle_action(QStringLiteral("run.current_file_") + executor);
+            }
+            return;
+        }
+        m_configs.set_selected(name);
+        publish_selection();
+        if (executor == QLatin1String("run"))
+        {
+            run_configuration(name);
+        }
+        else
+        {
+            m_run_history.register_start(name);
+            handle_action(QStringLiteral("run.") + executor);
+        }
+    };
+    h.edit = [this](const QString& name)
+    {
+        if (!name.isEmpty())
+        {
+            m_configs.set_selected(name);
+        }
+        edit_configurations();
+    };
+    h.save_temporary = [this](const QString& name)
+    {
+        std::vector<run_configuration_t> items = m_configs.configurations();
+        for (run_configuration_t& c : items)
+        {
+            c.temporary = c.temporary && c.name != name;
+        }
+        const QString selected = m_configs.selected();
+        m_configs.set_configurations(items);
+        m_configs.set_selected(selected);
+        publish_selection();
+    };
+    h.remove = [this](const QString& name)
+    {
+        if (QMessageBox::question(this, tr("Delete Configuration?"),
+                                  tr("Delete '%1' from Configurations?").arg(name)) != QMessageBox::Yes)
+        {
+            return;
+        }
+        std::vector<run_configuration_t> items = m_configs.configurations();
+        items.erase(std::remove_if(items.begin(), items.end(),
+                                   [&name](const run_configuration_t& c) { return c.name == name; }),
+                    items.end());
+        m_configs.set_configurations(items);
+        QStringList names;
+        for (const run_configuration_t& c : items)
+        {
+            names << c.name;
+        }
+        m_run_history.retain(names);
+        publish_selection();
+    };
+    h.toggle_pin = [this](const QString& name) { m_run_history.toggle_pin(name); };
+    h.toggle_all = [this, reopen]()
+    {
+        m_run_history.toggle_all();
+        if (reopen)
+        {
+            reopen();
+        }
+    };
+    h.run_current_file_with_parameters = [this]()
+    {
+        c_code_editor* editor = m_editors->current_editor();
+        if (!editor)
+        {
+            edit_configurations();
+            return;
+        }
+        run_configuration_t temp = c_run_configuration_store::for_file(editor->file_path(), m_root);
+        m_configs.set_temporary(temp);
+        m_configs.set_selected(temp.name);
+        publish_selection();
+        edit_configurations();
+    };
+    h.select_profile = [this](const QString& profile) { m_cmake->set_current_profile(profile); };
+    h.open_profile_settings = [this](const QString& /*profile*/) { emit settings_page_requested(tr("CMake")); };
+    return h;
 }
 
 void c_ide_view::publish_selection()
 {
     const run_configuration_t* c = m_configs.find(m_configs.selected());
-    QString label =
+    const QString label =
         c ? c->name
           : (m_configs.configurations().empty() && !m_root.isEmpty() ? tr("Add Configuration") : tr("Current File"));
-    if (m_cmake && m_cmake->is_cmake_project() && !m_cmake->current_profile_name().isEmpty() &&
-        (!c || c->type == e_config_type::cmake_application))
-    {
-        label += QStringLiteral(" | ") + m_cmake->current_profile_name();
-    }
-    if (c && c->type == e_config_type::cmake_application)
+    const bool cmake_project = m_cmake && m_cmake->is_cmake_project();
+    const bool cmake_config = c && c->type == e_config_type::cmake_application;
+    if (cmake_config)
     {
         m_cmake->set_current_target(c->extra);
     }
     emit run_configuration_changed(label);
     emit run_configuration_icon_changed(c ? run_configuration_t::type_icon(c->type) : QString());
+    // The reference shows the profile in its own switcher, only while a CMake configuration is selected.
+    const QString profile = cmake_project && cmake_config ? m_cmake->current_profile_name() : QString();
+    emit run_profile_changed(profile, !profile.isEmpty() && m_cmake->failed(profile));
+    emit run_build_visible_changed(!cmake_project || cmake_config);
 }
 
 c_cmake_service* c_ide_view::cmake() const
@@ -1413,6 +1794,7 @@ void c_ide_view::run_configuration(const QString& name)
         notify(tr("Run configuration '%1' not found").arg(name), true);
         return;
     }
+    m_run_history.register_start(name);
     save_all();
     if (c->type == e_config_type::compound)
     {
@@ -1429,7 +1811,7 @@ void c_ide_view::run_configuration(const QString& name)
         }
         return;
     }
-    if (c->type == e_config_type::cmake_application && m_cmake->is_cmake_project())
+    if (is_cmake_based(c->type) && m_cmake->is_cmake_project())
     {
         if (c->show_page)
         {
@@ -1458,17 +1840,33 @@ void c_ide_view::run_configuration(const QString& name)
     m_runner->execute(c->name, command, c_run_configuration_store::working_directory(*c, m_root), c->allow_parallel);
 }
 
+void c_ide_view::sync_cmake_configurations()
+{
+    if (m_root.isEmpty() || !m_cmake->is_cmake_project() || m_cmake->targets().empty())
+    {
+        return;
+    }
+    bool added = m_configs.sync_cmake_targets(c_run_configuration_store::cmake_targets(m_root));
+    const cmake_profile_t* profile = m_cmake->current_profile();
+    if (profile && has_ctest_tests(profile->build_path(m_root)))
+    {
+        added = m_configs.ensure_all_ctest() || added;
+    }
+    if (added)
+    {
+        publish_selection();
+    }
+}
+
 bool c_ide_view::run_cmake_configuration(const run_configuration_t& c)
 {
-    if (c.extra.isEmpty())
+    if (c.extra.isEmpty() && c.type != e_config_type::ctest)
     {
         notify(tr("Run configuration '%1': Target is not specified").arg(c.name), true);
         edit_configurations();
         return false;
     }
-    const bool all_targets = c.extra == QLatin1String("All targets");
-    const cmake_profile_t* profile = m_cmake->current_profile();
-    if (!profile)
+    if (!m_cmake->current_profile())
     {
         notify(tr("No enabled CMake profile"), true);
         return false;
@@ -1479,14 +1877,11 @@ bool c_ide_view::run_cmake_configuration(const run_configuration_t& c)
     {
         for (const QString& task : current.before_launch)
         {
-            if (task == QLatin1String("build"))
+            if (task == QLatin1String("build") || task.startsWith(QLatin1String("cmake:")))
             {
-                steps << m_cmake->build_steps(current.extra == QLatin1String("All targets") ? QString()
-                                                                                            : current.extra);
-            }
-            else if (task.startsWith(QLatin1String("cmake:")))
-            {
-                steps << m_cmake->build_steps(task.mid(6));
+                run_configuration_t single = current;
+                single.before_launch = QStringList { task };
+                steps << cmake_before_launch_build(single, *m_cmake);
             }
             else if (task.startsWith(QLatin1String("cmd:")))
             {
@@ -1522,47 +1917,35 @@ bool c_ide_view::run_cmake_configuration(const run_configuration_t& c)
         return false;
     }
 
-    // The program: executable override or the target's artifact from the File API (resolved after the build).
+    // The program is resolved by resolve_cmake_launch() (shared with the debugger) right before it starts, because
+    // the target's artifact is only known after the build has configured the profile.
+    launch_spec_t preview;
+    QString preview_error;
+    resolve_cmake_launch(c, *m_cmake, m_root, QString(), preview, preview_error);
     process_step_t run;
+    run.directory = preview.working_directory;
+    run.environment = preview.environment;
+    run.input_file = preview.input_file;
     const QString root = m_root;
-    const QString target_name = c.extra;
-    const QString executable = c.program;
     c_cmake_service* cmake = m_cmake;
-    run.directory = c_run_configuration_store::working_directory(c, m_root);
-    run.directory = expand_macros(run.directory);
-    QProcessEnvironment env = c_cmake::environment(*profile, m_cmake->toolchain_for(*profile));
-    const QMap<QString, QString> vars = c_cmake::parse_environment(expand_macros(c.environment));
-    for (auto it = vars.begin(); it != vars.end(); ++it)
-    {
-        env.insert(it.key(), it.value());
-    }
-    run.environment = env;
-    if (c.redirect_input && !c.input_file.isEmpty())
-    {
-        run.input_file = expand_macros(QString(c.input_file).replace(QLatin1String("$PROJECT_DIR$"), m_root));
-    }
-    const QStringList arguments = c_cmake::split_arguments(expand_macros(c.arguments));
-    const bool admin = c.run_as_admin;
+    const run_configuration_t configuration = c;
     const bool external = c.external_console;
-    run.prepare = [root, target_name, executable, cmake, arguments, admin, external, all_targets](process_step_t& step,
-                                                                                                  QString& error)
+    run.prepare = [root, cmake, configuration, external](process_step_t& step, QString& error)
     {
-        QString program = executable;
-        program.replace(QLatin1String("$PROJECT_DIR$"), root);
-        program = expand_macros(program);
-        if (program.isEmpty() && !all_targets)
+        launch_spec_t spec;
+        if (!resolve_cmake_launch(configuration, *cmake, root, QString(), spec, error))
         {
-            program = cmake->target(target_name).artifact;
-        }
-        if (program.isEmpty())
-        {
-            error = QObject::tr("Executable for target '%1' not found. Reload the CMake project.").arg(target_name);
             return false;
         }
+        const QString program = spec.executable;
+        const QStringList arguments = spec.arguments;
+        step.directory = spec.working_directory;
+        step.environment = spec.environment;
+        step.input_file = spec.input_file;
         step.label = QDir::toNativeSeparators(program) +
                      (arguments.isEmpty() ? QString() : QLatin1Char(' ') + arguments.join(QLatin1Char(' ')));
 #ifdef _WIN32
-        if (admin || external)
+        if (spec.run_as_admin || external)
         {
             // Elevated / external console runs cannot be captured in the Run window, like in reference.
             QStringList quoted;
@@ -1581,12 +1964,12 @@ bool c_ide_view::run_cmake_configuration(const run_configuration_t& c)
             step.program = QStringLiteral("powershell.exe");
             step.arguments = { QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
                                QStringLiteral("Start-Process %1%2 -WorkingDirectory '%3'")
-                                   .arg(inner, admin ? QStringLiteral(" -Verb RunAs") : QString(),
+                                   .arg(inner, spec.run_as_admin ? QStringLiteral(" -Verb RunAs") : QString(),
                                         QDir::toNativeSeparators(step.directory)) };
             return true;
         }
 #else
-        if (admin)
+        if (spec.run_as_admin)
         {
             step.program = QStringLiteral("pkexec");
             step.arguments = QStringList { program } + arguments;
@@ -1604,7 +1987,10 @@ bool c_ide_view::run_cmake_configuration(const run_configuration_t& c)
         return true;
     };
     steps << run;
-    m_cmake->set_current_target(c.extra);
+    if (c.type != e_config_type::ctest)
+    {
+        m_cmake->set_current_target(c.extra);
+    }
     m_runner->execute_steps(c.name, steps, run.directory, c.allow_parallel);
     return true;
 }
@@ -1640,6 +2026,36 @@ void c_ide_view::run_file(const QString& path)
     run_configuration(c.name);
 }
 
+void c_ide_view::run_web_configuration(const run_configuration_t& config, const QString& path)
+{
+    if (config.name.isEmpty())
+    {
+        return;
+    }
+    save_all();
+    if (m_root.isEmpty())
+    {
+        // Light edit mode: no project file, run directly.
+        c_run_configuration_store scratch;
+        scratch.set_configurations({ config });
+        QString error;
+        const QString dir = web_tooling::package_directory(path);
+        const QString command = scratch.command_line(config, dir, QString(), error);
+        if (command.isEmpty())
+        {
+            notify(error, true);
+        }
+        else
+        {
+            m_runner->execute(config.name, command, dir);
+        }
+        return;
+    }
+    m_configs.set_temporary(config);
+    publish_selection();
+    run_configuration(config.name);
+}
+
 void c_ide_view::run_selected()
 {
     const QString selected = m_configs.selected();
@@ -1668,6 +2084,8 @@ void c_ide_view::add_run_page(c_run_session* session)
     input->setPlaceholderText(tr("Input for the running process (Enter to send)"));
     layout->addWidget(console, 1);
     layout->addWidget(input);
+    install_run_page_tools(layout, console, session,
+                           [this](const QString& path, int line, int column) { open_file(path, line, column); });
     const int index = m_run_pages->addWidget(page);
     m_run_tabs->insertTab(index, c_icon_painter::make_icon(e_icon::run), session->title());
     m_run_tabs->setTabData(index, QVariant::fromValue(session));
@@ -1945,6 +2363,7 @@ void c_ide_view::on_editor_changed(c_code_editor* editor)
     m_structure->set_editor(editor);
     m_problems->set_current_file(editor ? editor->file_path() : QString());
     m_todo->set_current_file(editor ? editor->file_path() : QString());
+    m_typescript->set_current_file(editor ? editor->file_path() : QString());
     m_status->set_location(m_root, editor ? editor->file_path() : QString());
     m_status->set_editor(editor);
     m_status->set_file_info_visible(
@@ -2054,6 +2473,11 @@ void c_ide_view::show_project_options(const QPoint& global_pos)
 void c_ide_view::show_tree_menu(const QPoint& global_pos)
 {
     if (!m_menus)
+    {
+        return;
+    }
+    // Projects and the solution in the Solution pane get the build actions of the reference.
+    if (m_dotnet->tree_menu(m_tree->selected_path(), global_pos))
     {
         return;
     }
@@ -3039,16 +3463,45 @@ bool c_ide_view::handle_editor_action(const QString& id)
     }
     else
     {
-        return handle_cpp_action(id, editor);
+        return handle_java_action(id, editor) || handle_analysis_action(id, editor) || handle_cpp_action(id, editor);
     }
     return true;
 }
 
 bool c_ide_view::handle_action(const QString& id)
 {
+    if (id == QLatin1String("file.project_structure"))
+    {
+        show_project_structure();
+        return true;
+    }
+    if (handle_remote_action(id))
+    {
+        return true;
+    }
+    if (handle_bhc_action(id))
+    {
+        return true;
+    }
     if (m_insight->handle_action(id))
     {
         return true;
+    }
+    // .NET solutions build with the dotnet CLI; Code Cleanup runs "dotnet format".
+    if (id == QLatin1String("dotnet.code_cleanup"))
+    {
+        c_code_editor* editor = m_editors->current_editor();
+        m_dotnet->code_cleanup(editor ? editor->file_path() : QString(), this);
+        return true;
+    }
+    if ((!m_cmake || !m_cmake->is_cmake_project()) && m_dotnet->has_solution() &&
+        (id.startsWith(QLatin1String("build.")) || id.startsWith(QLatin1String("dotnet."))))
+    {
+        save_all();
+        if (m_dotnet->handle_action(id))
+        {
+            return true;
+        }
     }
     if (id == QLatin1String("bookmarks.toggle"))
     {
@@ -3109,6 +3562,10 @@ bool c_ide_view::handle_action(const QString& id)
     {
         // Ctrl+Alt+L in the Project tree reformats the selection there, as the reference's ReformatCodeAction.
         handle_tree_action(QStringLiteral("tree.reformat"));
+        return true;
+    }
+    if (m_platform->handle(id))
+    {
         return true;
     }
     if (handle_editor_action(id))
@@ -3322,6 +3779,22 @@ bool c_ide_view::handle_action(const QString& id)
     else if (id == QLatin1String("run.run"))
     {
         run_selected();
+    }
+    else if (id == QLatin1String("run.debug"))
+    {
+        debug_selected();
+    }
+    else if (id == QLatin1String("run.toggle_bp"))
+    {
+        m_debug_view->trigger(QStringLiteral("debug.toggle_breakpoint"));
+    }
+    else if (id == QLatin1String("run.view_breakpoints"))
+    {
+        m_debug_view->trigger(QStringLiteral("debug.view_breakpoints"));
+    }
+    else if (id.startsWith(QLatin1String("debug.")))
+    {
+        m_debug_view->trigger(id);
     }
     else if (id == QLatin1String("run.current_file"))
     {

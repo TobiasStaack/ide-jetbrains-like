@@ -306,13 +306,13 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
                 off(QObject::tr("Past&e from History..."), "Ctrl+Shift+V"),
             }));
     // QPlainTextEdit has no block selection, so the toggle cannot be offered.
-    add(off(QObject::tr("Column Selection &Mode"), "Alt+Shift+Insert"));
+    add(item(QStringLiteral("edit.column_mode"), QObject::tr("Column Selection &Mode"), "Alt+Shift+Insert"));
     add(sep());
 
     // EditorPopupMenu1: FindSelectionInPath, then the compact EditorPopupMenu1.FindRefactor group.
     if (selection)
     {
-        add(item(QStringLiteral("navigate.text"), QObject::tr("Find in Files")));
+        add(item(QStringLiteral("find.in_files"), QObject::tr("Find in Files")));
     }
     add(item(QStringLiteral("edit.find_usages"), QObject::tr("Find &Usages"), "Alt+F7"));
     add(sub(QObject::tr("Go To"),
@@ -328,25 +328,30 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
     add(sub(
         QObject::tr("Folding"),
         {
-            off(QObject::tr("E&xpand"), "Ctrl+NumPad +"),
-            off(QObject::tr("Expand &Recursively"), "Ctrl+Alt+NumPad +"),
-            off(QObject::tr("&Expand All"), "Ctrl+Shift+NumPad +"),
+            item(QStringLiteral("code.fold.expand"), QObject::tr("E&xpand"), "Ctrl+NumPad +"),
+            item(QStringLiteral("code.fold.expand_recursive"), QObject::tr("Expand &Recursively"), "Ctrl+Alt+NumPad +"),
+            item(QStringLiteral("code.fold.expand_all"), QObject::tr("&Expand All"), "Ctrl+Shift+NumPad +"),
             sep(),
-            off(QObject::tr("&Collapse"), "Ctrl+NumPad -"),
-            off(QObject::tr("Coll&apse Recursively"), "Ctrl+Alt+NumPad -"),
-            off(QObject::tr("Collapse &All"), "Ctrl+Shift+NumPad -"),
+            item(QStringLiteral("code.fold.collapse"), QObject::tr("&Collapse"), "Ctrl+NumPad -"),
+            item(QStringLiteral("code.fold.collapse_recursive"), QObject::tr("Coll&apse Recursively"),
+                 "Ctrl+Alt+NumPad -"),
+            item(QStringLiteral("code.fold.collapse_all"), QObject::tr("Collapse &All"), "Ctrl+Shift+NumPad -"),
             sep(),
             sub(QObject::tr("Expand to L&evel"),
-                { off(QStringLiteral("1"), "Ctrl+NumPad * 1"), off(QStringLiteral("2"), "Ctrl+NumPad * 2"),
-                  off(QStringLiteral("3"), "Ctrl+NumPad * 3"), off(QStringLiteral("4"), "Ctrl+NumPad * 4"),
-                  off(QStringLiteral("5"), "Ctrl+NumPad * 5") }),
+                { item(QStringLiteral("code.fold.level_1"), QStringLiteral("1"), "Ctrl+NumPad * 1"),
+                  item(QStringLiteral("code.fold.level_2"), QStringLiteral("2"), "Ctrl+NumPad * 2"),
+                  item(QStringLiteral("code.fold.level_3"), QStringLiteral("3"), "Ctrl+NumPad * 3"),
+                  item(QStringLiteral("code.fold.level_4"), QStringLiteral("4"), "Ctrl+NumPad * 4"),
+                  item(QStringLiteral("code.fold.level_5"), QStringLiteral("5"), "Ctrl+NumPad * 5") }),
             sub(QObject::tr("Expand All to &Level"),
-                { off(QStringLiteral("1"), "Ctrl+Shift+NumPad * 1"), off(QStringLiteral("2"), "Ctrl+Shift+NumPad * 2"),
-                  off(QStringLiteral("3"), "Ctrl+Shift+NumPad * 3"), off(QStringLiteral("4"), "Ctrl+Shift+NumPad * 4"),
-                  off(QStringLiteral("5"), "Ctrl+Shift+NumPad * 5") }),
+                { item(QStringLiteral("code.fold.all_level_1"), QStringLiteral("1"), "Ctrl+Shift+NumPad * 1"),
+                  item(QStringLiteral("code.fold.all_level_2"), QStringLiteral("2"), "Ctrl+Shift+NumPad * 2"),
+                  item(QStringLiteral("code.fold.all_level_3"), QStringLiteral("3"), "Ctrl+Shift+NumPad * 3"),
+                  item(QStringLiteral("code.fold.all_level_4"), QStringLiteral("4"), "Ctrl+Shift+NumPad * 4"),
+                  item(QStringLiteral("code.fold.all_level_5"), QStringLiteral("5"), "Ctrl+Shift+NumPad * 5") }),
             sep(),
-            off(QObject::tr("Expand &Doc Comments")),
-            off(QObject::tr("Collapse D&oc Comments")),
+            item(QStringLiteral("code.fold.expand_doc"), QObject::tr("Expand &Doc Comments")),
+            item(QStringLiteral("code.fold.collapse_doc"), QObject::tr("Collapse D&oc Comments")),
         }));
     // EditorPopupMenuAnalyze is an EditorPopupNoSelectionGroup; its anchor misses, so it lands last in the group.
     if (!selection)
@@ -375,22 +380,24 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
             {
                 item(QStringLiteral("refactor.this"), QObject::tr("Refactor This..."), "Ctrl+Alt+Shift+T"),
                 item(QStringLiteral("refactor.rename"), QObject::tr("&Rename..."), "Shift+F6"),
-                off(QObject::tr("Change Signature..."), "Ctrl+F6"),
+                item(QStringLiteral("refactor.change_signature"), QObject::tr("Change Signature..."), "Ctrl+F6"),
                 sep(),
                 sub(QObject::tr("Extract/Introduce"),
                     {
-                        item(QStringLiteral("refactor.extract"), QObject::tr("Introduce &Variable..."), "Ctrl+Alt+V"),
-                        off(QObject::tr("Introduce &Constant..."), "Ctrl+Alt+C"),
+                        item(QStringLiteral("refactor.extract_variable"), QObject::tr("Introduce &Variable..."),
+                             "Ctrl+Alt+V"),
+                        item(QStringLiteral("refactor.introduce_constant"), QObject::tr("Introduce &Constant..."),
+                             "Ctrl+Alt+C"),
                         off(QObject::tr("Introduce &Field..."), "Ctrl+Alt+F"),
-                        off(QObject::tr("Introduce &Parameter..."), "Ctrl+Alt+P"),
+                        item(QStringLiteral("refactor.extract_parameter"), QObject::tr("Introduce &Parameter..."), "Ctrl+Alt+P"),
                         sep(),
-                        item(QStringLiteral("refactor.extract"), QObject::tr("&Method..."), "Ctrl+Alt+M"),
+                        item(QStringLiteral("refactor.extract_function"), QObject::tr("&Method..."), "Ctrl+Alt+M"),
                     }),
                 item(QStringLiteral("refactor.inline"), QObject::tr("&Inline..."), "Ctrl+Alt+N"),
                 sep(),
-                off(QObject::tr("&Move..."), "F6"),
+                item(QStringLiteral("refactor.move"), QObject::tr("&Move..."), "F6"),
                 off(QObject::tr("C&opy..."), "F5"),
-                off(QObject::tr("&Safe Delete..."), "Alt+Delete"),
+                item(QStringLiteral("refactor.safe_delete"), QObject::tr("&Safe Delete..."), "Alt+Delete"),
             }));
     add(item(QStringLiteral("code.generate_popup"), QObject::tr("Generate..."), "Alt+Insert"));
     add(sep());
@@ -404,7 +411,7 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
         add(off(QObject::tr("Debug '%1'").arg(name), "", e_icon::debug));
         add(sub(QObject::tr("More Run/Debug"),
                 {
-                    off(QObject::tr("Run '%1' with Coverage").arg(name)),
+                    item(QStringLiteral("run.coverage"), QObject::tr("Run '%1' with Coverage").arg(name)),
                     off(QObject::tr("Profile '%1'").arg(name)),
                     sep(),
                     item(QStringLiteral("run.edit_configurations"), QObject::tr("Modify Run Configuration...")),
@@ -427,14 +434,15 @@ std::vector<menu_entry_t> editor_context_menu_entries(const editor_menu_context_
     add(sep());
 
     // VersionControlsGroup: "Local History" first, then the VCS group of the file's repository.
-    add(sub(QObject::tr("Local &History"), {
-                                               off(QObject::tr("Show &History...")),
-                                               off(QObject::tr("Show History for Selection...")),
-                                               sep(),
-                                               off(QObject::tr("Show Project History...")),
-                                               off(QObject::tr("R&ecent Changes"), "Alt+Shift+C"),
-                                               off(QObject::tr("Put &Label...")),
-                                           }));
+    add(sub(QObject::tr("Local &History"),
+            {
+                item(QStringLiteral("localhistory.show"), QObject::tr("Show &History...")),
+                item(QStringLiteral("localhistory.show_selection"), QObject::tr("Show History for Selection...")),
+                sep(),
+                off(QObject::tr("Show Project History...")),
+                off(QObject::tr("R&ecent Changes"), "Alt+Shift+C"),
+                item(QStringLiteral("localhistory.put_label"), QObject::tr("Put &Label...")),
+            }));
     if (!context.git_root.isEmpty())
     {
         add(sub(

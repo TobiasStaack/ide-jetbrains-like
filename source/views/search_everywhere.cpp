@@ -5,6 +5,8 @@
 #include "views/search_everywhere.h"
 #include "core/icon_painter.h"
 #include "core/menu_model.h"
+#include "lsp/completion_popup.h"
+#include "lsp/lsp_client.h"
 #include "widgets/flat_button.h"
 
 #include <QButtonGroup>
@@ -13,9 +15,12 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPainter>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -31,6 +36,11 @@ constexpr int k_kind_role = Qt::UserRole + 1;
 constexpr int k_payload_role = Qt::UserRole + 2;
 /// Result role: line number for text hits.
 constexpr int k_line_role = Qt::UserRole + 3;
+/// Tab order of the reference: All, Classes, Files, Symbols, Actions, Text.
+constexpr e_search_scope k_tab_order[] = { e_search_scope::all,     e_search_scope::classes, e_search_scope::files,
+                                           e_search_scope::symbols, e_search_scope::actions, e_search_scope::text };
+/// Number of tabs.
+constexpr int k_tab_count = 6;
 
 /**
  * @brief Flattens a menu tree into "Path | Label" action entries.
@@ -94,13 +104,13 @@ c_search_everywhere::c_search_everywhere(QWidget* parent) : QFrame(parent, Qt::P
     auto* tabs = new QHBoxLayout();
     tabs->setSpacing(4);
     m_scopes = new QButtonGroup(this);
-    const char* const names[] = { "All", "Files", "Actions", "Text" };
-    for (int i = 0; i < 4; ++i)
+    const char* const names[] = { "All", "Classes", "Files", "Symbols", "Actions", "Text" };
+    for (int i = 0; i < k_tab_count; ++i)
     {
         auto* tab = new c_flat_button(e_icon::none, QString::fromLatin1(names[i]), e_button_style::pill, this);
         tab->setFixedHeight(28);
         tab->set_padding(10);
-        m_scopes->addButton(tab, i);
+        m_scopes->addButton(tab, static_cast<int>(k_tab_order[i]));
         tabs->addWidget(tab);
     }
     tabs->addStretch(1);
@@ -182,7 +192,14 @@ bool c_search_everywhere::eventFilter(QObject* watched, QEvent* event)
             hide();
             return true;
         case Qt::Key_Tab:
-            m_scopes->button((m_scopes->checkedId() + 1) % 4)->click();
+        {
+            int index = 0;
+            while (index < k_tab_count && static_cast<int>(k_tab_order[index]) != m_scopes->checkedId())
+            {
+                ++index;
+            }
+            m_scopes->button(static_cast<int>(k_tab_order[(index + 1) % k_tab_count]))->click();
+        }
             return true;
         default:
             break;
@@ -191,12 +208,87 @@ bool c_search_everywhere::eventFilter(QObject* watched, QEvent* event)
     return QFrame::eventFilter(watched, event);
 }
 
+void c_search_everywhere::set_symbol_provider(symbol_provider_t provider)
+{
+    m_symbols = std::move(provider);
+}
+
+void c_search_everywhere::request_symbols(const QString& query, bool classes, int limit)
+{
+    if (!m_symbols || query.isEmpty())
+    {
+        return;
+    }
+    const int generation = m_generation;
+    m_symbols(query,
+              [this, generation, classes, limit](const QJsonArray& result)
+              {
+                  if (generation != m_generation || !isVisible())
+                  {
+                      return;
+                  }
+                  // SymbolKind Class (5), Enum (10), Interface (11) and Struct (23) form the Classes tab.
+                  static const QList<int> c_class_kinds = { 5, 10, 11, 23 };
+                  const bool select_first = m_results->count() == 0;
+                  int row = 0;
+                  int shown = 0;
+                  for (const QJsonValue& value : result)
+                  {
+                      const QJsonObject symbol = value.toObject();
+                      const int kind = symbol.value(QStringLiteral("kind")).toInt();
+                      if (classes && !c_class_kinds.contains(kind))
+                      {
+                          continue;
+                      }
+                      const QJsonObject location = symbol.value(QStringLiteral("location")).toObject();
+                      const QString path = c_lsp_client::path(location.value(QStringLiteral("uri")).toString());
+                      const int line = location.value(QStringLiteral("range"))
+                                           .toObject()
+                                           .value(QStringLiteral("start"))
+                                           .toObject()
+                                           .value(QStringLiteral("line"))
+                                           .toInt();
+                      QPixmap pixmap(32, 32);
+                      pixmap.setDevicePixelRatio(2.0);
+                      pixmap.fill(Qt::transparent);
+                      QPainter painter(&pixmap);
+                      c_icon_painter::draw_svg(painter, QRectF(0, 0, 16, 16),
+                                               c_completion_popup::kind_icon(kind, true));
+                      painter.end();
+                      // Symbol rows go first, like the reference contributors order (Classes before Files).
+                      auto* item = new QListWidgetItem(
+                          QIcon(pixmap),
+                          QStringLiteral("%1   %2   %3:%4")
+                              .arg(symbol.value(QStringLiteral("name")).toString(),
+                                   symbol.value(QStringLiteral("containerName")).toString(), QFileInfo(path).fileName())
+                              .arg(line + 1));
+                      item->setData(k_kind_role, 0);
+                      item->setData(k_payload_role, path);
+                      item->setData(k_line_role, line + 1);
+                      m_results->insertItem(row++, item);
+                      if (++shown >= limit)
+                      {
+                          break;
+                      }
+                  }
+                  if (select_first && m_results->count() > 0)
+                  {
+                      m_results->setCurrentRow(0);
+                  }
+              });
+}
+
 void c_search_everywhere::update_results()
 {
     m_results->clear();
+    ++m_generation;
     const QString query = m_query->text().trimmed();
     const auto scope = static_cast<e_search_scope>(m_scopes->checkedId());
     const QDir root(m_root);
+    if (scope == e_search_scope::classes || scope == e_search_scope::symbols || scope == e_search_scope::all)
+    {
+        request_symbols(query, scope != e_search_scope::symbols, scope == e_search_scope::all ? 8 : 200);
+    }
 
     auto add_file = [&](const QString& path, int line, const QString& detail)
     {

@@ -4,9 +4,12 @@
  */
 #pragma once
 
+#include <functional>
+
 #include "editor/editor_split.h"
 #include "widgets/island.h"
 
+#include <QHash>
 #include <QPointer>
 #include <QStringList>
 
@@ -33,6 +36,19 @@ public:
      * @param parent Owning widget.
      */
     explicit c_editor_area(QWidget* parent = nullptr);
+
+    /**
+     * @brief Opens a non-code page (e.g. a table data editor) in an editor tab, or activates its tab.
+     *
+     * The tab is a read-only c_code_editor whose path is the pseudo path @p key; @p page covers its whole area. The
+     * tab title is the file name of @p key. The editor property "tab_svg" selects the tab icon.
+     *
+     * @param key    Unique pseudo path of the page (not a real file).
+     * @param create Creates the page widget when no tab for @p key is open; it is reparented to the tab.
+     * @param svg    Icon resource name for the tab.
+     * @return The editor hosting the page, or nullptr when @p create returned nullptr.
+     */
+    c_code_editor* open_page(const QString& key, const std::function<QWidget*()>& create, const QString& svg);
 
     /**
      * @brief Opens a file (or activates its tab when already open).
@@ -174,6 +190,14 @@ protected:
      * @param event Drop event.
      */
     void dropEvent(QDropEvent* event) override;
+
+    /**
+     * @brief Keeps page widgets of open_page() tabs as large as their host editors.
+     * @param watched Host editor.
+     * @param event   Event.
+     * @return False (the event continues).
+     */
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     friend class c_editor_split;
@@ -343,6 +367,7 @@ private:
     QWidget* m_host = nullptr;           ///< Holds the root of the main window's split tree.
     QList<c_editor_split*> m_splits;     ///< All splits, including those of floating windows.
     c_editor_split* m_current = nullptr; ///< Split that receives open_file() and the top widget.
+    QHash<QObject*, QWidget*> m_pages;   ///< open_page() host editors and their pages.
     QPointer<QWidget> m_top_widget;      ///< Widget shown above the editors of the current split.
     tab_drag_t m_drag;                   ///< Tab drag in progress.
     QWidget* m_drag_window = nullptr;    ///< Floating drag image window, created on the first drag.

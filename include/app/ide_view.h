@@ -10,6 +10,7 @@
 #include "editor/reformat_options.h"
 #include "run/run_configuration.h"
 #include "run/run_service.h"
+#include "widgets/run_widget_popup.h"
 
 #include <QWidget>
 
@@ -21,6 +22,8 @@ class QStackedWidget;
 class QButtonGroup;
 class QTabBar;
 
+class QJsonArray;
+
 namespace ts_ide
 {
 
@@ -28,6 +31,7 @@ class c_code_editor;
 class c_commit_view;
 class c_console_view;
 class c_editor_area;
+class c_platform_actions;
 class c_find_bar;
 class c_flat_button;
 class c_git_log_view;
@@ -42,6 +46,7 @@ class c_tool_window;
 class c_code_insight;
 class c_lsp_manager;
 class c_usages_view;
+class c_debug_view;
 
 /**
  * @brief Identifies every tool window of the workspace.
@@ -60,7 +65,25 @@ enum class e_tool_window
     notifications, ///< Notifications (right).
     bookmarks,     ///< Bookmarks (left, below the split; outside the default layout).
     todo,          ///< TODO (bottom; outside the default layout).
-    services       ///< Services (bottom).
+    services,      ///< Services (bottom).
+    pull_requests, ///< Pull Requests (left; outside the default layout).
+    merge_requests,   ///< Merge Requests (left; outside the default layout).
+    file_transfer,    ///< File Transfer log (bottom; outside the default layout).
+    remote_host,      ///< Remote Host browser (right; outside the default layout).
+    database,         ///< Database explorer (right).
+    database_output,  ///< Database Output: query log and result grids (bottom; outside the default layout).
+    database_changes, ///< Database Changes: pending grid edits (bottom; outside the default layout).
+    gradle,           ///< Gradle (right; only for Gradle projects).
+    maven,            ///< Maven (right; only for Maven projects).
+    typescript,       ///< TypeScript compiler errors (bottom; only with tsconfig.json).
+    debug,            ///< Debug sessions (bottom; outside the default layout until a session starts).
+    build,            ///< Build events and output (bottom; outside the default layout until a build runs).
+    hierarchy,        ///< Type / method / call hierarchy (right; outside the default layout).
+    coverage,         ///< Coverage suite (right; outside the default layout).
+    nuget,            ///< NuGet packages (bottom; only for .NET solutions).
+    unit_tests,       ///< .NET Unit Tests (bottom; only for .NET solutions).
+    npm,              ///< npm scripts (right; only with a package.json).
+    bytecode          ///< Bytecode of Java classes (right; outside the default layout).
 };
 
 /**
@@ -89,6 +112,13 @@ public:
      * @return Root path (empty in light edit mode).
      */
     QString project_root() const;
+
+    /**
+     * @brief Asks the language server of the current (or any open) file for workspace symbols.
+     * @param query Query text.
+     * @param done  Called with the SymbolInformation array (not called without a server).
+     */
+    void query_workspace_symbols(const QString& query, std::function<void(const QJsonArray&)> done);
 
     /**
      * @brief Opens a file in the editor and optionally jumps to a location.
@@ -190,6 +220,18 @@ public:
     void show_run_config_menu(const QPoint& global_pos);
 
     /**
+     * @brief Shows the CMake profile switcher popup of the title bar at a position.
+     * @param global_pos Position.
+     */
+    void show_profile_menu(const QPoint& global_pos);
+
+    /**
+     * @brief Shows the "More Actions" popup of the run widget at a position.
+     * @param global_pos Position.
+     */
+    void show_run_more_menu(const QPoint& global_pos);
+
+    /**
      * @brief Opens the "Run/Debug Configurations" dialog.
      * @param add_type Optional type to add immediately (nullptr = just edit).
      */
@@ -206,6 +248,13 @@ public:
      * @param path File to run.
      */
     void run_file(const QString& path);
+
+    /**
+     * @brief Runs a temporary configuration of the web tooling (npm script, Jest / Vitest test).
+     * @param config Configuration from web_tooling::configuration_for().
+     * @param path   File the configuration was made for.
+     */
+    void run_web_configuration(const run_configuration_t& config, const QString& path);
 
     /**
      * @brief Returns the configuration store of the project.
@@ -231,6 +280,19 @@ signals:
      * @param icon_name SVG resource name.
      */
     void run_configuration_icon_changed(const QString& icon_name);
+
+    /**
+     * @brief Profile switcher state changed (for the title bar).
+     * @param profile Selected CMake profile (empty when the selected configuration is not a CMake one).
+     * @param warning True when the profile cannot be loaded.
+     */
+    void run_profile_changed(const QString& profile, bool warning);
+
+    /**
+     * @brief The run widget's Build button became available or unavailable (for the title bar).
+     * @param visible True when the selected configuration can be built.
+     */
+    void run_build_visible_changed(bool visible);
 
     /**
      * @brief A process started or stopped (for the title bar run/stop button).
@@ -281,6 +343,17 @@ private:
     void on_editor_changed(c_code_editor* editor);
     /** @brief Runs the selected run configuration ("Current File" when none is selected). */
     void run_selected();
+    /**
+     * @brief Collects the state the run widget popups show.
+     * @return State.
+     */
+    run_widget_state_t run_widget_state() const;
+    /**
+     * @brief Builds the callbacks of the run widget popups.
+     * @param reopen Reopens the run configuration popup at its position (used by the keep-open toggle).
+     * @return Callbacks.
+     */
+    run_widget_handler_t run_widget_handler(std::function<void()> reopen = {});
     /** @brief Publishes the selected configuration to the title bar. */
     void publish_selection();
     /**
@@ -367,6 +440,77 @@ private:
      */
     bool handle_cpp_action(const QString& id, class c_code_editor* editor);
     /**
+     * @brief C/C++ analysis actions: Inspect Code (clang-tidy), Show Compiler Info, preprocessed file.
+     * @param id     Action id.
+     * @param editor Current editor (may be null).
+     * @return True if handled.
+     */
+    bool handle_analysis_action(const QString& id, class c_code_editor* editor);
+    /** @brief Creates the Pull Requests, Merge Requests, File Transfer and Remote Host tool windows. */
+    void build_remote_tools();
+    /**
+     * @brief Handles the review and deployment actions ("view.pull_requests", "deploy.*", ...).
+     * @param id Action id.
+     * @return True if handled.
+     */
+    bool handle_remote_action(const QString& id);
+    /**
+     * @brief Runs clang-tidy over a scope and shows the results in the Problems "Inspection" tab.
+     * @param files      Files to inspect.
+     * @param scope_name Scope title ("Project 'demo'").
+     */
+    void run_inspection(const QStringList& files, const QString& scope_name);
+    /**
+     * @brief Java editor actions (Generate popup without a language server, Show Bytecode).
+     * @param id     Action id.
+     * @param editor Current editor.
+     * @return True if handled.
+     */
+    bool handle_java_action(const QString& id, class c_code_editor* editor);
+    /**
+     * @brief Shows the "language server is not installed" banner with the Download link for Java/Kotlin files.
+     * @param editor Editor.
+     * @return True if the editor is a Java/Kotlin file without a server (banner shown).
+     */
+    bool update_java_banner(class c_code_editor* editor);
+    /**
+     * @brief Handles the banner link for Java/Kotlin files: asks, then downloads the server into the data dir.
+     * @param editor Editor.
+     * @return True if handled.
+     */
+    bool java_banner_action(class c_code_editor* editor);
+    /**
+     * @brief Shows the Run popup of a JUnit gutter marker (@Test method or test class).
+     * @param path   File path.
+     * @param editor Editor whose marker was clicked.
+     * @param pos    Global popup position.
+     * @return True if the marker was a Java test.
+     */
+    bool java_test_marker_menu(const QString& path, class c_code_editor* editor, const QPoint& pos);
+    /**
+     * @brief Gutter menu of a C/C++ test (Google Test, Catch, Doctest, Boost.Test): runs a temporary configuration.
+     * @param path   File.
+     * @param editor Editor (its run_marker_line() is the clicked line).
+     * @param pos    Global menu position.
+     * @return True if the line declares a test and the menu was shown.
+     */
+    bool cpp_test_marker_menu(const QString& path, class c_code_editor* editor, const QPoint& pos);
+    /**
+     * @brief Gutter menu of a C# test method or test class: runs "dotnet test" with a filter (ide_view_dotnet.cpp).
+     * @param path   File.
+     * @param editor Editor (its run_marker_line() is the clicked line).
+     * @param pos    Global menu position.
+     * @return True if the line declares a test and the menu was shown.
+     */
+    bool dotnet_test_marker_menu(const QString& path, class c_code_editor* editor, const QPoint& pos);
+    /** @brief Opens the Project Structure dialog (Ctrl+Alt+Shift+S). */
+    void show_project_structure();
+    /**
+     * @brief Creates the "Bytecode" tool window and its caret synchronisation.
+     * @return Tool window.
+     */
+    class c_tool_window* create_bytecode_window();
+    /**
      * @brief Shows / hides the "This file does not belong to any project target" banner of an editor.
      * @param editor Editor.
      */
@@ -397,8 +541,56 @@ private:
     c_tool_window* m_cmake_window = nullptr;  ///< "CMake" tool window.
     /** @brief Runs a CMake Application configuration through the CMake model. */
     bool run_cmake_configuration(const struct run_configuration_t& c);
+    /** @brief Creates and removes the configurations of CMake targets and "All CTest" after a load or reload. */
+    void sync_cmake_configurations();
+
+    /** @brief Debugs the selected run configuration (or the current file). */
+    void debug_selected();
+
+    /**
+     * @brief Builds (if the configuration says so) and debugs a run configuration.
+     * @param c Configuration.
+     */
+    void debug_configuration(const struct run_configuration_t& c);
+
+    /** @brief Creates the Debug tool window and installs the editor integration. */
+    void build_debug_window();
+
+    /** @brief Creates the Build, Hierarchy and Coverage tool windows (ide_view_bhc.cpp). */
+    void build_bhc_windows();
+
+    /**
+     * @brief Returns the hierarchy browser for a new hierarchy: the selected tab, or a new tab if it is pinned.
+     * @return Browser.
+     */
+    class c_hierarchy_view* bhc_hierarchy_target();
+
+    /** @brief Points the Build, Hierarchy and Coverage tool windows at the opened project. */
+    void bhc_project_opened();
+
+    /**
+     * @brief Handles the hierarchy, coverage and Build / Hierarchy / Coverage tool window actions.
+     * @param id Action id.
+     * @return True if the action was handled.
+     */
+    bool handle_bhc_action(const QString& id);
+
+    class c_tool_window* m_build_window = nullptr;        ///< "Build".
+    QStackedWidget* m_build_pages = nullptr;              ///< "Sync" / "Build Output" pages.
+    class c_build_history* m_build_view = nullptr;        ///< "Build Output" runs.
+    class c_build_history* m_sync_view = nullptr;         ///< "Sync" runs (CMake configure).
+    class c_tool_window* m_hierarchy_window = nullptr;    ///< "Hierarchy".
+    class c_hierarchy_view* m_hierarchy = nullptr;        ///< Hierarchy browser of the selected tab.
+    QTabBar* m_hierarchy_tabs = nullptr;                  ///< One tab per hierarchy (pinned tabs stay).
+    QStackedWidget* m_hierarchy_pages = nullptr;          ///< Hierarchy browsers.
+    class c_tool_window* m_coverage_window = nullptr;     ///< "Coverage".
+    class c_tool_window* m_bytecode_window = nullptr;     ///< "Bytecode".
+    class c_bytecode_view* m_bytecode = nullptr;          ///< Content of "Bytecode".
+    class c_coverage_view* m_coverage = nullptr;          ///< Coverage suite table.
+    class c_coverage_runner* m_coverage_runner = nullptr; ///< Run with Coverage.
     ide_settings_t m_settings;             ///< Active settings.
     QString m_root;                        ///< Project root.
+    c_run_widget_history m_run_history;    ///< Recent / pinned configurations of the run widget.
     c_run_configuration_store m_configs;   ///< Run configurations of the project.
     QTabBar* m_run_tabs = nullptr;         ///< One tab per run session.
     QStackedWidget* m_run_pages = nullptr; ///< Console pages of the sessions.
@@ -423,7 +615,29 @@ private:
     class c_bookmarks_view* m_bookmarks = nullptr;  ///< Bookmark lists.
     c_tool_window* m_todo_window = nullptr;         ///< "TODO".
     class c_todo_view* m_todo = nullptr;            ///< TODO items.
+    c_tool_window* m_pull_requests_window = nullptr;   ///< "Pull Requests".
+    class c_review_view* m_pull_requests = nullptr;    ///< GitHub pull requests.
+    c_tool_window* m_merge_requests_window = nullptr;  ///< "Merge Requests".
+    class c_review_view* m_merge_requests = nullptr;   ///< GitLab merge requests.
+    c_tool_window* m_file_transfer_window = nullptr;   ///< "File Transfer".
+    c_tool_window* m_remote_host_window = nullptr;     ///< "Remote Host".
+    class c_remote_host_view* m_remote_host = nullptr; ///< Remote Host browser.
+    c_tool_window* m_gradle_window = nullptr;          ///< "Gradle".
+    class c_build_tool_view* m_gradle = nullptr;       ///< Gradle project tree.
+    c_tool_window* m_maven_window = nullptr;           ///< "Maven".
+    class c_build_tool_view* m_maven = nullptr;        ///< Maven project tree.
+    c_tool_window* m_typescript_window = nullptr;      ///< "TypeScript".
+    class c_dotnet_integration* m_dotnet = nullptr;    ///< .NET solution support (Solution pane, NuGet, Unit Tests).
+    c_tool_window* m_nuget_window = nullptr;           ///< "NuGet".
+    c_tool_window* m_unit_tests_window = nullptr;      ///< "Unit Tests".
+    class c_typescript_view* m_typescript = nullptr;   ///< tsc errors.
+    c_tool_window* m_npm_window = nullptr;             ///< "npm".
+    class c_npm_view* m_npm = nullptr;                 ///< package.json scripts.
+    class c_web_linters* m_web_linters = nullptr;      ///< ESLint / Prettier / Stylelint.
     c_tool_window* m_services_window = nullptr;     ///< "Services".
+    class c_database_tools* m_database = nullptr;   ///< "Database", "Database Output" and "Database Changes".
+    c_tool_window* m_debug_window = nullptr;        ///< "Debug".
+    c_debug_view* m_debug_view = nullptr;           ///< Debug sessions.
     c_tool_window* m_find_window = nullptr;         ///< "Find" (usages, hierarchies).
     c_usages_view* m_usages = nullptr;              ///< Find results.
     c_lsp_manager* m_lsp = nullptr;                 ///< Language servers.
@@ -436,10 +650,16 @@ private:
     QTabBar* m_terminal_tabs = nullptr;      ///< Closable terminal tabs in the tool window header.
     int m_terminal_counter = 0;              ///< Numbering of "Local (n)" tabs.
     c_problems_view* m_problems = nullptr;   ///< Problems.
+    QStackedWidget* m_problems_stack = nullptr;              ///< Problems content: problems / inspection results.
+    class c_inspection_results_view* m_inspection = nullptr; ///< "Inspection" tab of Problems (created lazily).
+    class c_clang_tidy_runner* m_tidy = nullptr;             ///< Running Inspect Code analysis.
+    QStringList m_inspection_files;                          ///< Files of the last inspection (rerun).
+    QString m_inspection_scope;                              ///< Scope title of the last inspection.
     c_git_log_view* m_git_log = nullptr;     ///< Git log / console.
     QListWidget* m_notifications = nullptr;  ///< Notification list.
     c_editor_area* m_editors = nullptr;      ///< Editor area.
     c_find_bar* m_find = nullptr;            ///< Find / replace bar.
+    c_platform_actions* m_platform = nullptr; ///< Navigation history, clipboard history, folding.
     QStringList m_tree_clipboard;            ///< Files copied / cut in the tree.
     bool m_tree_cut = false;                 ///< Clipboard holds a cut.
 };

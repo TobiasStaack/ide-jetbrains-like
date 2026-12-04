@@ -88,6 +88,12 @@ private:
      * @param type Configuration type.
      */
     void configure_form(e_config_type type);
+    /**
+     * @brief Moves a configuration into a folder (drag and drop).
+     * @param index  Index in m_items.
+     * @param target Item it was dropped on (type node, folder or configuration).
+     */
+    void drop_configuration(int index, QTreeWidgetItem* target);
     /** @brief Fills the before-launch list from the current configuration. */
     void refresh_before_launch();
     /**
@@ -143,6 +149,10 @@ private:
     QCheckBox* m_activate = nullptr;          ///< Activate tool window.
     QCheckBox* m_focus = nullptr;             ///< Focus tool window.
     QLabel* m_empty_left = nullptr;           ///< "No run configurations added." on the left.
+    QWidget* m_folder_page = nullptr;         ///< Right side while a folder is selected.
+    QLineEdit* m_folder_name = nullptr;       ///< "Folder name:" field of the folder page.
+    QString m_folder;                         ///< Name of the selected folder.
+    int m_folder_type = -1;                   ///< Type (as int) of the selected folder.
 };
 
 } // namespace ts_ide

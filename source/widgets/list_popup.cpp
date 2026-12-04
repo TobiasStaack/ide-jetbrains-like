@@ -13,6 +13,7 @@
 #include <QPainter>
 #include <QScreen>
 #include <QStyledItemDelegate>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -35,6 +36,35 @@ constexpr int k_max_rows = 15;             ///< The reference ListPopup default 
 constexpr qreal k_selection_arc = 8;       ///< Popup.Selection.arc (diameter).
 constexpr qreal k_popup_radius = 8;        ///< Corner radius of the popup window.
 constexpr int k_index_role = Qt::UserRole; ///< Item data role holding the index into the item vector.
+constexpr int k_caption_height = 22;       ///< Height of a separator caption (the reference group header label).
+constexpr int k_inline_size = 22;          ///< Width of one inline action button.
+constexpr int k_inline_gap = 2;            ///< Gap between inline action buttons.
+
+/**
+ * @brief Returns the rectangle of an inline action button of a row.
+ * @param row_rect     Row rectangle.
+ * @param item         Row.
+ * @param index        Index of the inline action.
+ * @return Button rectangle.
+ */
+QRect inline_rect(const QRect& row_rect, const list_popup_item_t& item, int index)
+{
+    const int count = static_cast<int>(item.inline_actions.size());
+    int right = row_rect.x() + row_rect.width() - 3 - (item.children ? 16 + k_text_inset : 0);
+    right -= (count - 1 - index) * (k_inline_size + k_inline_gap);
+    return QRect(right - k_inline_size, row_rect.y() + (row_rect.height() - k_inline_size) / 2, k_inline_size,
+                 k_inline_size);
+}
+
+/**
+ * @brief Returns the x position where the chevron of a row with children starts.
+ * @param row_rect Row rectangle.
+ * @return X position.
+ */
+int chevron_left(const QRect& row_rect)
+{
+    return row_rect.x() + row_rect.width() - k_text_inset - 16;
+}
 
 /**
  * @brief Paints the rows (the reference PopupListElementRenderer).
@@ -66,6 +96,26 @@ public:
         const QRect rect = option.rect;
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
+        if (item.separator && !item.separator_text.isEmpty())
+        {
+            // The reference new UI group header: a separator line (not on the first row) above a grey caption.
+            if (index.row() > 0)
+            {
+                painter->setPen(QPen(pal.menu_border, 1));
+                const qreal y = rect.top() + k_separator_height / 2 + 0.5;
+                painter->drawLine(QPointF(rect.left() + k_separator_indent - k_list_border, y),
+                                  QPointF(rect.right() - k_separator_indent + k_list_border, y));
+            }
+            QFont font = option.font;
+            font.setPixelSize(std::max(9, QFontInfo(option.font).pixelSize() - 1));
+            painter->setFont(font);
+            painter->setPen(pal.text_muted);
+            painter->drawText(QRect(rect.x() + k_text_inset, rect.bottom() - k_caption_height + 1,
+                                    rect.width() - 2 * k_text_inset, k_caption_height),
+                              Qt::AlignVCenter | Qt::AlignLeft, item.separator_text);
+            painter->restore();
+            return;
+        }
         if (item.separator)
         {
             // Menu.separatorColor, one pixel stripe in the middle of the row.
@@ -98,7 +148,21 @@ public:
         }
         // QRect::right() is one pixel short of the row width that sizeHint() measured.
         int right = rect.x() + rect.width() - k_text_inset - (item.children ? 16 : 0);
-        if (!item.shortcut.isEmpty())
+        const bool selected = (option.state & QStyle::State_Selected) && item.enabled;
+        if (selected && !item.inline_actions.empty())
+        {
+            // The reference shows the inline actions only on the hovered / selected row, replacing the shortcut.
+            for (int i = 0; i < static_cast<int>(item.inline_actions.size()); ++i)
+            {
+                const QRect button = inline_rect(rect, item, i);
+                // A fixed 16 px icon centred with integer maths, like the reference's inline action buttons.
+                const QRect icon_rect(button.left() + (button.width() - 16) / 2, button.top() + (button.height() - 16) / 2,
+                                      16, 16);
+                item.inline_actions[i].icon.paint(painter, icon_rect);
+            }
+            right = inline_rect(rect, item, 0).left() - k_icon_gap;
+        }
+        else if (!item.shortcut.isEmpty())
         {
             // The reference PopupListElementRenderer shortcut label: right aligned, grey.
             painter->setFont(option.font);
@@ -140,6 +204,11 @@ public:
         const list_popup_item_t& item = m_items[index.data(k_index_role).toInt()];
         if (item.separator)
         {
+            if (!item.separator_text.isEmpty())
+            {
+                const int caption = k_text_inset * 2 + option.fontMetrics.horizontalAdvance(item.separator_text);
+                return QSize(caption, (index.row() > 0 ? k_separator_height : 0) + k_caption_height);
+            }
             return QSize(0, k_separator_height);
         }
         // Fractional advances are rounded up, otherwise elidedText() in paint() cuts the widest row.
@@ -205,6 +274,26 @@ c_list_popup::c_list_popup(const QString& title, std::vector<list_popup_item_t> 
     list_row->addWidget(m_list);
     layout->addLayout(list_row);
 
+    populate();
+    // The reference popup preselects the first enabled row; hover moves the selection.
+    connect(m_list, &QListWidget::itemEntered, this,
+            [this](QListWidgetItem* row)
+            {
+                if (row->flags() & Qt::ItemIsEnabled)
+                {
+                    m_list->setCurrentItem(row);
+                    if (m_child && m_items[row->data(k_index_role).toInt()].children == nullptr)
+                    {
+                        m_child->close();
+                    }
+                }
+            });
+    fit_list();
+}
+
+void c_list_popup::populate()
+{
+    m_list->clear();
     for (int i = 0; i < static_cast<int>(m_items.size()); ++i)
     {
         const list_popup_item_t& item = m_items[i];
@@ -220,21 +309,66 @@ c_list_popup::c_list_popup(const QString& title, std::vector<list_popup_item_t> 
             m_list->setCurrentItem(row);
         }
     }
-    // The reference popup preselects the first enabled row; hover moves the selection.
-    connect(m_list, &QListWidget::itemEntered, this,
-            [this](QListWidgetItem* row)
-            {
-                if (row->flags() & Qt::ItemIsEnabled)
-                {
-                    m_list->setCurrentItem(row);
-                    if (m_child && m_items[row->data(k_index_role).toInt()].children == nullptr)
-                    {
-                        m_child->close();
-                    }
-                }
-            });
-    connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem* row) { activate(row); });
-    fit_list();
+}
+
+void c_list_popup::set_items(std::vector<list_popup_item_t> items)
+{
+    const int current = m_list->currentRow();
+    if (m_child)
+    {
+        m_child->close();
+    }
+    m_items = std::move(items);
+    populate();
+    if (current >= 0 && current < m_list->count() && (m_list->item(current)->flags() & Qt::ItemIsEnabled))
+    {
+        m_list->setCurrentRow(current);
+    }
+    set_filter(m_filter);
+    if (isVisible())
+    {
+        // Keep the top edge in place for popups below their anchor.
+        const QPoint top_left = pos();
+        adjustSize();
+        move(top_left);
+    }
+}
+
+int c_list_popup::inline_action_at(QListWidgetItem* row, const QPoint& pos) const
+{
+    if (!row)
+    {
+        return -1;
+    }
+    const list_popup_item_t& item = m_items[row->data(k_index_role).toInt()];
+    const QRect rect = m_list->visualItemRect(row);
+    for (int i = 0; i < static_cast<int>(item.inline_actions.size()); ++i)
+    {
+        if (inline_rect(rect, item, i).contains(pos))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void c_list_popup::close_chain_and_run(std::function<void()> action)
+{
+    // Close the whole chain (submenus close their parents), then run the action.
+    QPointer<c_list_popup> top = this;
+    while (top->m_parent_popup)
+    {
+        top = top->m_parent_popup;
+    }
+    close();
+    if (top && top != this)
+    {
+        top->close();
+    }
+    if (action)
+    {
+        action();
+    }
 }
 
 void c_list_popup::show_above(QWidget* anchor)
@@ -285,6 +419,43 @@ bool c_list_popup::eventFilter(QObject* watched, QEvent* event)
     if (watched == m_list && event->type() == QEvent::KeyPress)
     {
         return handle_key(static_cast<QKeyEvent*>(event));
+    }
+    if (watched == m_list->viewport() && event->type() == QEvent::MouseButtonRelease)
+    {
+        const QPoint pos = static_cast<QMouseEvent*>(event)->position().toPoint();
+        QListWidgetItem* row = m_list->itemAt(pos);
+        if (!row || !(row->flags() & Qt::ItemIsEnabled))
+        {
+            return true;
+        }
+        const list_popup_item_t& item = m_items[row->data(k_index_role).toInt()];
+        if (const int button = inline_action_at(row, pos); button >= 0)
+        {
+            close_chain_and_run(item.inline_actions[button].on_triggered);
+            return true;
+        }
+        if (item.perform_group && pos.x() >= chevron_left(m_list->visualItemRect(row)) - k_text_inset)
+        {
+            open_submenu(row);
+            return true;
+        }
+        activate(row);
+        return true;
+    }
+    if (watched == m_list->viewport() && event->type() == QEvent::ToolTip)
+    {
+        const QPoint pos = static_cast<QHelpEvent*>(event)->pos();
+        QListWidgetItem* row = m_list->itemAt(pos);
+        if (const int button = inline_action_at(row, pos); button >= 0)
+        {
+            QToolTip::showText(static_cast<QHelpEvent*>(event)->globalPos(),
+                               m_items[row->data(k_index_role).toInt()].inline_actions[button].tooltip, m_list);
+        }
+        else
+        {
+            QToolTip::hideText();
+        }
+        return true;
     }
     return QWidget::eventFilter(watched, event);
 }
@@ -417,27 +588,22 @@ void c_list_popup::activate(QListWidgetItem* row)
         return;
     }
     const list_popup_item_t& item = m_items[row->data(k_index_role).toInt()];
-    if (item.children)
+    if (item.children && !item.perform_group)
     {
         open_submenu(row);
         return;
     }
-    std::function<void()> action = item.on_triggered;
-    // Close the whole chain (submenus close their parents), then run the action.
-    QPointer<c_list_popup> top = this;
-    while (top->m_parent_popup)
+    if (item.keep_open)
     {
-        top = top->m_parent_popup;
+        // The callback may replace the rows (set_items), so it is copied first.
+        std::function<void()> action = item.on_triggered;
+        if (action)
+        {
+            action();
+        }
+        return;
     }
-    close();
-    if (top && top != this)
-    {
-        top->close();
-    }
-    if (action)
-    {
-        action();
-    }
+    close_chain_and_run(item.on_triggered);
 }
 
 void c_list_popup::open_submenu(QListWidgetItem* row)

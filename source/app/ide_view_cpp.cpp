@@ -8,7 +8,9 @@
 #include "cmake/cmake_service.h"
 #include "core/icon_painter.h"
 #include "dialogs/new_cpp_dialogs.h"
+#include "dotnet/dotnet_integration.h"
 #include "editor/code_editor.h"
+#include "editor/cpp_editor_tools.h"
 #include "editor/editor_area.h"
 #include "lsp/code_insight.h"
 #include "vcs/commit_view.h"
@@ -210,6 +212,37 @@ bool c_ide_view::handle_cpp_action(const QString& id, c_code_editor* editor)
             }
         }
     }
+    else if (id == QLatin1String("code.surround_with"))
+    {
+        cpp_surround_with(editor, this);
+    }
+    else if (id == QLatin1String("code.unwrap"))
+    {
+        if (!cpp_unwrap_remove(editor, this))
+        {
+            notify(tr("Nothing to unwrap here"));
+        }
+    }
+    else if (id == QLatin1String("refactor.introduce_constant") || id == QLatin1String("refactor.introduce_typedef") ||
+             id == QLatin1String("refactor.introduce_define"))
+    {
+        const e_cpp_introduce kind = id.endsWith(QLatin1String("constant"))  ? e_cpp_introduce::constant
+                                     : id.endsWith(QLatin1String("typedef")) ? e_cpp_introduce::type_alias
+                                                                             : e_cpp_introduce::define;
+        QString error;
+        if (!cpp_introduce(editor, kind, this, error))
+        {
+            notify(error, true);
+        }
+    }
+    else if (id == QLatin1String("code.surround_live_template"))
+    {
+        cpp_surround_with_live_template(editor, this);
+    }
+    else if (id == QLatin1String("code.insert_live_template"))
+    {
+        cpp_insert_live_template(editor, this);
+    }
     else if (id == QLatin1String("code.document"))
     {
         cpp_document(editor);
@@ -327,7 +360,17 @@ void c_ide_view::update_target_banner(c_code_editor* editor)
     {
         return;
     }
+    if (update_java_banner(editor))
+    {
+        return;
+    }
     const QString path = editor->file_path();
+    // C# files without a language server get the setup notification instead (dotnet/dotnet_integration.h).
+    if (const QString csharp = m_dotnet ? m_dotnet->banner_for(path) : QString(); !csharp.isEmpty())
+    {
+        editor->set_banner(csharp, c_dotnet_integration::banner_action());
+        return;
+    }
     if (!cpp_is_source(path) || !m_cmake || !m_cmake->is_cmake_project())
     {
         editor->set_banner(QString());
@@ -354,6 +397,10 @@ void c_ide_view::update_target_banner(c_code_editor* editor)
 
 void c_ide_view::fix_target_membership(c_code_editor* editor)
 {
+    if (java_banner_action(editor))
+    {
+        return;
+    }
     const std::vector<cmake_declared_target_t> targets =
         cmake_declared_targets(m_cmake ? m_cmake->source_directory() : m_root);
     QMenu* menu = new QMenu(this);

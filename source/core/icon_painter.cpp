@@ -4,6 +4,8 @@
  */
 #include "core/icon_painter.h"
 
+#include <QtMath>
+#include <cmath>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
@@ -366,12 +368,14 @@ bool c_icon_painter::draw_svg(QPainter& painter, const QRectF& rect, const QStri
         return true;
     }
 
-    // Snap the icon's top-left corner to a device pixel and draw it 1:1 in device space.
+    // Snap the icon's top-left corner to a device pixel and draw it 1:1 in device space. Like the reference's integer
+    // centring ((size - icon) / 2), a half-pixel offset is floored rather than rounded up, so an icon centred in an
+    // odd-sized box sits up/left by the remainder instead of drifting down/right.
     const QPointF origin = device.map(target.topLeft());
     painter.save();
     painter.resetTransform();
     painter.setWorldTransform(painter.deviceTransform().inverted());
-    painter.drawImage(QPointF(qRound(origin.x()), qRound(origin.y())), image);
+    painter.drawImage(QPointF(qFloor(origin.x() + 0.01), qFloor(origin.y() + 0.01)), image);
     painter.restore();
     return true;
 }
@@ -561,7 +565,8 @@ void c_icon_painter::draw(QPainter& painter, const QRectF& rect, e_icon icon, co
 
     // Work in a normalised 16x16 coordinate system centred in rect.
     const qreal side = qMin(rect.width(), rect.height());
-    painter.translate(rect.center().x() - side / 2.0, rect.center().y() - side / 2.0);
+    painter.translate(std::floor(rect.center().x() - side / 2.0 + 0.01),
+                      std::floor(rect.center().y() - side / 2.0 + 0.01));
     painter.scale(side / 16.0, side / 16.0);
 
     const QPen pen(color, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);

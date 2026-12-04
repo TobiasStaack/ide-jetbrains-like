@@ -20,6 +20,16 @@ namespace ts_ide
 {
 
 /**
+ * @brief Small icon button painted at the right end of the selected row (the reference ActionUtil.INLINE_ACTIONS).
+ */
+struct list_popup_inline_t
+{
+    QIcon icon;                         ///< 16 px icon.
+    QString tooltip;                    ///< Tooltip text.
+    std::function<void()> on_triggered; ///< Called after the popup chain closed.
+};
+
+/**
  * @brief One row of a c_list_popup.
  */
 struct list_popup_item_t
@@ -33,6 +43,11 @@ struct list_popup_item_t
     bool checked = false;                                     ///< True paints a check mark in the icon column.
     std::function<void()> on_triggered;                       ///< Called after the popup chain closed.
     std::function<std::vector<list_popup_item_t>()> children; ///< Non-null makes the row a submenu.
+    QString separator_text;     ///< Caption of a separator row (the reference Separator.create(text)).
+    bool perform_group = false; ///< A row with children that runs on_triggered on click (the
+                                ///< reference setPerformGroup); the chevron or Right opens it.
+    bool keep_open = false;     ///< Clicking runs on_triggered without closing the popup.
+    std::vector<list_popup_inline_t> inline_actions; ///< Buttons shown on the right of the selected row.
 
     /**
      * @brief Creates a separator row.
@@ -43,6 +58,18 @@ struct list_popup_item_t
         list_popup_item_t item;
         item.separator = true;
         item.enabled = false;
+        return item;
+    }
+
+    /**
+     * @brief Creates a separator row with a caption (the reference new UI group header).
+     * @param text Caption.
+     * @return Separator item.
+     */
+    static list_popup_item_t make_separator(const QString& text)
+    {
+        list_popup_item_t item = make_separator();
+        item.separator_text = text;
         return item;
     }
 };
@@ -81,6 +108,12 @@ public:
      * @param width Minimum width in pixels.
      */
     void set_min_width(int width);
+
+    /**
+     * @brief Replaces all rows, keeping the popup open (the reference refilter after a keep-open toggle).
+     * @param items New rows.
+     */
+    void set_items(std::vector<list_popup_item_t> items);
 
 protected:
     /**
@@ -143,6 +176,25 @@ private:
      * @param item Row with children.
      */
     void open_submenu(QListWidgetItem* item);
+
+    /**
+     * @brief Fills the list widget from m_items.
+     */
+    void populate();
+
+    /**
+     * @brief Returns the inline button under a viewport position.
+     * @param row Row.
+     * @param pos Viewport position.
+     * @return Index into the row's inline actions, or -1.
+     */
+    int inline_action_at(QListWidgetItem* row, const QPoint& pos) const;
+
+    /**
+     * @brief Closes the whole popup chain and runs an action.
+     * @param action Action (may be empty).
+     */
+    void close_chain_and_run(std::function<void()> action);
 
     /** @brief Resizes the list to its visible rows, keeping the bottom edge for popups above the anchor. */
     void fit_list();

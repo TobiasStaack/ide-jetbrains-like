@@ -376,6 +376,11 @@ void c_project_view::set_root(const QString& root)
     {
         return;
     }
+    if (m_view_builder)
+    {
+        m_view_builder(this);
+        return;
+    }
     {
         QFile file(QDir(m_root).filePath(QStringLiteral(".tside/directories.json")));
         if (file.open(QIODevice::ReadOnly))
@@ -418,6 +423,37 @@ void c_project_view::set_root(const QString& root)
 
 void c_project_view::refresh()
 {
+    if (m_view_builder)
+    {
+        // Alternative panes are rebuilt as a whole; expanded nodes are matched by their text path.
+        QStringList expanded;
+        const auto key = [](QTreeWidgetItem* item)
+        {
+            QString k;
+            for (; item; item = item->parent())
+            {
+                k.prepend(item->text(0) + QLatin1Char('/'));
+            }
+            return k;
+        };
+        for (QTreeWidgetItemIterator it(this); *it; ++it)
+        {
+            if ((*it)->isExpanded())
+            {
+                expanded << key(*it);
+            }
+        }
+        clear();
+        m_view_builder(this);
+        for (QTreeWidgetItemIterator it(this); *it; ++it)
+        {
+            if (expanded.contains(key(*it)))
+            {
+                (*it)->setExpanded(true);
+            }
+        }
+        return;
+    }
     // Remember expanded directories, then rebuild the affected subtrees.
     QStringList expanded;
     for (QTreeWidgetItemIterator it(this); *it; ++it)
@@ -1239,6 +1275,36 @@ void c_project_view::transfer(const QStringList& sources, const QString& folder,
     {
         QMessageBox::warning(this, title, tr("Cannot %1 %2").arg(title.toLower(), failed.join(QStringLiteral(", "))));
     }
+}
+
+void c_project_view::set_view_builder(std::function<void(c_project_view*)> builder)
+{
+    m_view_builder = std::move(builder);
+    set_root(m_root);
+}
+
+QTreeWidgetItem* c_project_view::add_node(QTreeWidgetItem* parent, const QString& text, const QIcon& icon,
+                                          const QString& path, const QString& hint)
+{
+    auto* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem();
+    if (!parent)
+    {
+        addTopLevelItem(item);
+    }
+    item->setText(0, text);
+    item->setIcon(0, icon);
+    item->setData(0, k_path_role, path);
+    item->setData(0, k_dir_role, false);
+    item->setData(0, k_loaded_role, true);
+    if (!hint.isEmpty())
+    {
+        item->setData(0, k_hint_role, hint);
+    }
+    if (!path.isEmpty())
+    {
+        apply_vcs_color(item);
+    }
+    return item;
 }
 
 void c_project_view::populate(QTreeWidgetItem* item)

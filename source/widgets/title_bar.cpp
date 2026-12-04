@@ -170,7 +170,7 @@ protected:
     void paintEvent(QPaintEvent* /*event*/) override
     {
         QPainter painter(this);
-        c_icon_painter::draw_svg(painter, QRectF((width() - 16) / 2.0, (height() - 16) / 2.0, 16, 16),
+        c_icon_painter::draw_svg(painter, QRectF((width() - 16) / 2, (height() - 16) / 2, 16, 16),
                                  QStringLiteral("app_logo"));
     }
 
@@ -288,9 +288,9 @@ protected:
         {
             name += QStringLiteral("_hover");
         }
-        const qreal side = m_kde ? 20.0 : 24.0;
+        const int side = m_kde ? 20 : 24;
         QPainter painter(this);
-        c_icon_painter::draw_svg(painter, QRectF((width() - side) / 2.0, (height() - side) / 2.0, side, side), name);
+        c_icon_painter::draw_svg(painter, QRectF((width() - side) / 2, (height() - side) / 2, side, side), name);
     }
 
     /**
@@ -369,23 +369,36 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
 
     layout->addStretch(1);
 
-    // Run widget. Order and metrics follow the reference's main toolbar: Build Project, the configuration selector
-    // (margins 10 / 6, chevron), Run, Debug, Stop (only while running) and More; 30x30 buttons with a 2 px
+    // CMake profile switcher. The reference places its ExecutionTargetsToolbarGroup (the profile combo box) in the main
+    // toolbar right before the run widget; it is only visible while a CMake configuration is selected and shows the
+    // selected profile name without an icon (a warning icon only for a broken profile).
+    m_profile = new c_flat_button(e_icon::none, QString(), e_button_style::ghost, this);
+    m_profile->set_chevron(true);
+    m_profile->set_icon_gap(6);
+    m_profile->set_padding(10);
+    m_profile->set_text_color(&palette_t::run_widget_fg);
+    m_profile->setFixedHeight(c_run_widget_button_size);
+    m_profile->hide();
+    layout->addWidget(m_profile, 0, Qt::AlignVCenter);
+    connect(m_profile, &QAbstractButton::clicked, this, [this]() { emit profile_menu_requested(below(m_profile)); });
+
+    // Run widget. Order and metrics follow the reference's RunToolbarMainActionGroup: the configuration selector
+    // (margins 10 / 6, chevron), Build (the reference CidrRunToolbarBuildTargetAction, inserted before the resume
+    // group and only visible while enabled), Run, Debug, Stop (only while running) and More; 30x30 buttons with a 2 px
     // directional gap on each side, toolbar insets 12 left and 16 right (RedesignedRunWidget.kt).
     m_run_widgets = new QWidget(this);
     auto* run_layout = new QHBoxLayout(m_run_widgets);
     run_layout->setContentsMargins(0, 0, 0, 0);
     run_layout->setSpacing(4);
-    auto* build = new c_flat_button(e_icon::hammer, {}, e_button_style::ghost, m_run_widgets);
-    build->setFixedSize(c_run_widget_button_size, c_run_widget_button_size);
-    build->setToolTip(tr("Build Project (Ctrl+F9)"));
+    m_build = new c_flat_button(e_icon::hammer, {}, e_button_style::ghost, m_run_widgets);
+    m_build->setFixedSize(c_run_widget_button_size, c_run_widget_button_size);
+    m_build->set_icon_color(&palette_t::run_widget_icon);
     m_run_config = new c_flat_button(e_icon::none, tr("Current File"), e_button_style::ghost, m_run_widgets);
     m_run_config->set_chevron(true);
     m_run_config->set_icon_gap(6);
     m_run_config->set_padding(10);
     m_run_config->set_text_color(&palette_t::run_widget_fg);
     m_run_config->setFixedHeight(c_run_widget_button_size);
-    m_run_config->setToolTip(tr("Run / Debug Configurations"));
     auto make_button = [this](e_icon icon)
     {
         auto* button = new c_run_widget_button(icon, {}, e_button_style::ghost, m_run_widgets);
@@ -403,9 +416,8 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
     auto* more = make_button(e_icon::dots_v);
     more->set_icon_color(&palette_t::run_widget_icon);
     more->setToolTip(tr("More Actions"));
-    run_layout->addWidget(build);
-    run_layout->addSpacing(8);
     run_layout->addWidget(m_run_config);
+    run_layout->addWidget(m_build);
     run_layout->addWidget(m_run);
     run_layout->addWidget(m_debug);
     run_layout->addWidget(m_stop);
@@ -429,7 +441,7 @@ c_title_bar::c_title_bar(QWidget* parent) : QWidget(parent)
             });
     connect(m_debug, &QAbstractButton::clicked, this, &c_title_bar::debug_requested);
     connect(m_stop, &QAbstractButton::clicked, this, &c_title_bar::stop_requested);
-    connect(build, &QAbstractButton::clicked, this, &c_title_bar::build_requested);
+    connect(m_build, &QAbstractButton::clicked, this, &c_title_bar::build_requested);
     connect(more, &QAbstractButton::clicked, this, [this, more]() { emit more_requested(below(more)); });
     set_run_configuration(tr("Current File"));
 
@@ -482,6 +494,7 @@ void c_title_bar::set_project(const QString& project_name)
     m_home->setVisible(!project && !m_menu_bar->isVisible());
     m_project_widgets->setVisible(project && !m_menu_bar->isVisible());
     m_run_widgets->setVisible(project);
+    m_profile->setVisible(project && !m_profile->text().isEmpty());
     m_project->setText(project_name);
     m_project->updateGeometry();
     static_cast<c_project_badge*>(m_badge)->set_name(project_name);
@@ -504,11 +517,33 @@ void c_title_bar::set_run_configuration(const QString& name)
 {
     m_run_config->setText(name);
     m_run_config->updateGeometry();
+    // Without a configuration the reference turns the selector into an "Add Configuration" button without chevron.
+    const bool add = name == tr("Add Configuration");
+    m_run_config->set_chevron(!add);
+    m_run_config->setToolTip(add ? tr("Open 'Edit Run/Debug configurations' dialog") : QString());
     // Tooltips name the selected configuration like the reference's executor actions.
-    const QString target = name == tr("Current File") ? tr("Current File") : QStringLiteral("'%1'").arg(name);
+    const bool current_file = name == tr("Current File") || add;
+    const QString target = current_file ? tr("Current File") : QStringLiteral("'%1'").arg(name);
     m_run->setToolTip(m_running ? tr("Rerun %1 (Ctrl+F5)").arg(target) : tr("Run %1 (Shift+F10)").arg(target));
     m_debug->setToolTip(tr("Debug %1 (Shift+F9)").arg(target));
     m_stop->setToolTip(tr("Stop %1 (Ctrl+F2)").arg(target));
+    m_build->setToolTip(current_file ? tr("Build (Ctrl+F9)") : tr("Build %1 (Ctrl+F9)").arg(target));
+}
+
+void c_title_bar::set_profile(const QString& profile, bool warning)
+{
+    // The reference trims the profile name in the middle to 20 characters.
+    const QString text = profile.size() > 20 ? profile.left(9) + QStringLiteral("…") + profile.right(10) : profile;
+    m_profile->setText(text);
+    m_profile->setToolTip(text != profile ? profile : QString());
+    m_profile->set_svg(warning ? QStringLiteral("warning") : QString());
+    m_profile->updateGeometry();
+    m_profile->setVisible(!profile.isEmpty() && !m_project_name.isEmpty());
+}
+
+void c_title_bar::set_build_visible(bool visible)
+{
+    m_build->setVisible(visible);
 }
 
 void c_title_bar::set_run_configuration_icon(const QString& icon_name)

@@ -3,9 +3,13 @@
  * @brief Implementation of c_code_editor.
  */
 #include "editor/code_editor.h"
+#include "analysis/cpp_tests.h"
+#include "app/java_actions.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "core/user_prefs.h"
+#include "dotnet/dotnet_solution.h"
+#include "editor/editor_hooks.h"
 #include "editor/editor_options.h"
 #include "editor/folding_model.h"
 #include "editor/syntax_highlighter.h"
@@ -40,6 +44,8 @@
 #include <QTextLayout>
 #include <QTextStream>
 #include <array>
+
+#include "web/web_tooling.h"
 
 namespace ts_ide
 {
@@ -83,6 +89,13 @@ protected:
             const QPoint pos = event->position().toPoint();
             if (pos.x() >= fold_area_x() && c_folding_model::for_editor(m_editor)->toggle_at(
                                                 m_editor->cursorForPosition(QPoint(0, pos.y())).blockNumber()))
+            {
+                return;
+            }
+            // The line number area holds the breakpoints.
+            if (pos.x() < width() - 36 && editor_hooks_t::gutter_line_clicked &&
+                editor_hooks_t::gutter_line_clicked(m_editor,
+                                                    m_editor->cursorForPosition(QPoint(0, pos.y())).blockNumber()))
             {
                 return;
             }
@@ -1113,11 +1126,22 @@ void c_code_editor::paint_gutter(QPaintEvent* event)
                                          QRectF(m_gutter->width() - 34, top + (bottom - top - size) / 2.0, size, size),
                                          QStringLiteral("run"));
             }
-            if (m_line_numbers)
+            const bool marker = editor_hooks_t::paint_gutter_line &&
+                                editor_hooks_t::paint_gutter_line(
+                                    this, painter, QRect(0, top, m_gutter->width() - 36, bottom - top), number);
+            if (m_line_numbers && !marker)
             {
                 painter.setPen(number == current ? pal.line_number_cur : pal.line_number);
                 painter.drawText(QRect(0, top, number_right(fontMetrics(), blockCount()), bottom - top),
                                  Qt::AlignRight | Qt::AlignVCenter, QString::number(number + 1));
+            }
+            if (const auto mark = m_coverage.constFind(number); mark != m_coverage.constEnd())
+            {
+                // The editor scheme LINE_NONE / PARTIAL / FULL_COVERAGE colours of the active theme.
+                const QColor colors[] = { pal.coverage_none, pal.coverage_partial, pal.coverage_full };
+                const int state = std::clamp(*mark, 0, 2);
+                const int x = static_cast<c_gutter_widget*>(m_gutter)->fold_area_x() - 8;
+                painter.fillRect(QRect(x, top, 6, bottom - top), colors[state]);
             }
             c_folding_model::for_editor(this)->paint_gutter_row(
                 painter, static_cast<c_gutter_widget*>(m_gutter)->fold_area_x(), top, bottom - top, number);
@@ -1129,6 +1153,12 @@ void c_code_editor::paint_gutter(QPaintEvent* event)
     }
 }
 
+void c_code_editor::set_coverage(const QHash<int, int>& lines)
+{
+    m_coverage = lines;
+    m_gutter->update();
+}
+
 bool c_code_editor::is_entry_point(int block_number) const
 {
     static const QRegularExpression c_main(QStringLiteral(R"(^\s*(?:int|auto|void)\s+main\s*\()"));
@@ -1138,15 +1168,21 @@ bool c_code_editor::is_entry_point(int block_number) const
     static const QRegularExpression rust_main(QStringLiteral(R"(^\s*(?:pub\s+)?(?:async\s+)?fn\s+main\s*\()"));
     static const QRegularExpression kotlin_main(QStringLiteral(R"(^fun\s+main\s*\()"));
 
+    // package.json scripts and Jest / Vitest tests carry run markers like in the reference.
+    if (web_tooling::marker_at(m_path, document(), block_number).kind != e_web_marker::none)
+    {
+        return true;
+    }
     const QString text = document()->findBlockByNumber(block_number).text();
     switch (c_syntax_highlighter::detect_language(m_path))
     {
     case e_language::cpp:
-        return c_main.match(text).hasMatch();
+        return c_main.match(text).hasMatch() || cpp_test_at(document(), block_number);
     case e_language::java:
-        return java_main.match(text).hasMatch() || kotlin_main.match(text).hasMatch();
+        return java_main.match(text).hasMatch() || kotlin_main.match(text).hasMatch() ||
+               (m_path.endsWith(QLatin1String(".java")) && java_test_at(document(), block_number));
     case e_language::csharp:
-        return java_main.match(text).hasMatch();
+        return java_main.match(text).hasMatch() || dotnet_test_at(document(), block_number);
     case e_language::python:
         return python_main.match(text).hasMatch();
     case e_language::go:
@@ -1172,6 +1208,7 @@ void c_code_editor::gutter_clicked(int y)
         {
             if (is_entry_point(block.blockNumber()))
             {
+                m_run_marker_line = block.blockNumber();
                 emit run_marker_clicked(m_gutter->mapToGlobal(QPoint(m_gutter->width() - 34, bottom)));
             }
             return;
@@ -1425,6 +1462,10 @@ void c_code_editor::refresh_overlays()
         mark.format.setUnderlineColor(color);
         selections << mark;
     }
+    if (editor_hooks_t::extra_selections)
+    {
+        editor_hooks_t::extra_selections(this, selections);
+    }
     setExtraSelections(selections);
 }
 
@@ -1591,6 +1632,14 @@ void c_code_editor::paintEvent(QPaintEvent* event)
     {
         QPainter guides(viewport());
         c_folding_model::for_editor(this)->paint_viewport(guides, event->rect());
+        if (editor_hooks_t::paint_viewport)
+        {
+            editor_hooks_t::paint_viewport(this, guides, event->rect());
+        }
+        if (editor_hooks_t::paint_inline_hints)
+        {
+            editor_hooks_t::paint_inline_hints(this, guides, event->rect());
+        }
     }
     if (m_drop_position < 0)
     {

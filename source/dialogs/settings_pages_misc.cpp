@@ -7,6 +7,7 @@
  */
 #include "dialogs/settings_pages_misc.h"
 
+#include "deployment/deployment_views.h"
 #include "dialogs/settings_dialog.h"
 #include "dialogs/settings_spec.h"
 
@@ -69,6 +70,35 @@ QString detected(const QString& exe)
 {
     const QString path = QStandardPaths::findExecutable(exe);
     return path.isEmpty() ? QString() : QDir::toNativeSeparators(path);
+}
+
+/**
+ * @brief The "<Tool> package:" combo of the code quality tool pages with the detected package folder.
+ *
+ * Without an installed package the combo stays empty and shows the reference error below it.
+ * @param package npm package ("eslint").
+ * @param label   Label ("ESLint package:").
+ * @return Row.
+ */
+row_t node_package(const QString& package, const QString& label)
+{
+    QString folder;
+    const QString exe = QStandardPaths::findExecutable(package);
+    if (!exe.isEmpty())
+    {
+        QDir dir = QFileInfo(QFileInfo(exe).canonicalFilePath()).absoluteDir();
+        do
+        {
+            if (dir.dirName() == package && dir.exists(QStringLiteral("package.json")))
+            {
+                folder = QDir::toNativeSeparators(dir.absolutePath());
+                break;
+            }
+        } while (dir.cdUp());
+    }
+    // JavaScriptBundle "javascript.linter.error.no.path.to.package".
+    return combo(QStringLiteral("package"), label, folder.isEmpty() ? QStringList() : QStringList { folder }, folder, 1,
+                 folder.isEmpty() ? QObject::tr("Specify a path to the '%1' package").arg(package) : QString());
 }
 
 } // namespace
@@ -356,10 +386,8 @@ void after_build_tools(c_settings_dialog* d)
                       false);
     }
     // 233 / 234
-    register_page(d, k_bed + T("Deployment"), QStringLiteral("ide/deployment"),
-                  { master({ QStringLiteral("add"), QStringLiteral("remove"), QStringLiteral("checkmark") },
-                           T("Not configured"), T("Add a web server to configure")) },
-                  true, { QStringLiteral("SFTP") });
+    // The Deployment page is functional: servers are used by Tools › Deployment and the Remote Host tool window.
+    register_deployment_page(d, k_bed + T("Deployment"));
     {
         row_t files = check(QStringLiteral("perm_files"), T("Override default permissions on files:"), false);
         files.inline_key = QStringLiteral("perm_files_value");
@@ -597,11 +625,26 @@ void languages(c_settings_dialog* d)
         d, cq + QStringLiteral("|") + T("ESLint"), QStringLiteral("ide/eslint"),
         { radios(QStringLiteral("mode"), QString(),
                  { T("Disable ESLint"), T("Automatic ESLint configuration"), T("Manual ESLint configuration") }, 0),
-          disabled(field(QStringLiteral("files"), T("Run for files:"), QString(),
-                         QStringLiteral("**/*.{js,ts,jsx,tsx,cjs,cts,mjs,mts,html,vue}"), 0,
-                         T("Use a glob pattern, for example, **/*.{js,ts}"))),
-          check_with(QStringLiteral("fix_on_save"), T("Run eslint --fix on save"), false,
-                     a(T("All actions on save...")), 0, true) },
+          shown_when(node_package(QStringLiteral("eslint"), T("ESLint package:")), QStringLiteral("mode"), { 2 }),
+          shown_when(field(QStringLiteral("working_dirs"), T("Working directories:"), QString(),
+                           T("Detect by the nearest .eslintrc or .eslintignore"), 1,
+                           T("Paths or glob patterns, semicolon-separated. Keep empty for auto-detection.")),
+                     QStringLiteral("mode"), { 2 }),
+          shown_when(radios(QStringLiteral("config_mode"), T("Configuration File:"),
+                            { T("Automatic search"), T("Configuration file:") }, 0, 1),
+                     QStringLiteral("mode"), { 2 }),
+          shown_when(field(QStringLiteral("config"), QString(), QString(), QString(), 2), QStringLiteral("mode"), { 2 }),
+          shown_when(browse(QStringLiteral("rules_dir"), T("Additional rules directory:"), QString(), QString(), 1),
+                     QStringLiteral("mode"), { 2 }),
+          shown_when(field(QStringLiteral("extra_options"), T("Extra eslint options:"), QString(), QString(), 1),
+                     QStringLiteral("mode"), { 2 }),
+          enabled_when(field(QStringLiteral("files"), T("Run for files:"), QString(),
+                             QStringLiteral("**/*.{js,ts,jsx,tsx,cjs,cts,mjs,mts,html,vue}"), 0,
+                             T("Use a glob pattern, for example, **/*.{js,ts}")),
+                       QStringLiteral("mode"), { 1, 2 }),
+          enabled_when(check_with(QStringLiteral("fix_on_save"), T("Run eslint --fix on save"), false,
+                                  a(T("All actions on save...")), 0, false),
+                       QStringLiteral("mode"), { 1, 2 }) },
         true);
     register_page(d, cq + QStringLiteral("|") + T("JSHint"), QStringLiteral("ide/jshint"),
                   { check(QStringLiteral("enable"), T("Enable"), false),
@@ -646,12 +689,19 @@ void languages(c_settings_dialog* d)
         { radios(QStringLiteral("mode"), QString(),
                  { T("Disable Prettier"), T("Automatic Prettier configuration"), T("Manual Prettier configuration") },
                  0),
-          disabled(field(QStringLiteral("files"), T("Run for files:"), QString(),
-                         QStringLiteral("**/*.{js,ts,jsx,tsx,cjs,cts,mjs,mts,json,vue,astro}"), 0,
-                         T("Use a glob pattern, for example, **/*.{js,ts}"))),
-          check(QStringLiteral("on_save"), T("Run on save"), false, 0, {}, true),
-          check(QStringLiteral("on_paste"), T("Run on paste"), true, 0, {}, true),
-          check(QStringLiteral("prefer"), T("Prefer Prettier configuration to IDE code style"), true, 0, {}, true) },
+          shown_when(node_package(QStringLiteral("prettier"), T("Prettier package:")), QStringLiteral("mode"), { 2 }),
+          shown_when(field(QStringLiteral("ignore_path"), T("Path to .prettierignore:"), QString(), QString(), 1),
+                     QStringLiteral("mode"), { 2 }),
+          enabled_when(field(QStringLiteral("files"), T("Run for files:"), QString(),
+                             QStringLiteral("**/*.{js,ts,jsx,tsx,cjs,cts,mjs,mts,json,vue,astro}"), 0,
+                             T("Use a glob pattern, for example, **/*.{js,ts}")),
+                       QStringLiteral("mode"), { 1, 2 }),
+          enabled_when(check(QStringLiteral("on_reformat"), T("Run on 'Reformat Code' action"), false),
+                       QStringLiteral("mode"), { 1, 2 }),
+          enabled_when(check(QStringLiteral("on_save"), T("Run on save"), false), QStringLiteral("mode"), { 1, 2 }),
+          enabled_when(check(QStringLiteral("on_paste"), T("Run on paste"), true), QStringLiteral("mode"), { 1, 2 }),
+          enabled_when(check(QStringLiteral("prefer"), T("Prefer Prettier configuration to IDE code style"), true),
+                       QStringLiteral("mode"), { 1, 2 }) },
         true);
     register_page(d, js + QStringLiteral("|") + T("Storybook"), QStringLiteral("ide/storybook"),
                   { button(T("Reset Dismissed Suggestions"), 0, true),
@@ -875,12 +925,17 @@ void languages(c_settings_dialog* d)
                   false);
     register_page(d, css + QStringLiteral("|") + T("Stylelint"), QStringLiteral("ide/stylelint"),
                   { check(QStringLiteral("enable"), T("Enable"), false),
-                    disabled(combo(QStringLiteral("package"), T("Stylelint package:"), {}, QString(), 1)),
-                    disabled(combo(QStringLiteral("config"), T("Configuration file:"), { T("Auto-detect") },
-                                   T("Auto-detect"), 1)),
-                    disabled(field(QStringLiteral("files"), T("Run for files:"), QString(), QString(), 1,
-                                   T("Use a glob pattern, for example, **/*.{css,html}"))),
-                    check(QStringLiteral("fix_on_save"), T("Run stylelint --fix on save"), false, 1, {}, true) },
+                    enabled_when(node_package(QStringLiteral("stylelint"), T("Stylelint package:")),
+                                 QStringLiteral("enable"), { 1 }),
+                    enabled_when(combo(QStringLiteral("config"), T("Configuration file:"), { T("Auto-detect") },
+                                       T("Auto-detect"), 1),
+                                 QStringLiteral("enable"), { 1 }),
+                    enabled_when(field(QStringLiteral("files"), T("Run for files:"), QString(),
+                                       QStringLiteral("**/*.{css,less,scss,sass,html,vue}"), 1,
+                                       T("Use a glob pattern, for example, **/*.{css,html}")),
+                                 QStringLiteral("enable"), { 1 }),
+                    enabled_when(check(QStringLiteral("fix_on_save"), T("Run stylelint --fix on save"), false, 1),
+                                 QStringLiteral("enable"), { 1 }) },
                   false);
     register_page(d, css + QStringLiteral("|") + T("Tailwind CSS"), QStringLiteral("ide/tailwind"),
                   { trailing(combo(QStringLiteral("server"), T("Language Server:"),

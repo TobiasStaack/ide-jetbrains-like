@@ -99,6 +99,7 @@ private:
     QLineEdit* m_cc = nullptr;          ///< C compiler.
     QLineEdit* m_cxx = nullptr;         ///< C++ compiler.
     QComboBox* m_debugger = nullptr;    ///< Debugger.
+    QLabel* m_debugger_hint = nullptr;  ///< "✓ Version: ..." of the debugger.
     QLabel* m_env_file = nullptr;       ///< "Environment: <file>" line.
 };
 
@@ -153,6 +154,8 @@ private:
     QCheckBox* m_reload = nullptr;       ///< Reload on edit.
     QListWidget* m_list = nullptr;       ///< Profiles.
     QWidget* m_form = nullptr;           ///< Form.
+    QLabel* m_list_empty = nullptr;      ///< "No profiles added." / "Add profile" over the empty list.
+    QLabel* m_form_empty = nullptr;      ///< "Add profile to configure" / "Select profile to configure".
     QCheckBox* m_enabled = nullptr;      ///< Enable profile.
     QLineEdit* m_name = nullptr;         ///< Name.
     QCheckBox* m_share = nullptr;        ///< Share.

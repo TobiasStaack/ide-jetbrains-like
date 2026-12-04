@@ -3,13 +3,20 @@
  * @brief Implementation of c_ide_style.
  */
 #include "core/ide_style.h"
+#include "core/check_icons.h"
 #include "core/icon_painter.h"
 #include "core/theme.h"
 
+#include <QAbstractButton>
+#include <QAbstractItemView>
+#include <QAbstractScrollArea>
+#include <QEvent>
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QStyleFactory>
+#include <QStyleOptionButton>
 #include <QStyleOptionMenuItem>
 
 namespace ts_ide
@@ -26,6 +33,169 @@ constexpr int k_text_x = 35;          ///< Text left edge (plus border = 36).
 constexpr int k_right_margin = 18;    ///< Space right of the shortcut / chevron.
 constexpr int k_shortcut_gap = 40;    ///< Minimum gap between text and shortcut.
 
+/**
+ * @brief Tells whether a check box / radio keeps its visible box at its left edge, like the reference UI DSL panels
+ *        (Settings), which remove the visual paddings (CheckBox.borderInsets) so that the box aligns with the column.
+ *        Elsewhere (form layouts, item views) the icon cell starts at the component edge, so the box sits at the inset.
+ * @param widget Widget.
+ * @return True for the box at the edge.
+ */
+bool box_at_edge(const QWidget* widget)
+{
+    if (!widget || !widget->window() || !widget->window()->inherits("ts_ide::c_settings_dialog"))
+    {
+        return false;
+    }
+    for (const QWidget* parent = widget->parentWidget(); parent; parent = parent->parentWidget())
+    {
+        if (qobject_cast<const QAbstractItemView*>(parent))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @brief Returns the check metrics for a check box or radio sub element / contents type.
+ * @param radio True for radio buttons.
+ * @return Metrics.
+ */
+check_metrics_t button_metrics(bool radio)
+{
+    return check_metrics(radio ? e_check_kind::radio : e_check_kind::check_box);
+}
+
+/**
+ * @brief Paints the part of a focused check box / radio icon that lies left of the button (the box sits at the edge
+ *        there, so the focus ring reaches into the parent's gutter, which the button itself cannot paint).
+ */
+class c_focus_ring_overlay : public QWidget
+{
+public:
+    /**
+     * @brief Creates the overlay.
+     * @param parent Widget the overlay paints on.
+     */
+    explicit c_focus_ring_overlay(QWidget* parent) : QWidget(parent)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setFocusPolicy(Qt::NoFocus);
+    }
+
+    QPointer<QAbstractButton> m_button; ///< Focused button.
+    QPoint m_cell_origin;               ///< Icon cell origin in overlay coordinates (the gutter starts the cell).
+    int m_cell_height = 0;              ///< Icon cell height.
+
+protected:
+    /** @brief Paints the focused icon; only the part left of the button lies inside the overlay. */
+    void paintEvent(QPaintEvent*) override
+    {
+        if (!m_button)
+        {
+            return;
+        }
+        QPainter painter(this);
+        const bool radio = !m_button->inherits("QCheckBox");
+        Qt::CheckState state = m_button->isChecked() ? Qt::Checked : Qt::Unchecked;
+        if (!radio && m_button->property("checkState").toInt() == Qt::PartiallyChecked)
+        {
+            state = Qt::PartiallyChecked;
+        }
+        const check_metrics_t metrics = check_metrics(radio ? e_check_kind::radio : e_check_kind::check_box);
+        paint_check_icon(painter, QRect(m_cell_origin, QSize(metrics.cell, m_cell_height)),
+                         radio ? e_check_kind::radio : e_check_kind::check_box, state, true, true);
+    }
+};
+
+/**
+ * @brief Keeps the focus ring overlay on the focused edge-aligned check box / radio.
+ */
+class c_focus_ring_tracker : public QObject
+{
+public:
+    /** @brief Returns the shared tracker. */
+    static c_focus_ring_tracker* instance()
+    {
+        static auto* tracker = new c_focus_ring_tracker();
+        return tracker;
+    }
+
+protected:
+    /**
+     * @brief Shows, moves or hides the overlay as the button gains focus, repaints (state, scrolling) or loses it.
+     * @param watched Button.
+     * @param event   Event.
+     * @return False (events pass on).
+     */
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        auto* button = static_cast<QAbstractButton*>(watched);
+        switch (event->type())
+        {
+        case QEvent::FocusIn:
+        case QEvent::Paint:
+            if (button->hasFocus() && button->isEnabled() && box_at_edge(button))
+            {
+                place(button);
+            }
+            break;
+        case QEvent::FocusOut:
+        case QEvent::Hide:
+        case QEvent::EnabledChange:
+            if (m_overlay && m_overlay->m_button == button)
+            {
+                m_overlay->hide();
+                m_overlay->m_button = nullptr;
+            }
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    /**
+     * @brief Positions the overlay over the gutter left of the button, inside the nearest scroll viewport.
+     * @param button Focused button.
+     */
+    void place(QAbstractButton* button)
+    {
+        QWidget* host = button->window();
+        for (QWidget* parent = button->parentWidget(); parent; parent = parent->parentWidget())
+        {
+            if (auto* area = qobject_cast<QAbstractScrollArea*>(parent))
+            {
+                host = area->viewport();
+                break;
+            }
+        }
+        if (!m_overlay || m_overlay->parentWidget() != host)
+        {
+            delete m_overlay;
+            m_overlay = new c_focus_ring_overlay(host);
+        }
+        const bool radio = !button->inherits("QCheckBox");
+        const check_metrics_t metrics = check_metrics(radio ? e_check_kind::radio : e_check_kind::check_box);
+        const QPoint origin = button->mapTo(host, QPoint(0, 0));
+        const QRect gutter(origin.x() - metrics.inset, origin.y(), metrics.inset, button->height());
+        if (m_overlay->geometry() != gutter || m_overlay->m_button != button)
+        {
+            m_overlay->setGeometry(gutter);
+        }
+        m_overlay->m_button = button;
+        m_overlay->m_cell_origin = QPoint(0, 0);
+        m_overlay->m_cell_height = button->height();
+        m_overlay->raise();
+        m_overlay->show();
+        m_overlay->update();
+    }
+
+    QPointer<c_focus_ring_overlay> m_overlay; ///< Overlay (one focus at a time).
+};
+
 } // namespace
 
 c_ide_style::c_ide_style() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
@@ -36,14 +206,67 @@ int c_ide_style::pixelMetric(PixelMetric metric, const QStyleOption* option, con
     {
     case PM_MenuHMargin:
         return 0;
+    case PM_ButtonShiftHorizontal:
+    case PM_ButtonShiftVertical:
+        // The reference never shifts a pressed button's icon or text; Fusion would move it by one pixel.
+        return 0;
     case PM_MenuVMargin:
         return 5; // Menu.borderInsets top / bottom 6 including the 1 px panel.
     case PM_MenuPanelWidth:
         return 1;
     case PM_SmallIconSize:
         return 16;
+    case PM_IndicatorWidth:
+    case PM_IndicatorHeight:
+        return check_metrics(e_check_kind::check_box).cell;
+    case PM_ExclusiveIndicatorWidth:
+    case PM_ExclusiveIndicatorHeight:
+        return check_metrics(e_check_kind::radio).cell;
+    case PM_CheckBoxLabelSpacing:
+        return check_metrics(e_check_kind::check_box).text_gap;
+    case PM_RadioButtonLabelSpacing:
+        return check_metrics(e_check_kind::radio).text_gap;
     default:
         return QProxyStyle::pixelMetric(metric, option, widget);
+    }
+}
+
+QRect c_ide_style::subElementRect(SubElement element, const QStyleOption* option, const QWidget* widget) const
+{
+    switch (element)
+    {
+    case SE_CheckBoxLayoutItem:
+    case SE_RadioButtonLayoutItem:
+    {
+        // The icon cell starts with transparent space (CheckBox.borderInsets left); layouts with a margin align the
+        // visible box, like the visual paddings of the reference. The 24 px cell counts as 22 px in vertical layouts.
+        const check_metrics_t metrics = button_metrics(element == SE_RadioButtonLayoutItem);
+        const int vertical = qMax(0, (metrics.cell - 22) / 2);
+        return option->rect.adjusted(box_at_edge(widget) ? 0 : metrics.inset, vertical, 0, -vertical);
+    }
+    case SE_CheckBoxIndicator:
+    case SE_RadioButtonIndicator:
+    {
+        // The icon cell at the left edge (shifted left by the inset when the box sits at the edge), centred vertically.
+        const check_metrics_t metrics = button_metrics(element == SE_RadioButtonIndicator);
+        const QRect& r = option->rect;
+        const int x = r.left() - (box_at_edge(widget) ? metrics.inset : 0);
+        return QStyle::visualRect(option->direction, r,
+                                  QRect(x, r.top() + (r.height() - metrics.cell) / 2, metrics.cell, metrics.cell));
+    }
+    case SE_CheckBoxContents:
+    case SE_RadioButtonContents:
+    {
+        // The text after the cell and CheckBox.textIconGap / RadioButton.iconTextGap.
+        const bool radio = element == SE_RadioButtonContents;
+        const check_metrics_t metrics = button_metrics(radio);
+        const QRect indicator = subElementRect(radio ? SE_RadioButtonIndicator : SE_CheckBoxIndicator, option, widget);
+        const QRect& r = option->rect;
+        const int x = QStyle::visualRect(option->direction, r, indicator).right() + 1 + metrics.text_gap;
+        return QStyle::visualRect(option->direction, r, QRect(x, r.top(), qMax(0, r.right() + 1 - x), r.height()));
+    }
+    default:
+        return QProxyStyle::subElementRect(element, option, widget);
     }
 }
 
@@ -54,6 +277,12 @@ void c_ide_style::polish(QWidget* widget)
     {
         widget->setAttribute(Qt::WA_TranslucentBackground);
         widget->setWindowFlags(widget->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    }
+    if (widget->inherits("QCheckBox") || widget->inherits("QRadioButton"))
+    {
+        // Edge-aligned buttons (Settings) need their focus ring painted into the gutter.
+        widget->removeEventFilter(c_focus_ring_tracker::instance());
+        widget->installEventFilter(c_focus_ring_tracker::instance());
     }
 }
 
@@ -76,12 +305,37 @@ void c_ide_style::drawPrimitive(PrimitiveElement element, const QStyleOption* op
         painter->restore();
         return;
     }
+    if (element == PE_IndicatorCheckBox || element == PE_IndicatorRadioButton ||
+        element == PE_IndicatorItemViewItemCheck)
+    {
+        // LafIconLookup "checkBox*" / "radio*" icons; item views paint them like the reference renderer check box,
+        // which never has the focus.
+        const Qt::CheckState state = (option->state & State_NoChange) ? Qt::PartiallyChecked
+                                     : (option->state & State_On)     ? Qt::Checked
+                                                                      : Qt::Unchecked;
+        const bool focused = element != PE_IndicatorItemViewItemCheck && (option->state & State_HasFocus);
+        paint_check_icon(*painter, option->rect,
+                         element == PE_IndicatorRadioButton ? e_check_kind::radio : e_check_kind::check_box, state,
+                         focused, option->state & State_Enabled);
+        return;
+    }
     QProxyStyle::drawPrimitive(element, option, painter, widget);
 }
 
 QSize c_ide_style::sizeFromContents(ContentsType type, const QStyleOption* option, const QSize& size,
                                     const QWidget* widget) const
 {
+    if (type == CT_CheckBox || type == CT_RadioButton)
+    {
+        // Icon cell, gap and text (no gap without text); the cell's leading inset is outside when the box is at the
+        // edge.
+        const check_metrics_t metrics = button_metrics(type == CT_RadioButton);
+        const auto* button = qstyleoption_cast<const QStyleOptionButton*>(option);
+        const bool has_text = button && (!button->text.isEmpty() || !button->icon.isNull());
+        const int width =
+            metrics.cell - (box_at_edge(widget) ? metrics.inset : 0) + (has_text ? metrics.text_gap + size.width() : 0);
+        return { width, qMax(metrics.cell, size.height()) };
+    }
     if (type != CT_MenuItem)
     {
         return QProxyStyle::sizeFromContents(type, option, size, widget);
@@ -114,6 +368,18 @@ QSize c_ide_style::sizeFromContents(ContentsType type, const QStyleOption* optio
 void c_ide_style::drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
                               const QWidget* widget) const
 {
+    const auto* button = qstyleoption_cast<const QStyleOptionButton*>(option);
+    if ((element == CE_CheckBox || element == CE_RadioButton) && button)
+    {
+        // The icon (with its own focus ring) and the label; the reference paints no focus rectangle around the text.
+        const bool radio = element == CE_RadioButton;
+        QStyleOptionButton sub = *button;
+        sub.rect = subElementRect(radio ? SE_RadioButtonIndicator : SE_CheckBoxIndicator, button, widget);
+        drawPrimitive(radio ? PE_IndicatorRadioButton : PE_IndicatorCheckBox, &sub, painter, widget);
+        sub.rect = subElementRect(radio ? SE_RadioButtonContents : SE_CheckBoxContents, button, widget);
+        drawControl(radio ? CE_RadioButtonLabel : CE_CheckBoxLabel, &sub, painter, widget);
+        return;
+    }
     const auto* item = qstyleoption_cast<const QStyleOptionMenuItem*>(option);
     if (element != CE_MenuItem || !item)
     {

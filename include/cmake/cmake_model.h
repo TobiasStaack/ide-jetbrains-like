@@ -114,6 +114,12 @@ public:
     static QString cxx_compiler(const toolchain_t& toolchain);
     /** @return Debugger shown for a toolchain ("Bundled GDB" / "Bundled LLDB" or path). */
     static QString debugger_name(const toolchain_t& toolchain);
+    /**
+     * @brief Debugger executable of a toolchain ("Bundled GDB" resolves to gdb on PATH, "Bundled LLDB" to lldb).
+     * @param toolchain Toolchain.
+     * @return Executable path, empty if not found.
+     */
+    static QString debugger_program(const toolchain_t& toolchain);
 
     /**
      * @brief Returns "cmake version" / "g++ version" output's version number (cached).

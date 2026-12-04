@@ -3,6 +3,7 @@
  * @brief Implementation of run_configuration_t and c_run_configuration_store.
  */
 #include "run/run_configuration.h"
+#include "dotnet/dotnet_solution.h"
 
 #include <QDir>
 #include <QFile>
@@ -13,6 +14,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <algorithm>
 
 #include <functional>
 
@@ -86,6 +88,10 @@ QJsonObject to_json(const run_configuration_t& c)
     o[QStringLiteral("before_launch")] = QJsonArray::fromStringList(c.before_launch);
     o[QStringLiteral("compound_members")] = QJsonArray::fromStringList(c.compound_members);
     o[QStringLiteral("allow_parallel")] = c.allow_parallel;
+    if (!c.folder.isEmpty())
+    {
+        o[QStringLiteral("folder")] = c.folder;
+    }
     o[QStringLiteral("redirect_input")] = c.redirect_input;
     o[QStringLiteral("input_file")] = c.input_file;
     o[QStringLiteral("run_as_admin")] = c.run_as_admin;
@@ -128,6 +134,7 @@ run_configuration_t from_json(const QJsonObject& o, bool shared)
     c.before_launch = list("before_launch");
     c.compound_members = list("compound_members");
     c.allow_parallel = o.value(QStringLiteral("allow_parallel")).toBool();
+    c.folder = o.value(QStringLiteral("folder")).toString();
     c.redirect_input = o.value(QStringLiteral("redirect_input")).toBool();
     c.input_file = o.value(QStringLiteral("input_file")).toString();
     c.run_as_admin = o.value(QStringLiteral("run_as_admin")).toBool();
@@ -202,13 +209,25 @@ QString run_configuration_t::type_name(e_config_type type)
     case e_config_type::go:
         return QStringLiteral("Go");
     case e_config_type::dotnet:
-        return QStringLiteral(".NET");
+        return QStringLiteral(".NET Project");
+    case e_config_type::dotnet_launch_profile:
+        return QStringLiteral(".NET Launch Settings Profile");
     case e_config_type::shell_script:
         return QStringLiteral("Shell Script");
     case e_config_type::make:
         return QStringLiteral("Makefile");
     case e_config_type::compound:
         return QStringLiteral("Compound");
+    case e_config_type::google_test:
+        return QStringLiteral("Google Test");
+    case e_config_type::catch_test:
+        return QStringLiteral("Catch");
+    case e_config_type::doctest:
+        return QStringLiteral("Doctest");
+    case e_config_type::ctest:
+        return QStringLiteral("CTest Application");
+    case e_config_type::custom_build:
+        return QStringLiteral("Custom Build Application");
     }
     return {};
 }
@@ -239,12 +258,24 @@ QString run_configuration_t::type_id(e_config_type type)
         return QStringLiteral("go");
     case e_config_type::dotnet:
         return QStringLiteral("dotnet");
+    case e_config_type::dotnet_launch_profile:
+        return QStringLiteral("dotnet_launch_profile");
     case e_config_type::shell_script:
         return QStringLiteral("shell_script");
     case e_config_type::make:
         return QStringLiteral("make");
     case e_config_type::compound:
         return QStringLiteral("compound");
+    case e_config_type::google_test:
+        return QStringLiteral("google_test");
+    case e_config_type::catch_test:
+        return QStringLiteral("catch_test");
+    case e_config_type::doctest:
+        return QStringLiteral("doctest");
+    case e_config_type::ctest:
+        return QStringLiteral("ctest");
+    case e_config_type::custom_build:
+        return QStringLiteral("custom_build");
     }
     return {};
 }
@@ -286,6 +317,7 @@ QString run_configuration_t::type_icon(e_config_type type)
     case e_config_type::go:
         return QStringLiteral("ft_go");
     case e_config_type::dotnet:
+    case e_config_type::dotnet_launch_profile:
         return QStringLiteral("ft_csharp");
     case e_config_type::shell_script:
         return QStringLiteral("ft_shell");
@@ -293,6 +325,16 @@ QString run_configuration_t::type_icon(e_config_type type)
         return QStringLiteral("ft_config");
     case e_config_type::compound:
         return QStringLiteral("run_tool");
+    case e_config_type::google_test:
+        return QStringLiteral("run_google_test");
+    case e_config_type::catch_test:
+        return QStringLiteral("run_catch_test");
+    case e_config_type::doctest:
+        return QStringLiteral("run_doctest");
+    case e_config_type::ctest:
+        return QStringLiteral("run_ctest");
+    case e_config_type::custom_build:
+        return QStringLiteral("ft_cmake");
     }
     return QStringLiteral("run");
 }
@@ -304,8 +346,12 @@ std::vector<e_config_type> run_configuration_t::all_types()
              e_config_type::npm,         e_config_type::java,
              e_config_type::maven,       e_config_type::gradle,
              e_config_type::cargo,       e_config_type::go,
-             e_config_type::dotnet,      e_config_type::shell_script,
-             e_config_type::make,        e_config_type::compound };
+             e_config_type::dotnet,      e_config_type::dotnet_launch_profile,
+             e_config_type::shell_script,
+             e_config_type::make,        e_config_type::compound,
+             e_config_type::google_test, e_config_type::catch_test,
+             e_config_type::doctest,     e_config_type::ctest,
+             e_config_type::custom_build };
 }
 
 run_configuration_t run_configuration_t::create(e_config_type type, const QString& name)
@@ -317,6 +363,19 @@ run_configuration_t run_configuration_t::create(e_config_type type, const QStrin
     {
     case e_config_type::cmake_application:
         c.mode = QStringLiteral("Debug");
+        c.before_launch = { QStringLiteral("build") };
+        break;
+    case e_config_type::google_test:
+    case e_config_type::catch_test:
+    case e_config_type::doctest:
+        c.mode = QStringLiteral("All in target");
+        c.before_launch = { QStringLiteral("build") };
+        break;
+    case e_config_type::ctest:
+        c.extra = QStringLiteral("All CTest");
+        c.before_launch = { QStringLiteral("build") };
+        break;
+    case e_config_type::custom_build:
         c.before_launch = { QStringLiteral("build") };
         break;
     case e_config_type::python:
@@ -385,6 +444,18 @@ void c_run_configuration_store::load(const QString& project_root)
         m_items.push_back(from_json(v.toObject(), false));
     }
 
+    m_known_targets.clear();
+    for (const QJsonValue& v : workspace.value(QStringLiteral("known_cmake_targets")).toArray())
+    {
+        m_known_targets << v.toString();
+    }
+    for (const run_configuration_t& c : m_items)
+    {
+        if (c.type == e_config_type::cmake_application && !c.extra.isEmpty() && !m_known_targets.contains(c.extra))
+        {
+            m_known_targets << c.extra;
+        }
+    }
     m_selected = workspace.contains(QStringLiteral("selected")) ? workspace.value(QStringLiteral("selected")).toString()
                                                                 : (m_items.empty() ? QString() : m_items.front().name);
     if (!m_selected.isEmpty() && !find(m_selected))
@@ -416,8 +487,10 @@ void c_run_configuration_store::save() const
     shared_doc[QStringLiteral("configurations")] = shared;
     write_json(dir.filePath(QStringLiteral("run_configurations.json")), QJsonDocument(shared_doc));
 
-    QJsonObject workspace;
+    // Keep keys written by other components (for example the selected execution target).
+    QJsonObject workspace = read_json(dir.filePath(QStringLiteral("workspace.json")));
     workspace[QStringLiteral("selected")] = m_selected;
+    workspace[QStringLiteral("known_cmake_targets")] = QJsonArray::fromStringList(m_known_targets);
     workspace[QStringLiteral("local_configurations")] = local;
     write_json(dir.filePath(QStringLiteral("workspace.json")), QJsonDocument(workspace));
 
@@ -431,6 +504,87 @@ void c_run_configuration_store::save() const
             file.write("workspace.json\n");
         }
     }
+}
+
+bool c_run_configuration_store::ensure_all_ctest()
+{
+    // The reference creates "All CTest" once per project, the first time tests are found.
+    const QString all = QStringLiteral("All CTest");
+    if (m_root.isEmpty() || m_known_targets.contains(all))
+    {
+        return false;
+    }
+    m_known_targets << all;
+    const bool exists =
+        std::any_of(m_items.begin(), m_items.end(), [&all](const run_configuration_t& c)
+                    { return c.type == e_config_type::ctest && (c.extra.isEmpty() || c.extra == all); });
+    if (!exists && !find(all))
+    {
+        run_configuration_t c = from_template(m_root, e_config_type::ctest, all);
+        c.extra = all;
+        m_items.push_back(c);
+    }
+    save();
+    return !exists;
+}
+
+bool c_run_configuration_store::sync_cmake_targets(const QStringList& targets)
+{
+    if (m_root.isEmpty())
+    {
+        return false;
+    }
+    bool changed = false;
+    // Like the reference, configurations generated for targets that no longer exist are removed.
+    if (!targets.isEmpty())
+    {
+        for (int k = m_known_targets.size() - 1; k >= 0; --k)
+        {
+            const QString gone = m_known_targets[k];
+            if (targets.contains(gone) || gone == QLatin1String("All CTest"))
+            {
+                continue;
+            }
+            m_known_targets.removeAt(k);
+            const auto before = m_items.size();
+            m_items.erase(std::remove_if(m_items.begin(), m_items.end(), [&gone](const run_configuration_t& c)
+                                         { return c.type == e_config_type::cmake_application && c.extra == gone; }),
+                          m_items.end());
+            if (m_items.size() != before)
+            {
+                changed = true;
+                if (!find(m_selected))
+                {
+                    m_selected = m_items.empty() ? QString() : m_items.front().name;
+                }
+            }
+        }
+    }
+    for (const QString& target : targets)
+    {
+        // A target seen before keeps its state: a configuration the user deleted is not created again.
+        if (m_known_targets.contains(target))
+        {
+            continue;
+        }
+        m_known_targets << target;
+        const bool exists = std::any_of(m_items.begin(), m_items.end(), [&target](const run_configuration_t& c)
+                                        { return c.type == e_config_type::cmake_application && c.extra == target; });
+        if (exists || find(target))
+        {
+            continue;
+        }
+        run_configuration_t c = from_template(m_root, e_config_type::cmake_application, target);
+        c.extra = target;
+        m_items.push_back(c);
+        if (m_selected.isEmpty())
+        {
+            m_selected = target;
+        }
+        changed = true;
+    }
+    save();
+    return changed;
 }
 
 const std::vector<run_configuration_t>& c_run_configuration_store::configurations() const
@@ -618,9 +772,10 @@ std::vector<run_configuration_t> c_run_configuration_store::detect(const QString
     {
         result.push_back(run_configuration_t::create(e_config_type::go, QStringLiteral("go run .")));
     }
-    if (!dir.entryList({ QStringLiteral("*.csproj"), QStringLiteral("*.sln") }, QDir::Files).isEmpty())
+    // One ".NET Project" configuration per executable project of the solution (see dotnet/dotnet_solution.h).
+    for (run_configuration_t& c : dotnet_run_configurations(project_root))
     {
-        result.push_back(run_configuration_t::create(e_config_type::dotnet, QStringLiteral(".NET Run")));
+        result.push_back(std::move(c));
     }
     for (const char* entry : { "main.py", "app.py", "manage.py", "run.py" })
     {
@@ -939,8 +1094,25 @@ QString c_run_configuration_store::main_command(const run_configuration_t& c, co
         return join({ tool(c.interpreter, QStringLiteral("go")), tool(c.mode, QStringLiteral("run")), options,
                       quote(program.isEmpty() ? QStringLiteral(".") : program), args });
     case e_config_type::dotnet:
-        return join({ tool(c.interpreter, QStringLiteral("dotnet")), tool(c.extra, QStringLiteral("run")),
+    {
+        // "dotnet run" takes the project with --project and passes "-- args" to the program; build, test and
+        // publish take the project as the first argument. The target framework is kept in "mode".
+        const QString verb = tool(c.extra, QStringLiteral("run"));
+        const QString framework = c.mode.trimmed().isEmpty() ? QString() : QStringLiteral("--framework ") + quote(c.mode.trimmed());
+        if (verb == QLatin1String("run"))
+        {
+            return join({ tool(c.interpreter, QStringLiteral("dotnet")), verb,
+                          program.isEmpty() ? QString() : QStringLiteral("--project ") + quote(program), framework,
+                          args.isEmpty() ? QString() : QStringLiteral("-- ") + args });
+        }
+        return join({ tool(c.interpreter, QStringLiteral("dotnet")), verb,
+                      program.isEmpty() ? QString() : quote(program), framework, args });
+    }
+    case e_config_type::dotnet_launch_profile:
+        return join({ tool(c.interpreter, QStringLiteral("dotnet")), QStringLiteral("run"),
                       program.isEmpty() ? QString() : QStringLiteral("--project ") + quote(program),
+                      c.extra.trimmed().isEmpty() ? QString()
+                                                  : QStringLiteral("--launch-profile ") + quote(c.extra.trimmed()),
                       args.isEmpty() ? QString() : QStringLiteral("-- ") + args });
     case e_config_type::shell_script:
     {
@@ -965,6 +1137,18 @@ QString c_run_configuration_store::main_command(const run_configuration_t& c, co
     case e_config_type::compound:
         error = QObject::tr("Compound configurations start their members instead of a command");
         return {};
+    case e_config_type::custom_build:
+        if (!require(program, QObject::tr("executable")))
+        {
+            return {};
+        }
+        return join({ quote(program), args });
+    case e_config_type::google_test:
+    case e_config_type::catch_test:
+    case e_config_type::doctest:
+    case e_config_type::ctest:
+        error = QObject::tr("Configuration '%1' needs a CMake project").arg(c.name);
+        return {};
     }
     return {};
 }
@@ -983,7 +1167,12 @@ QString c_run_configuration_store::command_line(const run_configuration_t& c, co
             if (step == QLatin1String("build"))
             {
                 QString build = build_command;
-                if (current.type == e_config_type::cmake_application)
+                if (current.type == e_config_type::custom_build)
+                {
+                    // The Build step of a Custom Build Application runs its own build command.
+                    build = expand(current.extra, root);
+                }
+                else if (current.type == e_config_type::cmake_application)
                 {
                     build =
                         QStringLiteral("cmake -S %1 -B %2 -DCMAKE_BUILD_TYPE=%3 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON %4 "

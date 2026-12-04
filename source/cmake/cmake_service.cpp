@@ -30,19 +30,29 @@ void c_cmake_service::set_root(const QString& root)
     emit profiles_changed();
     if (is_cmake_project())
     {
-        const cmake_profile_t* p = current_profile();
-        if (p)
+        // Configure the enabled profiles that were never configured, else just read the existing File API reply.
+        QStringList pending;
+        for (const cmake_profile_t* p : m_project.enabled())
         {
-            // Configure when the profile was never configured, else just read the existing File API reply.
             if (!QFileInfo::exists(p->build_path(m_root) + QStringLiteral("/CMakeCache.txt")) ||
                 targets(p->name).empty())
             {
-                configure(p->name);
+                pending << p->name;
             }
-            else
-            {
-                emit targets_changed();
-            }
+        }
+        // The active profile first so its targets are available as early as possible.
+        const QString active = current_profile_name();
+        if (pending.removeOne(active))
+        {
+            pending.prepend(active);
+        }
+        if (pending.isEmpty())
+        {
+            emit targets_changed();
+        }
+        else
+        {
+            configure_profiles(pending);
         }
     }
 }
@@ -223,9 +233,12 @@ void c_cmake_service::set_current_profile(const QString& name)
     const cmake_profile_t* p = current_profile();
     if (p && is_cmake_project())
     {
-        if (targets(p->name).empty())
+        if (targets(p->name).empty() && m_configuring != p->name)
         {
-            configure(p->name);
+            // Do not interrupt a running reload of another profile: queue this one next.
+            m_queue.removeAll(p->name);
+            m_queue.prepend(p->name);
+            configure_next();
         }
         else
         {
@@ -242,15 +255,45 @@ void c_cmake_service::reload_project()
         emit notification(tr("CMakeLists.txt not found in %1").arg(source_directory()), true);
         return;
     }
-    if (const cmake_profile_t* p = current_profile())
+    // The reference reloads every enabled profile, the active one first.
+    QStringList names;
+    const QString active = current_profile_name();
+    if (!active.isEmpty())
     {
-        configure(p->name);
+        names << active;
+    }
+    for (const cmake_profile_t* p : m_project.enabled())
+    {
+        if (p->name != active)
+        {
+            names << p->name;
+        }
+    }
+    configure_profiles(names);
+}
+
+void c_cmake_service::configure_profiles(const QStringList& names)
+{
+    stop();
+    m_queue = names;
+    configure_next();
+}
+
+void c_cmake_service::configure_next()
+{
+    while (!m_queue.isEmpty() && !m_process)
+    {
+        const QString name = m_queue.takeFirst();
+        if (profile(name))
+        {
+            configure(name);
+        }
     }
 }
 
 void c_cmake_service::configure(const QString& profile_name)
 {
-    stop();
+    stop_process();
     const cmake_profile_t* p = profile(profile_name);
     if (!p)
     {
@@ -308,6 +351,7 @@ void c_cmake_service::configure(const QString& profile_name)
                 m_failed[name] = !ok;
                 emit configure_finished(name, ok);
                 emit targets_changed();
+                configure_next();
             });
     connect(process, &QProcess::errorOccurred, this,
             [this, process, name, append, cmake](QProcess::ProcessError error)
@@ -325,11 +369,18 @@ void c_cmake_service::configure(const QString& profile_name)
                 process->deleteLater();
                 m_failed[name] = true;
                 emit configure_finished(name, false);
+                configure_next();
             });
     process->start(cmake, args);
 }
 
 void c_cmake_service::stop()
+{
+    m_queue.clear();
+    stop_process();
+}
+
+void c_cmake_service::stop_process()
 {
     if (!m_process)
     {
@@ -343,8 +394,8 @@ void c_cmake_service::stop()
     process->deleteLater();
     if (!m_configuring.isEmpty())
     {
-        m_output[m_configuring] += tr("\n[Stopped]\n");
-        emit configure_output(m_configuring, tr("\n[Stopped]\n"), true);
+        m_output[m_configuring] += tr("\n[Reloading canceled]\n");
+        emit configure_output(m_configuring, tr("\n[Reloading canceled]\n"), true);
         m_failed[m_configuring] = true;
         emit configure_finished(m_configuring, false);
     }
@@ -454,15 +505,33 @@ void c_cmake_service::install()
 
 void c_cmake_service::disable_profile(const QString& name)
 {
+    set_profile_enabled(name, false);
+}
+
+void c_cmake_service::set_profile_enabled(const QString& name, bool enabled)
+{
+    bool changed = false;
     for (cmake_profile_t& p : m_project.profiles)
     {
-        if (p.name == name)
+        if (p.name == name && p.enabled != enabled)
         {
-            p.enabled = false;
+            p.enabled = enabled;
+            changed = true;
         }
+    }
+    if (!changed)
+    {
+        return;
     }
     m_project.save(m_root);
     emit profiles_changed();
+    // The reference loads a newly enabled profile right away.
+    if (enabled && is_cmake_project() && targets(name).empty() && m_configuring != name)
+    {
+        m_queue.removeAll(name);
+        m_queue.append(name);
+        configure_next();
+    }
 }
 
 } // namespace ts_ide

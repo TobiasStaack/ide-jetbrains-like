@@ -31,7 +31,13 @@ enum class e_config_type
     dotnet,            ///< dotnet run / test / build.
     shell_script,      ///< Shell script file or inline script text.
     make,              ///< Makefile targets.
-    compound           ///< Several configurations started together.
+    compound,          ///< Several configurations started together.
+    google_test,       ///< Google Test executable of a CMake target (filter in options).
+    catch_test,        ///< Catch executable of a CMake target (test spec in options).
+    doctest,           ///< Doctest executable of a CMake target (test case filter in options).
+    ctest,             ///< CTest Application: runs ctest in the profile's build directory.
+    custom_build,      ///< Custom Build Application: a build command, then an executable.
+    dotnet_launch_profile ///< .NET Launch Settings Profile: dotnet run with a launchSettings.json profile.
 };
 
 /**
@@ -84,6 +90,7 @@ struct run_configuration_t
     bool allow_parallel = false;  ///< Allow multiple running instances.
     bool shared = true;           ///< Stored in the project file (else workspace-local).
     bool temporary = false;       ///< Created on the fly (gutter / "Run file"); replaced on next temp run.
+    QString folder;               ///< Folder inside the type node of the dialog tree (empty = none).
     bool redirect_input = false;  ///< "Redirect input from".
     QString input_file;           ///< File used when redirect_input is set.
     bool run_as_admin = false;    ///< "Run with Administrator privileges".
@@ -201,6 +208,20 @@ public:
     static std::vector<run_configuration_t> detect(const QString& project_root);
 
     /**
+     * @brief Creates a CMake Application configuration for every CMake target seen for the first time.
+     *
+     * Called after each CMake reload, like the reference does. Targets that were seen before are remembered in the
+     * workspace file, so a deleted configuration is not created again.
+     * @param targets Targets of the reloaded CMake model.
+     * @return True if configurations were added.
+     */
+    bool sync_cmake_targets(const QStringList& targets);
+    /**
+     * @brief Creates the "All CTest" configuration once per project, like the reference does when tests are found.
+     * @return True if it was added.
+     */
+    bool ensure_all_ctest();
+    /**
      * @brief Lists the executable targets declared in CMakeLists.txt files.
      * @param project_root Project directory.
      * @return Target names.
@@ -285,6 +306,7 @@ private:
     QString m_root;                           ///< Project directory.
     std::vector<run_configuration_t> m_items; ///< Configurations.
     QString m_selected;                       ///< Selected configuration.
+    QStringList m_known_targets;              ///< CMake targets that already had a configuration created.
 };
 
 } // namespace ts_ide

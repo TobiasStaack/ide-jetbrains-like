@@ -389,31 +389,31 @@ text: Select a profile to view or edit its details here)") },
         { QStringLiteral("Inlay Hints|C/C++"), QStringLiteral(R"([x] Enable Inlay Hints
 [x] Reserve double-press-and-hold of the Ctrl key for Push-To-Hint
   -- If you choose Push-to-Hint visibility mode, you can press the Ctrl key twice and hold it to view Inlay Hints
-Default visibility: ¦ <Show Always>)") },
+Default visibility: ¦ <*Show Always|Push-to-Hint|Never>)") },
         { QStringLiteral("Inlay Hints|C/C++|Aggregate Initialization"), QStringLiteral(R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
 ## Element names in aggregate initialization
-Visibility: ¦ <Default (Show Always)>
+Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 [x] Hide if the intention of the argument is clear from usage
 ## Element indices in array initialization
-Visibility: ¦ <Push-to-Hint>
+Visibility: ¦ <Default (Show Always)|Show Always|*Push-to-Hint|Never>
 ## Element indices in std::initializer_list
-Visibility: ¦ <Push-to-Hint>
+Visibility: ¦ <Default (Show Always)|Show Always|*Push-to-Hint|Never>
 text: No aggregate initialization hints will be shown for classes matching any of the following patterns:
 table: - ;
 row: std::array)") },
         { QStringLiteral("Inlay Hints|C/C++|Other"), QStringLiteral(R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
 ## Namespace name hints
 text: Show the namespace name after the closing namespace bracket
-Visibility: ¦ <Default (Show Always)>
+Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 ## Preprocessor directive hints
 text: Show the matching preprocessor directive
-Visibility: ¦ <Default (Show Always)>
+Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 ## Reference hints
 text: Show function arguments passed by non-const reference
-Visibility: ¦ <Default (Show Always)>)") },
+Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>)") },
         { QStringLiteral("Inlay Hints|C/C++|Parameter Name Hints"), QStringLiteral(R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
-Visibility for function parameters: ¦ <Default (Show Always)>
-Visibility for macro parameters: ¦ <Push-to-Hint>
+Visibility for function parameters: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
+Visibility for macro parameters: ¦ <Default (Show Always)|Show Always|*Push-to-Hint|Never>
 [x] Hide for non-literals
   [x] Show for method invocations
   [x] Show for lambda expressions and anonymous methods
@@ -428,7 +428,7 @@ Visibility for macro parameters: ¦ <Push-to-Hint>
 text: No parameter name hints will be shown for methods or parameters matching any of these patterns:
 table: - ; Nothing to show)") },
         { QStringLiteral("Inlay Hints|C/C++|Type Conversion Hints"), QStringLiteral(R"(text: You can set the default visibility of Inlay Hints on the Editor | Inlay Hints settings page.
-Visibility: ¦ <Default (Show Always)>
+Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 [x] Show type conversion hints as icons
 Show type conversions hints for:
 [x] Non-trivial copy constructors
@@ -451,18 +451,18 @@ row: std::unique_ptr)") },
 [x] Hide if the type name is evident from the variable name
 [x] Show type name hints in dependent C++ code (might affect performance when enabled)
 ## Function return type after function calls
-Visibility: ¦ <Default (Show Always)>
+Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 [x] Hide for single function calls and one-line function call chains
 [x] Hide for the last function call when the hint is irrelevant
 [x] Join hints for sequences of function calls with the same return type
   Mode: ¦ <Show hint for last invocation in sequence>
 ## Implicitly typed variables
-Visibility: ¦ <Default (Show Always)>
+Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 [x] Hide if the type of the variable is evident
 ## Function return type in function declarations
-Visibility: ¦ <Default (Show Always)>
+Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>
 ## Lambda return types
-Visibility: ¦ <Default (Show Always)>)") },
+Visibility: ¦ <*Default (Show Always)|Show Always|Push-to-Hint|Never>)") },
 
         // 176–179 — Editor › Emmet
         { QStringLiteral("Emmet"), QStringLiteral(R"(Expand abbreviation with ¦ <Tab>)") },

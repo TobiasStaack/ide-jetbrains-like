@@ -130,7 +130,7 @@ std::vector<menu_entry_t> project_tree_menu(const project_menu_context_t& c)
                          item("tree.open_external", "Associated Application", "", dir ? st::never : st::always) }));
     menu.push_back(sep());
     menu.push_back(sub("Local &History", { item("tree.git_history", "Show History", "", st::always, e_icon::history),
-                                           item("", "Put Label...", "", st::never) }));
+                                           item("localhistory.put_label", "Put Label...") }));
     menu.push_back(sub("&Git", { item("vcs.commit", dir ? "Commit Directory..." : "Commit File..."),
                                  item("tree.git_add", "Add", "Ctrl+Alt+A"), sep(),
                                  item("tree.git_diff", "Show Diff", "", dir ? st::never : st::always, e_icon::diff),

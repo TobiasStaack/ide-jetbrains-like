@@ -3,18 +3,22 @@
  * @brief Implementation of c_run_configurations_dialog.
  */
 #include "run/run_configurations_dialog.h"
+#include "dotnet/dotnet_solution.h"
 
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "run/run_field_dialogs.h"
+#include "run/run_launch.h"
 #include "widgets/flat_button.h"
 #include <algorithm>
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QDropEvent>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -26,7 +30,9 @@
 #include <QPushButton>
 #include <QSplitter>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
+#include <functional>
 
 namespace ts_ide
 {
@@ -36,6 +42,50 @@ namespace
 
 /// Tree item role: index into m_items (-1 for type group nodes).
 constexpr int k_index_role = Qt::UserRole + 1;
+/// Tree item role: configuration type (as int) of type, folder and configuration nodes.
+constexpr int k_type_role = Qt::UserRole + 2;
+
+/**
+ * @brief Forwards drop events of the tree viewport to a callback.
+ */
+class c_drop_filter : public QObject
+{
+public:
+    /**
+     * @brief Creates the filter.
+     * @param parent  Watched viewport (also the parent).
+     * @param on_drop Called with the drop position; returns true when handled.
+     */
+    c_drop_filter(QObject* parent, std::function<bool(const QPoint&)> on_drop)
+        : QObject(parent), m_on_drop(std::move(on_drop))
+    {
+    }
+
+protected:
+    /**
+     * @brief Intercepts drops so the tree's own item move does not run.
+     * @param watched Viewport.
+     * @param event   Event.
+     * @return True when the drop was handled.
+     */
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::Drop)
+        {
+            auto* drop = static_cast<QDropEvent*>(event);
+            if (m_on_drop(drop->position().toPoint()))
+            {
+                drop->setDropAction(Qt::IgnoreAction);
+                drop->accept();
+                return true;
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    std::function<bool(const QPoint&)> m_on_drop; ///< Drop handler.
+};
 
 /**
  * @brief Renders an icon resource into a QIcon.
@@ -171,13 +221,30 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     c_flat_button* remove = tool(e_icon::minus, tr("Remove Configuration"));
     c_flat_button* copy = tool(e_icon::copy, tr("Copy Configuration"));
     c_flat_button* save = tool(e_icon::save, tr("Save Configuration"));
-    c_flat_button* up = tool(e_icon::chevron_up, tr("Move Up"));
-    c_flat_button* down = tool(e_icon::chevron_down, tr("Move Down"));
+    // The reference toolbar has no move buttons (drag and drop); it ends with the folder and sort actions.
+    c_flat_button* folder = tool(e_icon::new_folder, tr("Create New Folder"));
+    c_flat_button* sort = tool(e_icon::none, tr("Sort Configurations"));
+    sort->set_svg(QStringLiteral("sort_alphabetically"));
     toolbar->addStretch(1);
     left_layout->addLayout(toolbar);
     m_tree = new QTreeWidget(left);
     m_tree->setHeaderHidden(true);
     m_tree->setFrameShape(QFrame::NoFrame);
+    // Configurations are reordered and moved between folders by drag and drop, like the reference.
+    m_tree->setDragDropMode(QAbstractItemView::InternalMove);
+    m_tree->setDefaultDropAction(Qt::MoveAction);
+    m_tree->viewport()->installEventFilter(
+        new c_drop_filter(m_tree->viewport(),
+                          [this](const QPoint& pos)
+                          {
+                              QTreeWidgetItem* source = m_tree->currentItem();
+                              const int index = source ? source->data(0, k_index_role).toInt() : -1;
+                              if (index >= 0)
+                              {
+                                  drop_configuration(index, m_tree->itemAt(pos));
+                              }
+                              return true;
+                          }));
     // The branch area used the active selection colour while the row used the idle one.
     on_theme_changed(
         m_tree,
@@ -224,7 +291,7 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     }
     else
     {
-        for (c_flat_button* b : { add, remove, copy, save, up, down })
+        for (c_flat_button* b : { add, remove, copy, save, folder, sort })
         {
             b->setVisible(false);
         }
@@ -247,6 +314,47 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                          m_empty->setStyleSheet(QStringLiteral("color: %1;").arg(pal.text_muted.name()));
                      });
     right_layout->addWidget(m_empty, 1);
+
+    // A selected folder shows its name, as in the reference.
+    m_folder_page = new QWidget(right);
+    auto* folder_layout = new QGridLayout(m_folder_page);
+    folder_layout->setContentsMargins(0, 0, 0, 0);
+    folder_layout->addWidget(new QLabel(tr("Folder name:"), m_folder_page), 0, 0);
+    m_folder_name = new QLineEdit(m_folder_page);
+    folder_layout->addWidget(m_folder_name, 0, 1);
+    auto* folder_note = new QLabel(tr("Note: empty folders won't be saved"), m_folder_page);
+    folder_layout->addWidget(folder_note, 1, 0, 1, 2);
+    folder_layout->setRowStretch(2, 1);
+    m_folder_page->setVisible(false);
+    right_layout->addWidget(m_folder_page, 1);
+    connect(m_folder_name, &QLineEdit::editingFinished, this,
+            [this]()
+            {
+                const QString name = m_folder_name->text().trimmed();
+                if (m_folder.isEmpty() || name.isEmpty() || name == m_folder)
+                {
+                    return;
+                }
+                for (run_configuration_t& c : m_items)
+                {
+                    if (static_cast<int>(c.type) == m_folder_type && c.folder == m_folder)
+                    {
+                        c.folder = name;
+                    }
+                }
+                m_folder = name;
+                const int type = m_folder_type;
+                rebuild_tree();
+                // Keep the renamed folder selected.
+                for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+                {
+                    if ((*it)->data(0, k_index_role).toInt() == -2 && (*it)->text(0) == name &&
+                        (*it)->data(0, k_type_role).toInt() == type)
+                    {
+                        m_tree->setCurrentItem(*it);
+                    }
+                }
+            });
 
     m_form_page = new QWidget(right);
     auto* page = new QVBoxLayout(m_form_page);
@@ -316,7 +424,12 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
     redirect_row->addWidget(m_redirect);
     redirect_row->addWidget(browse_row(m_input_file, false, m_root, m_native_box), 1);
     native->addLayout(redirect_row);
+    // The reference uses "run.with.administrator.privileges" on Windows and "run.with.root.privileges" elsewhere.
+#ifdef _WIN32
     m_admin = new QCheckBox(tr("Run with Administrator privileges"), m_native_box);
+#else
+    m_admin = new QCheckBox(tr("Run with root privileges"), m_native_box);
+#endif
     m_external = new QCheckBox(tr("Run in external console"), m_native_box);
     m_emulate = new QCheckBox(tr("Emulate terminal in the output console"), m_native_box);
     native->addWidget(m_admin);
@@ -484,24 +597,51 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                 m_items[static_cast<size_t>(m_current)].temporary = false;
                 rebuild_tree();
             });
-    auto move = [this](int delta)
-    {
-        if (m_current < 0)
-        {
-            return;
-        }
-        store_form();
-        const int target = m_current + delta;
-        if (target < 0 || target >= static_cast<int>(m_items.size()))
-        {
-            return;
-        }
-        std::swap(m_items[static_cast<size_t>(m_current)], m_items[static_cast<size_t>(target)]);
-        m_current = target;
-        rebuild_tree();
-    };
-    connect(up, &QAbstractButton::clicked, this, [move]() { move(-1); });
-    connect(down, &QAbstractButton::clicked, this, [move]() { move(1); });
+    connect(m_tree, &QTreeWidget::currentItemChanged, folder,
+            [this, folder](QTreeWidgetItem* item)
+            {
+                // "Move into New Folder" when a configuration is selected, like the reference.
+                const bool configuration = item && item->data(0, k_index_role).toInt() >= 0;
+                folder->setToolTip(configuration ? tr("Move into New Folder") : tr("Create New Folder"));
+                folder->setEnabled(configuration);
+            });
+    connect(folder, &QAbstractButton::clicked, this,
+            [this]()
+            {
+                if (m_current < 0)
+                {
+                    return;
+                }
+                store_form();
+                bool ok = false;
+                const QString name = QInputDialog::getText(this, tr("Create New Folder"), tr("Folder name:"),
+                                                           QLineEdit::Normal, tr("New Folder"), &ok)
+                                         .trimmed();
+                if (!ok || name.isEmpty())
+                {
+                    return;
+                }
+                m_items[static_cast<size_t>(m_current)].folder = name;
+                rebuild_tree();
+            });
+    connect(sort, &QAbstractButton::clicked, this,
+            [this]()
+            {
+                store_form();
+                const QString current = m_current >= 0 ? m_items[static_cast<size_t>(m_current)].name : QString();
+                std::stable_sort(m_items.begin(), m_items.end(),
+                                 [](const run_configuration_t& a, const run_configuration_t& b)
+                                 { return a.name.compare(b.name, Qt::CaseInsensitive) < 0; });
+                m_current = -1;
+                for (size_t i = 0; i < m_items.size(); ++i)
+                {
+                    if (m_items[i].name == current)
+                    {
+                        m_current = static_cast<int>(i);
+                    }
+                }
+                rebuild_tree();
+            });
 
     connect(m_tree, &QTreeWidget::currentItemChanged, this,
             [this](QTreeWidgetItem* item)
@@ -511,7 +651,16 @@ c_run_configurations_dialog::c_run_configurations_dialog(const std::vector<run_c
                     return;
                 }
                 store_form();
-                show_configuration(item ? item->data(0, k_index_role).toInt() : -1);
+                const bool folder = item && item->data(0, k_index_role).toInt() == -2;
+                show_configuration(item ? std::max(-1, item->data(0, k_index_role).toInt()) : -1);
+                m_folder = folder ? item->text(0) : QString();
+                m_folder_type = folder ? item->data(0, k_type_role).toInt() : -1;
+                if (folder)
+                {
+                    m_empty->setVisible(false);
+                    m_folder_name->setText(m_folder);
+                }
+                m_folder_page->setVisible(folder);
             });
 
     // Live updates of name / preview.
@@ -730,7 +879,7 @@ void c_run_configurations_dialog::add_configuration(e_config_type type)
 {
     store_form();
     run_configuration_t c = c_run_configuration_store::from_template(m_root, type, unique_name(tr("Unnamed")));
-    if (type == e_config_type::cmake_application && c.extra.isEmpty())
+    if (is_cmake_based(type) && type != e_config_type::ctest && c.extra.isEmpty())
     {
         const QStringList targets = c_run_configuration_store::cmake_targets(m_root);
         if (!targets.isEmpty())
@@ -744,6 +893,43 @@ void c_run_configurations_dialog::add_configuration(e_config_type type)
     rebuild_tree();
     m_name->setFocus();
     m_name->selectAll();
+}
+
+void c_run_configurations_dialog::drop_configuration(int index, QTreeWidgetItem* target)
+{
+    if (!target || index < 0 || index >= static_cast<int>(m_items.size()))
+    {
+        return;
+    }
+    store_form();
+    run_configuration_t& moved = m_items[static_cast<size_t>(index)];
+    // Configurations stay inside their type node.
+    if (target->data(0, k_type_role).toInt() != static_cast<int>(moved.type))
+    {
+        return;
+    }
+    const int target_index = target->data(0, k_index_role).toInt();
+    if (target_index == -1)
+    {
+        moved.folder.clear();
+    }
+    else if (target_index == -2)
+    {
+        moved.folder = target->text(0);
+    }
+    else if (target_index >= 0 && target_index != index)
+    {
+        // Dropped on another configuration: join its folder and take its place in the order.
+        run_configuration_t copy = moved;
+        copy.folder = m_items[static_cast<size_t>(target_index)].folder;
+        m_items.erase(m_items.begin() + index);
+        m_items.insert(m_items.begin() + target_index, copy);
+        m_current = target_index;
+        rebuild_tree();
+        return;
+    }
+    m_current = index;
+    rebuild_tree();
 }
 
 void c_run_configurations_dialog::rebuild_tree()
@@ -798,11 +984,42 @@ void c_run_configurations_dialog::rebuild_tree()
                 group = new QTreeWidgetItem(m_tree, { run_configuration_t::type_name(type) });
                 group->setIcon(0, svg_icon(run_configuration_t::type_icon(type)));
                 group->setData(0, k_index_role, -1);
-                group->setFlags(group->flags() & ~Qt::ItemIsSelectable);
+                group->setData(0, k_type_role, static_cast<int>(type));
+                group->setFlags(group->flags() & ~(Qt::ItemIsSelectable | Qt::ItemIsDragEnabled));
             }
-            auto* item = new QTreeWidgetItem(group, { c.name });
+            QTreeWidgetItem* parent = group;
+            if (!c.folder.isEmpty())
+            {
+                // Folders sit inside their type node and come before loose configurations.
+                parent = nullptr;
+                for (int f = 0; f < group->childCount(); ++f)
+                {
+                    QTreeWidgetItem* child = group->child(f);
+                    if (child->data(0, k_index_role).toInt() == -2 && child->text(0) == c.folder)
+                    {
+                        parent = child;
+                    }
+                }
+                if (!parent)
+                {
+                    int insert_at = 0;
+                    while (insert_at < group->childCount() &&
+                           group->child(insert_at)->data(0, k_index_role).toInt() == -2)
+                    {
+                        ++insert_at;
+                    }
+                    parent = new QTreeWidgetItem({ c.folder });
+                    group->insertChild(insert_at, parent);
+                    parent->setIcon(0, c_icon_painter::make_icon(e_icon::folder));
+                    parent->setData(0, k_index_role, -2);
+                    parent->setData(0, k_type_role, static_cast<int>(type));
+                    parent->setFlags((parent->flags() | Qt::ItemIsDropEnabled) & ~Qt::ItemIsDragEnabled);
+                }
+            }
+            auto* item = new QTreeWidgetItem(parent, { c.name });
             item->setIcon(0, svg_icon(run_configuration_t::type_icon(type)));
             item->setData(0, k_index_role, static_cast<int>(i));
+            item->setData(0, k_type_role, static_cast<int>(type));
             if (c.temporary)
             {
                 set_themed_foreground(item, 0, &palette_t::text_muted);
@@ -827,6 +1044,10 @@ void c_run_configurations_dialog::show_configuration(int index)
 {
     m_current = index;
     m_form_page->setVisible(index >= 0);
+    if (index >= 0)
+    {
+        m_folder_page->setVisible(false);
+    }
     m_empty->setVisible(index < 0);
     m_empty_left->setVisible(m_items.empty());
     if (index < 0)
@@ -841,6 +1062,23 @@ void c_run_configurations_dialog::show_configuration(int index)
     configure_form(c.type);
     m_mode->setCurrentText(c.mode);
     m_program->setText(c.program);
+    if (c.type == e_config_type::dotnet || c.type == e_config_type::dotnet_launch_profile)
+    {
+        // Target frameworks and launch profiles come from the project chosen in this configuration.
+        const QString project =
+            QDir(m_root).absoluteFilePath(QString(c.program).replace(QLatin1String("$PROJECT_DIR$"), m_root));
+        if (c.type == e_config_type::dotnet)
+        {
+            m_mode->clear();
+            m_mode->addItems(QStringList { QString() } + dotnet_load_project(project).frameworks);
+            m_mode->setCurrentText(c.mode);
+        }
+        else
+        {
+            m_extra_combo->clear();
+            m_extra_combo->addItems(dotnet_launch_profiles(project));
+        }
+    }
     m_extra_combo->setCurrentText(c.extra);
     m_extra_text->setPlainText(c.extra);
     m_arguments->setText(c.arguments);
@@ -931,7 +1169,7 @@ void c_run_configurations_dialog::store_form()
     {
         m_error->clear();
     }
-    else if (c.type == e_config_type::cmake_application && c.extra.isEmpty())
+    else if (is_cmake_based(c.type) && c.type != e_config_type::ctest && c.extra.isEmpty())
     {
         m_error->setText(tr("Error: Target is not specified"));
     }
@@ -944,7 +1182,7 @@ void c_run_configurations_dialog::store_form()
     {
         m_error->clear();
     }
-    m_preview->setVisible(c.type != e_config_type::cmake_application);
+    m_preview->setVisible(!is_cmake_based(c.type));
     m_preview->setText(c.type == e_config_type::compound
                            ? tr("Starts: %1").arg(c.compound_members.join(QStringLiteral(", ")))
                        : command.isEmpty() ? error
@@ -980,6 +1218,18 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     case e_config_type::shell_script:
         modes = { QStringLiteral("file"), QStringLiteral("text") };
         break;
+    case e_config_type::dotnet:
+        // Target frameworks of the selected project; the empty entry builds the project's default.
+        modes = QStringList { QString() } +
+                dotnet_load_project(QDir(m_root).absoluteFilePath(QString(m_program->text()).replace(QLatin1String("$PROJECT_DIR$"), m_root)))
+                    .frameworks;
+        break;
+    case e_config_type::google_test:
+    case e_config_type::catch_test:
+    case e_config_type::doctest:
+        modes = { QStringLiteral("All in target"), QStringLiteral("Suite"), QStringLiteral("Test"),
+                  QStringLiteral("Pattern") };
+        break;
     default:
         break;
     }
@@ -998,6 +1248,14 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
         m_extra_combo->addItem(tr("All targets"));
         m_extra_combo->addItems(c_run_configuration_store::cmake_targets(m_root));
     }
+    else if (type == e_config_type::google_test || type == e_config_type::catch_test || type == e_config_type::doctest)
+    {
+        m_extra_combo->addItems(c_run_configuration_store::cmake_targets(m_root));
+    }
+    else if (type == e_config_type::ctest)
+    {
+        m_extra_combo->addItem(QStringLiteral("All CTest"));
+    }
     else if (type == e_config_type::npm)
     {
         m_extra_combo->addItems(c_run_configuration_store::npm_scripts(
@@ -1009,6 +1267,11 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     {
         m_extra_combo->addItems({ QStringLiteral("run"), QStringLiteral("test"), QStringLiteral("build"),
                                   QStringLiteral("bench"), QStringLiteral("check"), QStringLiteral("clippy") });
+    }
+    else if (type == e_config_type::dotnet_launch_profile)
+    {
+        m_extra_combo->addItems(
+            dotnet_launch_profiles(QDir(m_root).absoluteFilePath(QString(m_program->text()).replace(QLatin1String("$PROJECT_DIR$"), m_root))));
     }
     else if (type == e_config_type::dotnet)
     {
@@ -1093,8 +1356,14 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
                  { m_arguments, tr("Program arguments:"), {} } };
         break;
     case e_config_type::dotnet:
-        rows = { { m_extra_combo, tr("Command:"), {} },
-                 { m_program_row, tr("Project:"), tr("Auto") },
+        rows = { { m_program_row, tr("Project:"), tr("Auto") },
+                 { m_mode, tr("Target framework:"), {} },
+                 { m_extra_combo, tr("Command:"), {} },
+                 { m_arguments, tr("Program arguments:"), {} } };
+        break;
+    case e_config_type::dotnet_launch_profile:
+        rows = { { m_program_row, tr("Project:"), {} },
+                 { m_extra_combo, tr("Launch profile:"), {} },
                  { m_arguments, tr("Program arguments:"), {} } };
         break;
     case e_config_type::shell_script:
@@ -1114,6 +1383,31 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     case e_config_type::compound:
         rows = { { m_compound, tr("Configurations:"), {} } };
         break;
+    case e_config_type::google_test:
+    case e_config_type::catch_test:
+    case e_config_type::doctest:
+    {
+        const QString kind = m_mode->currentText();
+        rows = { { m_extra_combo, tr("Target:"), tr("Not selected") },
+                 { m_program_row, tr("Executable:"), tr("Not selected") },
+                 { m_mode, tr("Test kind:"), {} } };
+        if (kind != QLatin1String("All in target"))
+        {
+            rows.push_back({ m_options, kind + QLatin1Char(':'), {} });
+        }
+        rows.push_back({ m_arguments, tr("Program arguments:"), {} });
+        break;
+    }
+    case e_config_type::ctest:
+        rows = { { m_extra_combo, tr("Test:"), QStringLiteral("All CTest") },
+                 { m_options, tr("CTest arguments:"), QStringLiteral("--extra-verbose") },
+                 { m_arguments, tr("Program arguments:"), {} } };
+        break;
+    case e_config_type::custom_build:
+        rows = { { m_extra_combo, tr("Build command:"), QStringLiteral("make -j8") },
+                 { m_program_row, tr("Executable:"), tr("Not selected") },
+                 { m_arguments, tr("Program arguments:"), {} } };
+        break;
     }
     if (type != e_config_type::compound)
     {
@@ -1125,6 +1419,32 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     for (int r = 0; r < m_form->rowCount(); ++r)
     {
         m_form->setRowVisible(r, false);
+    }
+    // Move the used rows to the top in the order of this type, so the form follows the reference order
+    // (for example Target before Executable).
+    int position = 0;
+    for (const row_t& row : rows)
+    {
+        int r = -1;
+        QFormLayout::ItemRole role;
+        QWidget* lookup = row.field == m_arguments     ? m_arguments_row
+                          : row.field == m_environment ? m_env_row
+                                                       : row.field;
+        m_form->getWidgetPosition(lookup, &r, &role);
+        if (r < 0)
+        {
+            continue;
+        }
+        if (r != position)
+        {
+            const QFormLayout::TakeRowResult taken = m_form->takeRow(r);
+            m_form->insertRow(position, taken.labelItem ? taken.labelItem->widget() : nullptr,
+                              taken.fieldItem->widget());
+            delete taken.labelItem;
+            delete taken.fieldItem;
+        }
+        m_form->setRowVisible(position, false);
+        ++position;
     }
     for (const row_t& row : rows)
     {
@@ -1158,7 +1478,8 @@ void c_run_configurations_dialog::configure_form(e_config_type type)
     }
     m_before_box->setVisible(type != e_config_type::compound);
     m_parallel->setVisible(type != e_config_type::compound);
-    m_native_box->setVisible(type == e_config_type::cmake_application || type == e_config_type::application);
+    m_native_box->setVisible(type == e_config_type::application || type == e_config_type::custom_build ||
+                             (is_cmake_based(type) && type != e_config_type::ctest));
     m_loading = was_loading;
 }
 

@@ -391,7 +391,7 @@ void c_tool_window_layout::restore()
     {
         tool_t& tool = m_tools[id];
         tool.on_stripe = tool.default_on_stripe ? !removed.contains(tool.key) : added.contains(tool.key);
-        tool.button->setVisible(tool.on_stripe);
+        tool.button->setVisible(tool.on_stripe && tool.available);
     }
     update_areas();
     update_separators();
@@ -614,6 +614,28 @@ bool c_tool_window_layout::is_on_stripe(int id) const
     return m_tools.value(id).on_stripe;
 }
 
+bool c_tool_window_layout::is_available(int id) const
+{
+    return m_tools.value(id).available;
+}
+
+void c_tool_window_layout::set_available(int id, bool available)
+{
+    if (!m_tools.contains(id) || m_tools.value(id).available == available)
+    {
+        return;
+    }
+    tool_t& tool = m_tools[id];
+    if (!available && is_shown(id))
+    {
+        hide_tool(id);
+    }
+    tool.available = available;
+    tool.button->setVisible(tool.on_stripe && available);
+    update_separators();
+    emit changed();
+}
+
 void c_tool_window_layout::set_on_stripe(int id, bool on)
 {
     if (!m_tools.contains(id) || m_tools.value(id).on_stripe == on)
@@ -622,7 +644,7 @@ void c_tool_window_layout::set_on_stripe(int id, bool on)
     }
     tool_t& tool = m_tools[id];
     tool.on_stripe = on;
-    tool.button->setVisible(on);
+    tool.button->setVisible(on && tool.available);
     QStringList removed;
     QStringList added;
     for (int other : m_order)
@@ -659,7 +681,7 @@ void c_tool_window_layout::place(int id, e_tool_slot slot, int index)
     tool.slot = slot;
     const int to = static_cast<int>(slot);
     m_groups[to]->insertWidget(index < 0 ? -1 : layout_index(slot, index), tool.button);
-    tool.button->setVisible(tool.on_stripe);
+    tool.button->setVisible(tool.on_stripe && tool.available);
     m_stacks[to]->addWidget(tool.window);
     // A shown tool window stays visible at its new place, replacing the one shown there.
     if (shown)
@@ -1086,7 +1108,7 @@ void c_tool_window_layout::end_drag(bool drop)
     }
     else
     {
-        m_tools.value(id).button->show();
+        m_tools.value(id).button->setVisible(m_tools.value(id).available);
     }
     m_target = drop_target_t();
     update_separators();

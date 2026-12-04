@@ -3,11 +3,13 @@
  * @brief Implementation of the Toolchains and CMake settings pages.
  */
 #include "cmake/cmake_settings_pages.h"
+#include "cmake/cmake_profiles.h"
 #include "core/theme.h"
 #include "dialogs/settings_icons.h"
 #include "dialogs/settings_ui.h"
 #include "run/run_field_dialogs.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -21,7 +23,10 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPainter>
 #include <QSplitter>
+#include <QStandardPaths>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -54,6 +59,73 @@ QLabel* hint_label(QWidget* parent, const QString& text = {})
     on_theme_changed(l, [=]() { l->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name())); });
     l->setWordWrap(true);
     return l;
+}
+
+/** @brief Item data role holding whether a profile is shared. */
+constexpr int k_shared_role = Qt::UserRole + 1;
+
+/** @brief Profile list delegate: the name, then the reference grey small "shared" subscript for shared profiles. */
+class c_profile_delegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::paint(painter, option, index);
+        if (!index.data(k_shared_role).toBool())
+        {
+            return;
+        }
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        const QStyle* style = opt.widget ? opt.widget->style() : QApplication::style();
+        const QRect text_rect = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, opt.widget);
+        const int name_width = opt.fontMetrics.horizontalAdvance(opt.text);
+        QFont small = opt.font;
+        small.setPointSizeF(small.pointSizeF() * 0.9);
+        painter->save();
+        painter->setFont(small);
+        painter->setPen(get_palette().text_muted);
+        const QRect rect =
+            text_rect.adjusted(name_width + opt.fontMetrics.horizontalAdvance(QLatin1Char(' ')) + 2, 0, 0, 0);
+        painter->drawText(rect, Qt::AlignLeft | Qt::AlignVCenter, QObject::tr("shared"));
+        painter->restore();
+    }
+};
+
+/**
+ * @brief Adds a comment under the previous form row, as the reference UI DSL places cell comments: directly below the
+ *        field (the form spacing is taken back) with a 2 px bottom gap before the next row.
+ */
+void add_comment_row(QFormLayout* form, QWidget* parent, const QString& text)
+{
+    auto* box = new QWidget(parent);
+    auto* v = new QVBoxLayout(box);
+    v->setContentsMargins(0, 0, 0, 2);
+    // The reference wraps comments at DEFAULT_COMMENT_WIDTH (70 characters); explicit breaks are kept.
+    QStringList lines;
+    for (const QString& paragraph : text.split(QLatin1Char('\n')))
+    {
+        QString line;
+        for (const QString& word : paragraph.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+        {
+            if (!line.isEmpty() && line.size() + 1 + word.size() > 70)
+            {
+                lines << line;
+                line.clear();
+            }
+            line += (line.isEmpty() ? QString() : QStringLiteral(" ")) + word;
+        }
+        lines << line;
+    }
+    QLabel* l = hint_label(box, lines.join(QLatin1Char('\n')));
+    l->setWordWrap(false);
+    l->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    // Take back the form spacing (normalised to 8 px by the settings dialog) so the comment hugs the field.
+    l->setContentsMargins(0, -2, 0, 0);
+    v->addWidget(l);
+    form->addRow(QString(), box);
 }
 
 QLabel* link_label(QWidget* parent, const QString& text)
@@ -269,9 +341,32 @@ c_toolchains_page::c_toolchains_page(QWidget* parent) : QWidget(parent), m_items
 
     m_debugger = new QComboBox(m_form);
     m_debugger->setEditable(true);
+    // The reference order: bundled debuggers, the GDB found on PATH, then the custom entries.
     m_debugger->addItems({ QStringLiteral("Bundled GDB"), QStringLiteral("Bundled LLDB") });
+    if (const QString gdb = QStandardPaths::findExecutable(QStringLiteral("gdb")); !gdb.isEmpty())
+    {
+        m_debugger->addItem(QDir::toNativeSeparators(gdb));
+    }
+    m_debugger->addItems({ tr("Custom GDB executable"), tr("Custom LLDB executable") });
+    connect(m_debugger, &QComboBox::activated, this,
+            [this](int index)
+            {
+                const QString text = m_debugger->itemText(index);
+                if (text != tr("Custom GDB executable") && text != tr("Custom LLDB executable"))
+                {
+                    return;
+                }
+                const QString path =
+                    QFileDialog::getOpenFileName(this, tr("Select %1").arg(text.section(QLatin1Char(' '), 1, 1)));
+                m_debugger->setEditText(path.isEmpty() ? QStringLiteral("Bundled GDB")
+                                                       : QDir::fromNativeSeparators(path));
+                store_form();
+                refresh_hints();
+            });
     form->addItem(new QSpacerItem(0, 10));
     form->addRow(tr("Debugger:"), m_debugger);
+    m_debugger_hint = new QLabel(m_form);
+    form->addRow(QString(), m_debugger_hint);
     {
         auto* deprecated = new QLabel(m_form);
         deprecated->setTextFormat(Qt::RichText);
@@ -488,15 +583,13 @@ void c_toolchains_page::refresh_hints()
         show_version(m_toolset_hint, c_toolchains::toolset_version(t));
     }
     show_version(m_cmake_hint, c_toolchains::tool_version(c_toolchains::cmake_program(t)));
-    auto detected = [](const QString& path)
-    { return path.isEmpty() ? tr("Not found") : tr("Detected: %1").arg(QFileInfo(path).fileName()); };
-    toolchain_t probe = t;
-    probe.build_tool.clear();
-    m_build_tool->setPlaceholderText(detected(c_toolchains::build_tool(probe)));
-    probe.c_compiler.clear();
-    probe.cxx_compiler.clear();
-    m_cc->setPlaceholderText(detected(c_toolchains::c_compiler(probe)));
-    m_cxx->setPlaceholderText(detected(c_toolchains::cxx_compiler(probe)));
+    toolchain_t current = t;
+    current.debugger = m_debugger->currentText().trimmed();
+    show_version(m_debugger_hint, c_toolchains::tool_version(c_toolchains::debugger_program(current)));
+    // The reference shows "Let CMake detect" for an empty build tool and "Detect automatically" for empty compilers.
+    m_build_tool->setPlaceholderText(tr("Let CMake detect"));
+    m_cc->setPlaceholderText(tr("Detect automatically"));
+    m_cxx->setPlaceholderText(tr("Detect automatically"));
 }
 
 std::vector<toolchain_t> c_toolchains_page::toolchains()
@@ -572,6 +665,7 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     m_list = new QListWidget(left);
     m_list->setFixedWidth(130);
     m_list->setIconSize(QSize(16, 16));
+    m_list->setItemDelegate(new c_profile_delegate(m_list));
     lv->addWidget(m_list, 1);
     body->addWidget(left);
     body->addSpacing(8);
@@ -584,6 +678,26 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     form->setHorizontalSpacing(12);
     form->setVerticalSpacing(6);
     body->addWidget(m_form, 1);
+    // Empty states of the reference master-details panel.
+    m_form_empty = new QLabel(this);
+    m_form_empty->setAlignment(Qt::AlignCenter);
+    on_theme_changed(
+        m_form_empty,
+        [this]() { m_form_empty->setStyleSheet(QStringLiteral("color: %1;").arg(get_palette().text_muted.name())); });
+    body->addWidget(m_form_empty, 1);
+    m_list_empty = new QLabel(m_list->viewport());
+    m_list_empty->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
+    m_list_empty->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+    on_theme_changed(m_list_empty,
+                     [this]()
+                     {
+                         const palette_t& pal = get_palette();
+                         m_list_empty->setText(
+                             QStringLiteral("<div style=\"color:%1\">%2</div><div><a href=\"#\" style=\"color:%3; "
+                                            "text-decoration:none;\">%4</a></div>")
+                                 .arg(pal.text_muted.name(), tr("No profiles added.").toHtmlEscaped(), pal.link.name(),
+                                      tr("Add profile").toHtmlEscaped()));
+                     });
 
     m_enabled = new QCheckBox(tr("Enable profile"), m_form);
     form->addRow(m_enabled);
@@ -594,7 +708,7 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     m_name = new QLineEdit(name_row);
     nh->addWidget(m_name, 1);
     m_share = new QCheckBox(tr("Share"), name_row);
-    m_share->setToolTip(tr("Store the profile in .tside/cmake.json so it can be committed to VCS"));
+    m_share->setToolTip(tr("Shared profiles are stored in .tside/cmake.json, which can be shared through VCS"));
     nh->addWidget(m_share);
     {
         auto* help = new QLabel(name_row);
@@ -760,68 +874,66 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
                                  m_build_dir->setText(rel.startsWith(QLatin1String("..")) ? p : rel);
                                  store_form();
                              }));
+    add_comment_row(form, m_form,
+                    tr("You can specify an absolute path or relative to the project root\n"
+                       "Available macros '$PROJECT_DIR$', '$PROJECT_NAME$' and "
+                       "'$USER_HOME$'"));
     m_build_options = new QLineEdit(m_form);
     form->addRow(tr("Build options:"), attach_expand_button(m_build_options, tr("Build options")));
-    form->addRow(QString(), hint_label(m_form, tr("Arguments after '--' are passed to the build, other arguments are "
-                                                  "CMake command line parameters. Default options depend on the "
-                                                  "toolchain's environment.")));
+    add_comment_row(form, m_form,
+                    tr("Arguments after '--' are passed to the build, other arguments are "
+                       "CMake command line parameters. Default options depend on the "
+                       "toolchain's environment."));
     m_environment = new QLineEdit(m_form);
     m_environment->setPlaceholderText(tr("Environment variables"));
     form->addRow(tr("Environment:"), attach_environment_button(m_environment));
-    form->addRow(QString(), hint_label(m_form, tr("Additional variables for CMake generation and build. The values "
-                                                  "are added to system and toolchain variables.")));
+    add_comment_row(form, m_form,
+                    tr("Additional variables for CMake generation and build. The values "
+                       "are added to system and toolchain variables."));
 
     // Toolbar.
     connect(bar.add, &QToolButton::clicked, this,
             [this]()
             {
                 store_form();
-                // reference creates the next standard profile: Debug → Release → RelWithDebInfo → MinSizeRel.
-                static const QStringList standard = { QStringLiteral("Debug"), QStringLiteral("Release"),
-                                                      QStringLiteral("RelWithDebInfo"), QStringLiteral("MinSizeRel") };
-                QStringList taken;
-                for (const cmake_profile_t& p : m_project.profiles)
+                // The reference collects CMAKE_CONFIGURATION_TYPES from the loaded profiles' caches.
+                QStringList registered;
+                for (const cmake_profile_t& existing : m_project.profiles)
                 {
-                    taken << p.name;
-                }
-                cmake_profile_t p;
-                p.name.clear();
-                for (const QString& s : standard)
-                {
-                    if (!taken.contains(s))
+                    for (const cmake_cache_entry_t& e : c_cmake::cache(existing.build_path(m_root)))
                     {
-                        p.name = s;
-                        p.build_type = s;
-                        break;
-                    }
-                }
-                if (p.name.isEmpty())
-                {
-                    for (int i = 1;; ++i)
-                    {
-                        const QString n = QStringLiteral("Debug-%1").arg(i);
-                        if (!taken.contains(n))
+                        if (e.name != QLatin1String("CMAKE_CONFIGURATION_TYPES"))
                         {
-                            p.name = n;
-                            break;
+                            continue;
+                        }
+                        for (const QString& type : e.value.split(QLatin1Char(';'), Qt::SkipEmptyParts))
+                        {
+                            if (!registered.contains(type.trimmed()))
+                            {
+                                registered << type.trimmed();
+                            }
                         }
                     }
                 }
+                cmake_profile_t p = cmake_profiles::create_next(m_project, registered);
                 m_project.profiles.push_back(p);
                 rebuild_list();
                 m_list->setCurrentRow(static_cast<int>(m_project.profiles.size()) - 1);
             });
+    connect(m_list_empty, &QLabel::linkActivated, bar.add, &QToolButton::click);
     connect(bar.remove, &QToolButton::clicked, this,
             [this]()
             {
-                if (m_current < 0 || m_project.profiles.size() <= 1)
+                if (m_current < 0)
                 {
                     return;
                 }
                 m_project.profiles.erase(m_project.profiles.begin() + m_current);
+                const int next = qMin(m_current, static_cast<int>(m_project.profiles.size()) - 1);
                 m_current = -1;
                 rebuild_list();
-                m_list->setCurrentRow(0);
+                m_list->setCurrentRow(next);
+                show_item(next);
             });
     connect(bar.copy, &QToolButton::clicked, this,
             [this]()
@@ -831,12 +943,8 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
                     return;
                 }
                 store_form();
-                cmake_profile_t p = m_project.profiles[static_cast<size_t>(m_current)];
-                p.name += QStringLiteral("-copy");
-                if (!p.build_directory.isEmpty())
-                {
-                    p.build_directory += QStringLiteral("-copy");
-                }
+                cmake_profile_t p =
+                    cmake_profiles::copy_of(m_project, m_project.profiles[static_cast<size_t>(m_current)]);
                 m_project.profiles.push_back(p);
                 rebuild_list();
                 m_list->setCurrentRow(static_cast<int>(m_project.profiles.size()) - 1);
@@ -877,11 +985,50 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
     {
         connect(e, &QLineEdit::textChanged, this, [this]() { store_form(); });
     }
+    // The reference renames a profile whose name is still the generated "<build type>[-<toolchain>]".
+    for (QComboBox* c : { m_build_type, m_toolchain })
+    {
+        connect(c, &QComboBox::currentTextChanged, this,
+                [this]()
+                {
+                    if (m_loading || m_current < 0 || m_current >= static_cast<int>(m_project.profiles.size()))
+                    {
+                        return;
+                    }
+                    const cmake_profile_t& p = m_project.profiles[static_cast<size_t>(m_current)];
+                    static const QRegularExpression numbered(QStringLiteral(R"(\s*\(\d+\)$)"));
+                    QString base = p.name;
+                    base.remove(numbered);
+                    if (base != cmake_profiles::generated_name(p.build_type, p.toolchain))
+                    {
+                        return;
+                    }
+                    const QString type = m_build_type->currentText().trimmed();
+                    cmake_project_t others = m_project;
+                    others.profiles.erase(others.profiles.begin() + m_current);
+                    QString name = cmake_profiles::generated_name(type == QLatin1String("Default") ? QString() : type,
+                                                                  m_toolchain->currentData().toString());
+                    for (int i = 1; cmake_profiles::find(others, name); ++i)
+                    {
+                        name = QStringLiteral("%1 (%2)")
+                                   .arg(cmake_profiles::generated_name(type, m_toolchain->currentData().toString()))
+                                   .arg(i);
+                    }
+                    m_name->setText(name);
+                    m_project.profiles[static_cast<size_t>(m_current)].name = name;
+                    m_list->item(m_current)->setText(name);
+                });
+    }
     for (QComboBox* c : { m_build_type, m_toolchain, m_generator })
     {
         connect(c, &QComboBox::currentTextChanged, this,
                 [this]()
                 {
+                    // Filling the generator combo in refresh_placeholders() must not re-enter it.
+                    if (m_loading)
+                    {
+                        return;
+                    }
                     store_form();
                     refresh_placeholders();
                 });
@@ -893,7 +1040,15 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
                 rebuild_list();
                 m_list->setCurrentRow(m_current);
             });
-    connect(m_share, &QCheckBox::toggled, this, [this]() { store_form(); });
+    connect(m_share, &QCheckBox::toggled, this,
+            [this](bool on)
+            {
+                store_form();
+                if (!m_loading && m_current >= 0 && m_list->item(m_current))
+                {
+                    m_list->item(m_current)->setData(k_shared_role, on);
+                }
+            });
     if (m_toolchains_page)
     {
         connect(m_toolchains_page, &c_toolchains_page::changed, this, &c_cmake_profiles_page::refresh_toolchains);
@@ -910,6 +1065,8 @@ c_cmake_profiles_page::c_cmake_profiles_page(const QString& project_root, c_tool
         }
     }
     m_list->setCurrentRow(selected);
+    // The list may already be at the row (no signal): show it explicitly, -1 when there are no profiles.
+    show_item(m_project.profiles.empty() ? -1 : selected);
     setEnabled(!m_root.isEmpty());
 }
 
@@ -952,6 +1109,7 @@ void c_cmake_profiles_page::revert()
     }
     m_list->setCurrentRow(-1);
     m_list->setCurrentRow(selected);
+    show_item(m_project.profiles.empty() ? -1 : selected);
 }
 
 void c_cmake_profiles_page::refresh_toolchains()
@@ -982,6 +1140,7 @@ void c_cmake_profiles_page::rebuild_list()
     for (const cmake_profile_t& p : m_project.profiles)
     {
         auto* item = new QListWidgetItem(QIcon(QStringLiteral(":/icons/ft_cmake.svg")), p.name, m_list);
+        item->setData(k_shared_role, p.shared);
         if (!p.enabled)
         {
             set_themed_foreground(item, &palette_t::text_muted);
@@ -993,6 +1152,13 @@ void c_cmake_profiles_page::rebuild_list()
 void c_cmake_profiles_page::show_item(int index)
 {
     m_current = index;
+    const bool valid = index >= 0 && index < static_cast<int>(m_project.profiles.size());
+    m_form->setVisible(valid);
+    m_form_empty->setVisible(!valid);
+    m_form_empty->setText(m_project.profiles.empty() ? tr("Add profile to configure")
+                                                     : tr("Select profile to configure"));
+    m_list_empty->setVisible(m_project.profiles.empty());
+    m_list_empty->setGeometry(0, 24, m_list->viewport()->width(), 40);
     m_form->setEnabled(index >= 0);
     if (index < 0 || index >= static_cast<int>(m_project.profiles.size()))
     {

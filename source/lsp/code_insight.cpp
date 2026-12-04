@@ -6,8 +6,11 @@
 #include "core/icon_painter.h"
 #include "core/theme.h"
 #include "editor/code_editor.h"
+#include "editor/cpp_editor_tools.h"
 #include "editor/editor_area.h"
 #include "lsp/completion_popup.h"
+#include "lsp/inlay_hints.h"
+#include "lsp/inline_rename.h"
 #include "lsp/lsp_client.h"
 #include "lsp/lsp_manager.h"
 
@@ -24,12 +27,16 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPainter>
+#include <QPointer>
 #include <QSaveFile>
 #include <QScreen>
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <functional>
 
 namespace ts_ide
 {
@@ -113,6 +120,7 @@ c_code_insight::c_code_insight(c_editor_area* editors, c_lsp_manager* lsp, QWidg
     m_highlight_timer->setInterval(350);
     connect(m_highlight_timer, &QTimer::timeout, this, &c_code_insight::highlight_usages);
     connect(lsp, &c_lsp_manager::apply_edit, this, [this](const QJsonObject& edit) { apply_workspace_edit(edit); });
+    m_inlay_hints = new c_inlay_hints(lsp, this);
 }
 
 void c_code_insight::set_callbacks(open_fn open, notify_fn notify, results_fn results)
@@ -125,6 +133,8 @@ void c_code_insight::set_callbacks(open_fn open, notify_fn notify, results_fn re
 void c_code_insight::attach(c_code_editor* editor)
 {
     m_lsp->attach(editor);
+    cpp_install_live_templates(editor);
+    m_inlay_hints->attach(editor);
     connect(editor, &c_code_editor::hover_requested, this,
             [this, editor](int line, int column, const QPoint& pos) { hover(editor, line, column, pos); });
     connect(editor, &c_code_editor::ctrl_clicked, this,
@@ -633,21 +643,127 @@ void c_code_insight::rename()
         m_notify(tr("%1 does not support Rename").arg(lsp->name()), false);
         return;
     }
+    // Shift+F6 during an in-place rename opens the dialog with the typed name (the reference behaviour).
+    if (c_inline_rename* session = c_inline_rename::active(editor))
+    {
+        const QString typed = session->current_name();
+        session->cancel();
+        rename_dialog(editor, typed);
+        return;
+    }
     const QString old_name = editor->word_at(editor->textCursor().position());
     if (old_name.isEmpty())
     {
         return;
     }
+    QPointer<c_code_editor> target(editor);
+    auto start_inline = [this, target, lsp, old_name]()
+    {
+        if (!target)
+        {
+            return;
+        }
+        // Occurrences in this file come from documentHighlight; the commit renames all files through the server.
+        lsp->request(QStringLiteral("textDocument/documentHighlight"), position_params(target),
+                     [this, target, old_name](const QJsonValue& result, const QString&)
+                     {
+                         if (!target)
+                         {
+                             return;
+                         }
+                         QList<QPair<int, int>> ranges;
+                         for (const QJsonValue& v : result.toArray())
+                         {
+                             const QJsonObject range = v.toObject().value("range").toObject();
+                             int l1 = 0;
+                             int c1 = 0;
+                             int l2 = 0;
+                             int c2 = 0;
+                             read_position(range.value("start").toObject(), l1, c1);
+                             read_position(range.value("end").toObject(), l2, c2);
+                             ranges << qMakePair(target->document_position(l1, c1), target->document_position(l2, c2));
+                         }
+                         if (ranges.isEmpty())
+                         {
+                             const int caret = target->textCursor().position();
+                             const QTextBlock block = target->document()->findBlock(caret);
+                             const int column = block.text().lastIndexOf(old_name, caret - block.position());
+                             ranges << qMakePair(block.position() + qMax(0, column),
+                                                 block.position() + qMax(0, column) + old_name.size());
+                         }
+                         c_code_editor* ed = target;
+                         new c_inline_rename(
+                             ed, ranges, old_name,
+                             [this, target, old_name](const QString& name, int position)
+                             {
+                                 if (target)
+                                 {
+                                     rename_request(target, old_name, name, position);
+                                 }
+                             },
+                             [this, target, old_name]()
+                             {
+                                 if (target)
+                                 {
+                                     rename_dialog(target, old_name);
+                                 }
+                             });
+                     });
+    };
+    // The reference refuses before starting when the element cannot be renamed (prepareRename).
+    const QJsonValue provider = lsp->capabilities().value("renameProvider");
+    if (provider.isObject() && provider.toObject().value("prepareProvider").toBool())
+    {
+        lsp->request(QStringLiteral("textDocument/prepareRename"), position_params(editor),
+                     [this, start_inline](const QJsonValue& result, const QString& error)
+                     {
+                         if (!error.isEmpty() || result.isNull() || result.isUndefined())
+                         {
+                             m_notify(tr("Cannot perform refactoring.\n%1")
+                                          .arg(error.isEmpty() ? tr("The caret should be positioned at the symbol "
+                                                                    "to be renamed")
+                                                               : error),
+                                      true);
+                             return;
+                         }
+                         start_inline();
+                     });
+        return;
+    }
+    start_inline();
+}
+
+void c_code_insight::rename_dialog(c_code_editor* editor, const QString& initial)
+{
+    const QString old_name = editor->word_at(editor->textCursor().position());
     bool ok = false;
     const QString new_name =
         QInputDialog::getText(m_window, tr("Rename"), tr("Rename '%1' and its usages to:").arg(old_name),
-                              QLineEdit::Normal, old_name, &ok)
+                              QLineEdit::Normal, initial.isEmpty() ? old_name : initial, &ok)
             .trimmed();
     if (!ok || new_name.isEmpty() || new_name == old_name)
     {
         return;
     }
+    rename_request(editor, old_name, new_name);
+}
+
+void c_code_insight::rename_request(c_code_editor* editor, const QString& old_name, const QString& new_name,
+                                    int position)
+{
+    c_lsp_client* lsp = m_lsp->client_for(editor->file_path());
+    if (!lsp)
+    {
+        return;
+    }
+    m_lsp->flush(editor);
     QJsonObject params = position_params(editor);
+    if (position >= 0)
+    {
+        const QTextBlock block = editor->document()->findBlock(position);
+        params.insert("position",
+                      QJsonObject { { "line", block.blockNumber() }, { "character", position - block.position() } });
+    }
     params.insert("newName", new_name);
     lsp->request(QStringLiteral("textDocument/rename"), params,
                  [this, old_name, new_name](const QJsonValue& result, const QString& error)
@@ -697,7 +813,8 @@ void c_code_insight::run_code_action(c_lsp_client* lsp, const QJsonObject& actio
     execute(action);
 }
 
-void c_code_insight::code_actions(const QStringList& kinds, const QString& title, bool apply_single)
+void c_code_insight::code_actions(const QStringList& kinds, const QString& title, bool apply_single,
+                                  const QString& title_filter)
 {
     c_code_editor* editor = nullptr;
     c_lsp_client* lsp = client(editor);
@@ -735,6 +852,7 @@ void c_code_insight::code_actions(const QStringList& kinds, const QString& title
         }
     }
     QJsonObject context { { "diagnostics", diagnostics } };
+    // clangd reports every tweak with the kind "refactor" (no sub kinds), so "only" stays at the parent kind.
     if (!kinds.isEmpty())
     {
         context.insert("only", QJsonArray::fromStringList(kinds));
@@ -744,7 +862,8 @@ void c_code_insight::code_actions(const QStringList& kinds, const QString& title
                                { "context", context } };
     const QPoint pos = editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft());
     lsp->request(QStringLiteral("textDocument/codeAction"), params,
-                 [this, lsp, title, pos, apply_single, kinds](const QJsonValue& result, const QString& error)
+                 [this, lsp, title, pos, apply_single, kinds, title_filter](const QJsonValue& result,
+                                                                            const QString& error)
                  {
                      if (!error.isEmpty())
                      {
@@ -761,6 +880,8 @@ void c_code_insight::code_actions(const QStringList& kinds, const QString& title
                          {
                              wanted = wanted || kind == k || kind.startsWith(k + QLatin1Char('.'));
                          }
+                         wanted = wanted && (title_filter.isEmpty() ||
+                                             a.value("title").toString().contains(title_filter, Qt::CaseInsensitive));
                          if (wanted && !a.contains("disabled"))
                          {
                              actions << a;
@@ -774,6 +895,32 @@ void c_code_insight::code_actions(const QStringList& kinds, const QString& title
                      if (apply_single && actions.size() == 1)
                      {
                          run_code_action(lsp, actions.first());
+                         if (title_filter == QLatin1String("variable") || title_filter == QLatin1String("function"))
+                         {
+                             // The reference asks for the new name right away: rename clangd's placeholder in place.
+                             QTimer::singleShot(400, this,
+                                                [this]()
+                                                {
+                                                    c_code_editor* ed = m_editors->current_editor();
+                                                    if (!ed)
+                                                    {
+                                                        return;
+                                                    }
+                                                    const QString name =
+                                                        ed->toPlainText().contains(QLatin1String("placeholder"))
+                                                            ? QStringLiteral("placeholder")
+                                                            : QStringLiteral("extracted");
+                                                    QTextCursor found =
+                                                        ed->document()->find(name, 0, QTextDocument::FindWholeWords);
+                                                    if (found.isNull())
+                                                    {
+                                                        return;
+                                                    }
+                                                    found.setPosition(found.selectionStart());
+                                                    ed->setTextCursor(found);
+                                                    rename();
+                                                });
+                         }
                          return;
                      }
                      // Intention popup (bulb menu): preferred quick fixes first.
@@ -1120,7 +1267,17 @@ bool c_code_insight::handle_action(const QString& id)
                                      "refactor.rename",
                                      "refactor.this",
                                      "refactor.extract",
-                                     "refactor.inline" };
+                                     "refactor.inline",
+                                     "navigate.quick_definition",
+                                     "navigate.quick_type_definition",
+                                     "refactor.extract_variable",
+                                     "refactor.extract_function",
+                                     "refactor.safe_delete",
+                                     "refactor.change_signature",
+                                     "refactor.extract_parameter",
+                                     "refactor.pull_up",
+                                     "refactor.push_down",
+                                     "refactor.move" };
     if (!ids.contains(id))
     {
         return false;
@@ -1143,6 +1300,34 @@ bool c_code_insight::handle_action(const QString& id)
     }
     else if (id == QLatin1String("code.optimize_imports"))
     {
+        // clangd reports unused includes as diagnostics; Optimize Imports removes those lines like the reference.
+        c_code_editor* editor = m_editors->current_editor();
+        QList<int> unused;
+        for (const diagnostic_t& d : editor->diagnostics())
+        {
+            if (d.message.startsWith(QLatin1String("Included header")) &&
+                d.message.contains(QLatin1String("not used directly")) && !unused.contains(d.line))
+            {
+                unused << d.line;
+            }
+        }
+        if (!unused.isEmpty())
+        {
+            std::sort(unused.begin(), unused.end(), std::greater<int>());
+            QTextCursor cursor(editor->document());
+            cursor.beginEditBlock();
+            for (const int line : std::as_const(unused))
+            {
+                const QTextBlock block = editor->document()->findBlockByNumber(line);
+                cursor.setPosition(block.position());
+                cursor.setPosition(qMin(block.position() + block.length(), editor->document()->characterCount() - 1),
+                                   QTextCursor::KeepAnchor);
+                cursor.removeSelectedText();
+            }
+            cursor.endEditBlock();
+            m_notify(tr("Removed %n unused #include directive(s)", nullptr, unused.size()), false);
+            return true;
+        }
         code_actions({ QStringLiteral("source.organizeImports") }, tr("Optimize Imports"), true);
     }
     else if (id == QLatin1String("code.cleanup"))
@@ -1207,11 +1392,47 @@ bool c_code_insight::handle_action(const QString& id)
     }
     else if (id == QLatin1String("refactor.extract"))
     {
-        code_actions({ QStringLiteral("refactor.extract") }, tr("Extract"));
+        code_actions({ QStringLiteral("refactor") }, tr("Extract"), false, QStringLiteral("extract"));
+    }
+    else if (id == QLatin1String("navigate.quick_definition") || id == QLatin1String("navigate.quick_type_definition"))
+    {
+        quick_definition(id == QLatin1String("navigate.quick_type_definition"));
+    }
+    else if (id == QLatin1String("refactor.pull_up"))
+    {
+        pull_members_up();
+    }
+    else if (id == QLatin1String("refactor.push_down"))
+    {
+        push_members_down();
+    }
+    else if (id == QLatin1String("refactor.move"))
+    {
+        move_declaration();
+    }
+    else if (id == QLatin1String("refactor.extract_parameter"))
+    {
+        extract_parameter();
+    }
+    else if (id == QLatin1String("refactor.change_signature"))
+    {
+        change_signature();
+    }
+    else if (id == QLatin1String("refactor.safe_delete"))
+    {
+        safe_delete();
+    }
+    else if (id == QLatin1String("refactor.extract_variable"))
+    {
+        code_actions({ QStringLiteral("refactor") }, tr("Extract Variable"), true, QStringLiteral("variable"));
+    }
+    else if (id == QLatin1String("refactor.extract_function"))
+    {
+        code_actions({ QStringLiteral("refactor") }, tr("Extract Function"), true, QStringLiteral("function"));
     }
     else if (id == QLatin1String("refactor.inline"))
     {
-        code_actions({ QStringLiteral("refactor.inline") }, tr("Inline"), true);
+        code_actions({ QStringLiteral("refactor") }, tr("Inline"), true, QStringLiteral("inline"));
     }
     return true;
 }

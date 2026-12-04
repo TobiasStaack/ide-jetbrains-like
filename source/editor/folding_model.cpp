@@ -379,6 +379,32 @@ void c_folding_model::set_all_collapsed(bool collapsed)
     apply_visibility();
 }
 
+void c_folding_model::set_region_collapsed(int index, bool collapsed)
+{
+    regions();
+    if (index >= 0 && index < m_regions.size())
+    {
+        m_regions[index].collapsed = collapsed;
+    }
+}
+
+void c_folding_model::commit()
+{
+    // Like toggle_at(), a caret inside a folded region moves to the end of the outermost folded start line.
+    const int caret = m_editor->textCursor().blockNumber();
+    for (const fold_region_t& region : m_regions)
+    {
+        if (region.collapsed && caret > region.start_block && caret <= region.end_block)
+        {
+            QTextCursor cursor(m_editor->document()->findBlockByNumber(region.start_block));
+            cursor.movePosition(QTextCursor::EndOfBlock);
+            m_editor->setTextCursor(cursor);
+            break;
+        }
+    }
+    apply_visibility();
+}
+
 void c_folding_model::set_gutter_hovered(bool hovered)
 {
     m_hovered = hovered;

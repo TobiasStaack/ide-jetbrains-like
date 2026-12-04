@@ -196,6 +196,20 @@ public:
      */
     void set_on_stripe(int id, bool on);
 
+    /**
+     * @brief Returns whether a tool applies to the open project (the reference ToolWindowFactory.isApplicable).
+     * @param id Tool id.
+     * @return False while the tool is hidden everywhere, including "More Tool Windows".
+     */
+    bool is_available(int id) const;
+
+    /**
+     * @brief Shows or hides a tool completely, for tools that only apply to some projects.
+     * @param id        Tool id.
+     * @param available False to hide the window, its stripe button and its "More Tool Windows" entry.
+     */
+    void set_available(int id, bool available);
+
 signals:
     /**
      * @brief A tool window was shown, hidden or moved.
@@ -224,6 +238,7 @@ private:
         e_tool_slot slot = e_tool_slot::left;         ///< Current slot.
         bool on_stripe = true;                        ///< False after "Remove from Sidebar".
         bool default_on_stripe = true;                ///< False for tools outside the default layout.
+        bool available = true;                        ///< False while the tool does not apply to the project.
     };
 
     /**

@@ -23,8 +23,8 @@ void c_svg_stripe_button::paintEvent(QPaintEvent* event)
     painter.setRenderHint(QPainter::Antialiasing);
     // The reference stripes use the dedicated 20x20 variant; fall back to the 16x16 icon.
     const bool large = QFile::exists(QStringLiteral(":/icons/%1@20.svg").arg(m_svg_name));
-    const qreal size = large ? 20.0 : 16.0;
-    const QRectF rect((width() - size) / 2.0, (height() - size) / 2.0, size, size);
+    const int size = large ? 20 : 16;
+    const QRectF rect((width() - size) / 2, (height() - size) / 2, size, size);
     QColor tint;
     if (!isEnabled())
     {

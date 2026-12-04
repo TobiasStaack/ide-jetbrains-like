@@ -12,6 +12,7 @@
 #include "dialogs/settings_pages_editor.h"
 #include "dialogs/settings_pages_extra.h"
 #include "dialogs/settings_ui.h"
+#include "dotnet/dotnet_settings_pages.h"
 
 #include <QAbstractSpinBox>
 #include <QCheckBox>
@@ -577,8 +578,7 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
                                "QDialog QComboBox:focus, QDialog QSpinBox:focus { border-color: %2; }"
                                // Editors embedded in tree rows (24 px) must not exceed the row height.
                                "QDialog QAbstractItemView QSpinBox, QDialog QAbstractItemView QLineEdit"
-                               " { min-height: 0px; padding: 0px 4px; }"
-                               "QDialog QCheckBox::indicator { width: 16px; height: 16px; border-radius: 3px; }")
+                               " { min-height: 0px; padding: 0px 4px; }")
                     .arg(pal.window_bg.name(), pal.accent.name()));
         });
 
@@ -782,6 +782,7 @@ c_settings_dialog::c_settings_dialog(const ide_settings_t& settings, const QStri
         register_page(lf, nullptr, o);
     }
     m_cpp->register_language_pages(this);
+    register_dotnet_settings_pages(this);
     settings_pages::register_ai_pages(this);
     settings_pages::register_tools_pages(this, project_root);
     settings_pages::register_backup_page(this);

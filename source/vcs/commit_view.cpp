@@ -3,9 +3,11 @@
  * @brief Implementation of c_commit_view and the diff viewer.
  */
 #include "vcs/commit_view.h"
+#include "core/check_icons.h"
 #include "core/icon_painter.h"
 #include "core/user_prefs.h"
 #include "vcs/git_service.h"
+#include "widgets/diff_viewer.h"
 #include "widgets/flat_button.h"
 #include "widgets/help_tooltip.h"
 
@@ -23,6 +25,7 @@
 #include <QMap>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QProcess>
@@ -78,7 +81,9 @@ static QString count_text(int count)
 }
 
 /**
- * @brief Tree delegate painting "name  hint" like the reference ColoredTreeCellRenderer (GRAYED hint).
+ * @brief Tree delegate laying out a row like the reference ChangesTreeCellRenderer: the ThreeStateCheckBox cell
+ *        (CheckBox.iconSize, no border in a renderer), then the ColoredTreeCellRenderer with its 2 px left ipad, the
+ *        16 px icon, the 2 px icon text gap, the name and the GRAYED hint.
  */
 class c_change_delegate : public QStyledItemDelegate
 {
@@ -86,7 +91,7 @@ public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
     /**
-     * @brief Paints the item: check box and icon by the style, the text segments manually.
+     * @brief Paints the row background by the style, then the check box, icon and text segments.
      * @param painter Painter.
      * @param option  Style option.
      * @param index   Model index.
@@ -97,35 +102,95 @@ public:
         initStyleOption(&opt, index);
         const QString text = opt.text;
         const QString hint = index.data(k_hint_role).toString();
+        const QIcon icon = opt.icon;
+        const bool checkable = opt.features & QStyleOptionViewItem::HasCheckIndicator;
+        const Qt::CheckState state = opt.checkState;
+        const bool enabled = opt.state & QStyle::State_Enabled;
         opt.text.clear();
+        opt.icon = QIcon();
+        opt.features &= ~(QStyleOptionViewItem::HasCheckIndicator | QStyleOptionViewItem::HasDecoration |
+                          QStyleOptionViewItem::HasDisplay);
         const QWidget* widget = opt.widget;
         QStyle* style = widget ? widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
 
-        QRect rect = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, widget);
-        rect.adjust(2, 0, 0, 0);
+        const QRect row = option.rect;
+        int x = row.left();
+        if (checkable)
+        {
+            paint_check_icon(*painter, check_cell(row), e_check_kind::check_box, state, false, enabled);
+            x += check_metrics(e_check_kind::check_box).cell;
+        }
+        x += k_renderer_ipad;
+        if (!icon.isNull())
+        {
+            icon.paint(painter, QRect(x, row.top() + (row.height() - 16) / 2, 16, 16), Qt::AlignCenter,
+                       enabled ? QIcon::Normal : QIcon::Disabled);
+            x += 16 + k_icon_text_gap;
+        }
+
+        const QRect rect(x, row.top(), qMax(0, row.right() + 1 - x), row.height());
         painter->save();
         painter->setFont(opt.font);
         const QVariant fg = index.data(Qt::ForegroundRole);
         painter->setPen(fg.isValid() ? fg.value<QBrush>().color() : get_palette().text);
         const QFontMetrics metrics(opt.font);
         // Names wider than the row are elided instead of being cut at the viewport edge.
-        const QString shown = metrics.elidedText(text, Qt::ElideRight, qMax(0, rect.width()));
+        const QString shown = metrics.elidedText(text, Qt::ElideRight, rect.width());
         painter->drawText(rect, Qt::AlignVCenter | Qt::AlignLeft, shown);
         if (!hint.isEmpty() && shown == text)
         {
             // FontUtil.spaceAndThinSpace(): a space followed by a thin space.
-            const int x = rect.left() + metrics.horizontalAdvance(text);
+            const int hint_x = rect.left() + metrics.horizontalAdvance(text);
             QFont regular = opt.font;
             regular.setWeight(QFont::Normal);
             painter->setFont(regular);
             painter->setPen(get_palette().text_muted);
             const QFontMetrics hint_metrics(regular);
             painter->drawText(
-                QRect(x, rect.top(), rect.right() - x, rect.height()), Qt::AlignVCenter | Qt::AlignLeft,
-                hint_metrics.elidedText(QStringLiteral("  ") + hint, Qt::ElideRight, qMax(0, rect.right() - x)));
+                QRect(hint_x, rect.top(), rect.right() - hint_x, rect.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                hint_metrics.elidedText(QStringLiteral("  ") + hint, Qt::ElideRight, qMax(0, rect.right() - hint_x)));
         }
         painter->restore();
+    }
+
+    /**
+     * @brief Toggles the inclusion on a click into the check box cell (ChangesTree.getPathIfCheckBoxClicked: the
+     *        whole cell is the hit area); keys are handled by the base class.
+     * @param event  Event.
+     * @param model  Model.
+     * @param option Style option.
+     * @param index  Model index.
+     * @return True when the event was consumed.
+     */
+    bool editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option,
+                     const QModelIndex& index) override
+    {
+        const QEvent::Type type = event->type();
+        if (type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease &&
+            type != QEvent::MouseButtonDblClick)
+        {
+            return QStyledItemDelegate::editorEvent(event, model, option, index);
+        }
+        const Qt::ItemFlags flags = model->flags(index);
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        if (!(flags & Qt::ItemIsUserCheckable) || !(flags & Qt::ItemIsEnabled) ||
+            !(option.state & QStyle::State_Enabled) || mouse->button() != Qt::LeftButton ||
+            !check_cell(option.rect).contains(mouse->position().toPoint()))
+        {
+            return false;
+        }
+        if (type != QEvent::MouseButtonRelease)
+        {
+            return true;
+        }
+        const auto state = static_cast<Qt::CheckState>(index.data(Qt::CheckStateRole).toInt());
+        Qt::CheckState next = state == Qt::Checked ? Qt::Unchecked : Qt::Checked;
+        if (flags & Qt::ItemIsUserTristate)
+        {
+            next = static_cast<Qt::CheckState>((state + 1) % 3);
+        }
+        return model->setData(index, next, Qt::CheckStateRole);
     }
 
     /**
@@ -139,6 +204,20 @@ public:
         QSize size = QStyledItemDelegate::sizeHint(option, index);
         size.setHeight(k_row_height);
         return size;
+    }
+
+private:
+    static constexpr int k_renderer_ipad = 2; ///< SimpleColoredComponent ipad left.
+    static constexpr int k_icon_text_gap = 2; ///< SimpleColoredComponent icon text gap.
+
+    /**
+     * @brief Returns the check box cell of a row.
+     * @param row Row rectangle.
+     * @return Cell at the start of the row.
+     */
+    static QRect check_cell(const QRect& row)
+    {
+        return { row.left(), row.top(), check_metrics(e_check_kind::check_box).cell, row.height() };
     }
 };
 
@@ -210,6 +289,12 @@ protected:
 
 void show_diff_dialog(QWidget* parent, const QString& title, const QString& diff)
 {
+    // Unified diffs open in the side-by-side diff viewer; other text (log output) keeps the plain view below.
+    if (diff.contains(QLatin1String("\n@@ ")) || diff.startsWith(QLatin1String("@@ ")))
+    {
+        show_unified_diff_dialog(parent, title, diff);
+        return;
+    }
     const palette_t& pal = get_palette();
     QDialog dialog(parent);
     dialog.setWindowTitle(QObject::tr("Diff: %1").arg(title));

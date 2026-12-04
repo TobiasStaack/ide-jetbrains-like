@@ -61,6 +61,19 @@ public:
     void set_run_configuration_icon(const QString& icon_name);
 
     /**
+     * @brief Updates the CMake profile switcher in front of the run widget (the reference execution target combo).
+     * @param profile Selected profile name (empty hides the switcher, e.g. for a non-CMake configuration).
+     * @param warning True shows the reference warning icon (the profile cannot be loaded).
+     */
+    void set_profile(const QString& profile, bool warning = false);
+
+    /**
+     * @brief Shows or hides the Build button of the run widget (the reference hides it while it is disabled).
+     * @param visible True to show it.
+     */
+    void set_build_visible(bool visible);
+
+    /**
      * @brief Switches the run widget between idle and running: the run button becomes a green "Rerun" button and a
      *        red "Stop" button appears, like the reference.
      * @param running True while a process is running.
@@ -107,6 +120,11 @@ signals:
      * @param global_pos Position below the selector.
      */
     void run_config_menu_requested(const QPoint& global_pos);
+    /**
+     * @brief CMake profile switcher clicked.
+     * @param global_pos Position below the switcher.
+     */
+    void profile_menu_requested(const QPoint& global_pos);
     /** @brief Run button clicked while nothing runs. */
     void run_requested();
     /** @brief Run button clicked while the selected configuration runs (the reference shows "Rerun" then). */
@@ -149,6 +167,8 @@ private:
     c_flat_button* m_project = nullptr;    ///< Project name button.
     c_flat_button* m_vcs = nullptr;        ///< VCS branch button.
     c_flat_button* m_run_config = nullptr; ///< Run configuration selector.
+    c_flat_button* m_profile = nullptr;    ///< CMake profile switcher.
+    c_flat_button* m_build = nullptr;      ///< Build button of the run widget.
     c_flat_button* m_run = nullptr;        ///< Run / rerun button.
     c_flat_button* m_debug = nullptr;      ///< Debug button.
     c_flat_button* m_stop = nullptr;       ///< Stop button (visible while running).

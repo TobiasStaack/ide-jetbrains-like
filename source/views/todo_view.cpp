@@ -64,7 +64,7 @@ public:
         QRect rect = opt.rect.adjusted(4, 0, 0, 0);
         if (!opt.icon.isNull())
         {
-            opt.icon.paint(painter, QRect(rect.left(), rect.center().y() - 8, 16, 16));
+            opt.icon.paint(painter, QRect(rect.left(), rect.top() + (rect.height() - 16) / 2, 16, 16));
             rect.setLeft(rect.left() + 22);
         }
         const palette_t& pal = get_palette();

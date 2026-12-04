@@ -8,7 +8,7 @@ set(CMAKE_AUTORCC ON)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(FetchQt)
-find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Svg Sql Network)
 
 # Headers live in include/<category>/, implementations in source/<category>/.
 # Headers are listed as sources so AUTOMOC finds the Q_OBJECT classes.
@@ -23,7 +23,7 @@ if(MSVC)
 else()
     target_compile_options(ts_ide PRIVATE -Wall -Wextra)
 endif()
-target_link_libraries(ts_ide PRIVATE Qt6::Widgets Qt6::Svg)
+target_link_libraries(ts_ide PRIVATE Qt6::Widgets Qt6::Svg Qt6::Sql Qt6::Network)
 
 # Copy Qt runtime DLLs/plugins next to the exe so it runs straight from the build dir.
 if(WIN32)

@@ -72,12 +72,31 @@ struct row_t
     QString inline_key;       ///< check: key of an inline field after the trailing text.
     QString inline_value;     ///< check: default of the inline field.
     std::vector<row_t> detail; ///< split: rows of the right side.
+    QString when_key;          ///< Key of an earlier radio group / check box this row depends on (empty = none).
+    QList<int> when_values;    ///< Values of when_key (radio index, check box 0 / 1) for which the row is active.
+    bool when_hide = false;    ///< Hide the row (true) or only disable it (false) while inactive.
 };
 
 /** @brief Returns a copy of @p r with the round "?" help icon. */
 row_t with_help(row_t r);
 /** @brief Returns a copy of @p r rendered disabled. */
 row_t disabled(row_t r);
+/**
+ * @brief Returns a copy of @p r that is only shown while an earlier row has one of the given values.
+ * @param r      Row.
+ * @param key    Key of the earlier radio group (value = index) or check box (value = 0 / 1).
+ * @param values Values for which the row is shown.
+ * @return Row.
+ */
+row_t shown_when(row_t r, const QString& key, const QList<int>& values);
+/**
+ * @brief Returns a copy of @p r that is only enabled while an earlier row has one of the given values.
+ * @param r      Row.
+ * @param key    Key of the earlier radio group (value = index) or check box (value = 0 / 1).
+ * @param values Values for which the row is enabled.
+ * @return Row.
+ */
+row_t enabled_when(row_t r, const QString& key, const QList<int>& values);
 
 /** @name Row constructors */
 ///@{

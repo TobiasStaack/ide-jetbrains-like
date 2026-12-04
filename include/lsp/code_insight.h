@@ -6,6 +6,8 @@
 
 #include "views/usages_view.h"
 
+#include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 
@@ -16,6 +18,19 @@ class QTimer;
 
 namespace ts_ide
 {
+
+class c_inlay_hints;
+
+/**
+ * @brief One parameter in the Change Signature dialog.
+ */
+struct signature_parameter_t
+{
+    QString type;          ///< Type ("const point&").
+    QString name;          ///< Name.
+    QString default_value; ///< Default value (declaration) or the argument written at call sites for new parameters.
+    int original = -1;     ///< Index in the old signature (-1 = new).
+};
 
 class c_code_editor;
 class c_completion_popup;
@@ -137,8 +152,74 @@ private:
      * @param kinds Kind filter (empty = all at the caret including quick fixes).
      * @param title Popup title.
      * @param apply_single Apply directly if exactly one action is returned.
+     * @param title_filter Keeps only actions whose title contains this text (case-insensitive; empty = all).
      */
-    void code_actions(const QStringList& kinds, const QString& title, bool apply_single = false);
+    void code_actions(const QStringList& kinds, const QString& title, bool apply_single = false,
+                      const QString& title_filter = QString());
+    /**
+     * @brief Quick Definition (Ctrl+Shift+I): shows the definition source in a popup without navigating.
+     * @param type True for the type definition (Quick Type Definition).
+     */
+    void quick_definition(bool type);
+    /** @brief Safe Delete (Alt+Delete): deletes the declaration and definition if the symbol has no usages. */
+    void safe_delete();
+    /** @brief Receives the parsed signature, its declarations and its call sites. */
+    using signature_fn = std::function<void(
+        const QString& name, const QString& return_type, const std::vector<signature_parameter_t>& parameters,
+        const std::vector<location_t>& declarations, const std::vector<location_t>& usages)>;
+    /**
+     * @brief Change Signature (Ctrl+F6) for the function at the caret.
+     * @param then Receives the parsed signature instead of the dialog (Extract Parameter); empty shows the dialog.
+     */
+    void change_signature(signature_fn then = {});
+    /**
+     * @brief Rewrites declarations, definitions and call sites for a new signature.
+     * @param name         Old name.
+     * @param return_type  Old return type.
+     * @param new_name     New name.
+     * @param new_return   New return type.
+     * @param parameters   New parameters (original index -1 = new; its default value is the call site argument).
+     * @param declarations Declaration and definition name locations (definition last).
+     * @param usages       Call sites.
+     * @param extra        Additional edits per document URI, applied in the same workspace edit.
+     */
+    void apply_signature(const QString& name, const QString& return_type, const QString& new_name,
+                         const QString& new_return, const std::vector<signature_parameter_t>& parameters,
+                         const std::vector<location_t>& declarations, const std::vector<location_t>& usages,
+                         const QHash<QString, QJsonArray>& extra);
+    /** @brief Extract Parameter (Ctrl+Alt+P): turns the selected expression into a new parameter of its function. */
+    void extract_parameter();
+    /** @brief Pull Members Up: moves member declarations of the class at the caret into a base class. */
+    void pull_members_up();
+    /** @brief Push Members Down: moves member declarations of the class at the caret into its derived classes. */
+    void push_members_down();
+    /** @brief Move (F6): moves the top-level declaration at the caret to another file. */
+    void move_declaration();
+    /**
+     * @brief Shows the Change Signature dialog and applies the result.
+     * @param name         Function name.
+     * @param return_type  Return type.
+     * @param original     Parameters of the current signature.
+     * @param declarations Declaration and definition name locations (definition last).
+     * @param usages       Reference locations (call sites).
+     */
+    void change_signature_dialog(const QString& name, const QString& return_type,
+                                 const std::vector<signature_parameter_t>& original,
+                                 const std::vector<location_t>& declarations, const std::vector<location_t>& usages);
+    /**
+     * @brief Opens the Rename dialog (Shift+F6 during an in-place rename).
+     * @param editor  Editor.
+     * @param initial Initial name (empty = the current name).
+     */
+    void rename_dialog(c_code_editor* editor, const QString& initial);
+    /**
+     * @brief Renames through textDocument/rename and applies the workspace edit.
+     * @param editor   Editor (caret on the symbol).
+     * @param old_name Old name (for the notification).
+     * @param new_name New name.
+     * @param position Document position of the symbol (-1 = the caret).
+     */
+    void rename_request(c_code_editor* editor, const QString& old_name, const QString& new_name, int position = -1);
     /**
      * @brief Executes a code action / command object returned by the server.
      * @param client Client.
@@ -176,6 +257,7 @@ private:
     QTimer* m_completion_timer = nullptr;      ///< Auto-popup delay.
     QTimer* m_highlight_timer = nullptr;       ///< Usage highlight delay.
     int m_completion_request = 0;              ///< Pending completion request id.
+    c_inlay_hints* m_inlay_hints = nullptr;    ///< Parameter and type hints.
     open_fn m_open;                            ///< Callback.
     notify_fn m_notify;                        ///< Callback.
     results_fn m_results;                      ///< Callback.

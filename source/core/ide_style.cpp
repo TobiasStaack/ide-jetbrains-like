@@ -7,6 +7,7 @@
 #include "core/icon_painter.h"
 #include "core/theme.h"
 
+#include <typeinfo>
 #include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QAbstractScrollArea>
@@ -17,6 +18,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
+#include <QHash>
 #include <QPointer>
 #include <QPushButton>
 #include <QStyleFactory>
@@ -445,12 +447,17 @@ protected:
     {
         switch (event->type())
         {
-        case QEvent::FocusIn:
         case QEvent::FocusOut:
+        case QEvent::Hide:
+            if (c_control_ring_overlay* ring = rings().value(watched))
+            {
+                ring->sync();
+            }
+            break;
+        case QEvent::FocusIn:
         case QEvent::Move:
         case QEvent::Resize:
         case QEvent::Show:
-        case QEvent::Hide:
         case QEvent::EnabledChange:
         case QEvent::DynamicPropertyChange:
         case QEvent::ParentChange:
@@ -464,22 +471,34 @@ protected:
 
 private:
     /**
-     * @brief Returns the overlay of a control, creating it in the control's current parent.
+     * @brief Returns the ring overlays by control.
+     * @return Overlays (cleared when a ring or its control is destroyed).
+     */
+    static QHash<QObject*, QPointer<c_control_ring_overlay>>& rings()
+    {
+        static QHash<QObject*, QPointer<c_control_ring_overlay>> map;
+        return map;
+    }
+
+    /**
+     * @brief Returns the overlay of a control, creating it or moving it into the control's current ring host.
      * @param control Control.
      * @return Overlay.
      */
     static c_control_ring_overlay* overlay(QWidget* control)
     {
-        auto* existing = qobject_cast<QWidget*>(control->property("ts_control_ring").value<QObject*>());
-        auto* ring = static_cast<c_control_ring_overlay*>(existing);
-        if (ring && ring->parentWidget() == ring_host(control))
+        QPointer<c_control_ring_overlay>& ring = rings()[control];
+        if (ring)
         {
+            if (QWidget* host = ring_host(control); ring->parentWidget() != host)
+            {
+                ring->setParent(host);
+            }
             return ring;
         }
-        delete ring;
         ring = new c_control_ring_overlay(control);
         QObject::connect(control, &QObject::destroyed, ring, &QObject::deleteLater);
-        control->setProperty("ts_control_ring", QVariant::fromValue<QObject*>(ring));
+        QObject::connect(control, &QObject::destroyed, [control]() { rings().remove(control); });
         return ring;
     }
 };
@@ -556,10 +575,13 @@ QRect c_ide_style::subElementRect(SubElement element, const QStyleOption* option
 void c_ide_style::polish(QWidget* widget)
 {
     QProxyStyle::polish(widget);
-    if (auto* view = qobject_cast<QAbstractItemView*>(widget);
-        view && view->itemDelegate() && view->itemDelegate()->metaObject() == &QStyledItemDelegate::staticMetaObject)
+    if (auto* view = qobject_cast<QAbstractItemView*>(widget))
     {
-        view->setItemDelegate(new c_row_text_delegate(view));
+        const QAbstractItemDelegate* delegate = view->itemDelegate();
+        if (delegate && typeid(*delegate) == typeid(QStyledItemDelegate))
+        {
+            view->setItemDelegate(new c_row_text_delegate(view));
+        }
     }
     if (auto* view = qobject_cast<QAbstractItemView*>(widget))
     {
